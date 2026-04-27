@@ -1,0 +1,107 @@
+import { useEffect, useState } from 'react'
+import { useAuth } from './context/AuthContext'
+import { AppShell } from './components/AppShell'
+import { Dashboard } from './pages/Dashboard'
+import { Topics } from './pages/Topics'
+import { MockExams } from './pages/MockExams'
+import { Help } from './pages/Help'
+import { Login } from './pages/Login'
+import { Register } from './pages/Register'
+import { Subscription } from './pages/Subscription'
+
+export function navigate(path: string) {
+  if (window.location.pathname === path) {
+    return
+  }
+
+  window.history.pushState({}, '', path)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+}
+
+export function usePathname() {
+  const [pathname, setPathname] = useState(window.location.pathname)
+
+  useEffect(() => {
+    const handler = () => setPathname(window.location.pathname)
+
+    window.addEventListener('popstate', handler)
+    return () => window.removeEventListener('popstate', handler)
+  }, [])
+
+  return pathname
+}
+
+function LoadingScreen() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-100">
+      <div className="rounded-3xl border border-white/10 bg-white/5 px-6 py-4 text-sm font-medium tracking-wide text-slate-200 shadow-2xl shadow-cyan-950/30">
+        Cargando...
+      </div>
+    </div>
+  )
+}
+
+export function AppRouter() {
+  const pathname = usePathname()
+  const { token, access, loading } = useAuth()
+
+  useEffect(() => {
+    if (loading) {
+      return
+    }
+
+    if (!token) {
+      if (pathname !== '/login' && pathname !== '/register') {
+        navigate('/login')
+      }
+      return
+    }
+
+    if (access && !access.has_access && pathname !== '/subscription') {
+      navigate('/subscription')
+      return
+    }
+
+    if (access?.has_access && (pathname === '/login' || pathname === '/register' || pathname === '/subscription')) {
+      navigate('/dashboard')
+    }
+  }, [access, loading, pathname, token])
+
+  if (loading) {
+    return <LoadingScreen />
+  }
+
+  if (!token) {
+    if (pathname === '/register') {
+      return <Register />
+    }
+
+    return <Login />
+  }
+
+  if (access && !access.has_access) {
+    return <Subscription />
+  }
+
+  if (pathname === '/register') {
+    return <Register />
+  }
+
+  if (pathname === '/subscription') {
+    return <Subscription />
+  }
+
+  if (pathname === '/topics') {
+    return <AppShell><Topics /></AppShell>
+  }
+
+  if (pathname === '/mock-exams') {
+    return <AppShell><MockExams /></AppShell>
+  }
+
+  if (pathname === '/help') {
+    return <AppShell><Help /></AppShell>
+  }
+
+  return <AppShell><Dashboard /></AppShell>
+}

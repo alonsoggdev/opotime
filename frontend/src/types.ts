@@ -1,0 +1,139 @@
+export type AccessSource = 'admin' | 'subscription' | 'trial' | 'none'
+
+export interface AccessState {
+  has_access: boolean
+  source: AccessSource
+  trial_ends_at: string | null
+  subscription: Subscription | null
+}
+
+export interface Subscription {
+  id: number
+  user_id: number
+  plan_id: number
+  start_date: string
+  end_date: string | null
+  status: 'active' | 'canceled' | 'expired'
+  plan_name?: string
+  billing_cycle?: string
+  price?: string | number
+}
+
+export interface User {
+  id: number
+  email: string
+  role_id: number
+  role_name?: 'admin' | 'user'
+  provider: string
+  provider_id: string | null
+  created_at: string
+  password?: string
+}
+
+export interface AuthSession {
+  token: string
+  user: User
+  access: AccessState
+}
+
+export interface UserTopic {
+  // user_topics columns
+  id: number
+  user_id: number
+  topic_id: number
+  status: 'not_started' | 'in_progress' | 'mastered'
+  study_count: number
+  last_studied_at: string | null
+  next_review_at: string | null
+  ease_factor: string
+  interval_days: number
+  created_at: string
+  updated_at: string
+  // joined from topics
+  title: string
+  description: string | null
+  topic_number: number
+  category: string | null
+  mock_exam_count: number
+}
+
+export interface TopicsResponse {
+  topics: UserTopic[]
+  total: number
+}
+
+export interface StudySession {
+  id: number
+  user_id: number
+  topic_id: number
+  pomodoro_enabled: number
+  started_at: string
+  ended_at: string | null
+  duration_minutes: number | null
+  notes: string | null
+  created_at: string
+}
+
+export interface TopicReview {
+  id: number
+  user_id: number
+  topic_id: number
+  reviewed_at: string
+  performance_score: number
+  new_interval_days: number
+  new_ease_factor: string
+  created_at: string
+}
+
+export interface UserPreferences {
+  pomodoro_enabled?: string
+  daily_checkin_date?: string
+  daily_topics_goal?: string
+  [key: string]: string | undefined
+}
+
+export interface Exam {
+  id: number
+  name: string
+  description: string | null
+  exam_date: string | null
+  topics_per_draw: number | null
+  topics_to_develop: number | null
+  is_active: number
+  created_at: string
+  updated_at: string
+}
+
+export interface MockExamDrawnTopic {
+  id: number
+  mock_exam_id: number
+  topic_id: number
+  was_developed: number
+  performance_score: number | null
+  created_at: string
+  title: string
+  topic_number: number
+  category: string | null
+}
+
+export interface Faq {
+  id: number
+  question: string
+  answer: string
+  display_order: number
+}
+
+export interface MockExam {
+  id: number
+  user_id: number
+  exam_id: number | null
+  topics_per_draw: number
+  topics_to_develop: number
+  duration_minutes: number
+  status: 'pending' | 'in_progress' | 'completed'
+  started_at: string | null
+  completed_at: string | null
+  created_at: string
+  updated_at: string
+  drawn_topics: MockExamDrawnTopic[]
+}

@@ -1,0 +1,33 @@
+import { apiFetch } from './api'
+import type { TopicsResponse, UserTopic } from '../types'
+
+export interface CreateTopicPayload {
+  title: string
+  topic_number?: number
+  category?: string
+  description?: string
+}
+
+export interface CreateTopicsBatchPayload {
+  topics: CreateTopicPayload[]
+}
+
+export async function fetchTopics(): Promise<TopicsResponse> {
+  return apiFetch<TopicsResponse>('/topics')
+}
+
+export async function createTopic(payload: CreateTopicPayload): Promise<{ user_topic: UserTopic }> {
+  return apiFetch<{ user_topic: UserTopic }>('/topics', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function createTopicsBatch(
+  payload: CreateTopicsBatchPayload,
+): Promise<{ user_topics: UserTopic[]; total: number }> {
+  return apiFetch<{ user_topics: UserTopic[]; total: number }>('/topics', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
