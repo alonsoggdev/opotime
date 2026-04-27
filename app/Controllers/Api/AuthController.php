@@ -1,0 +1,173 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Controllers\Api;
+
+use App\Controllers\BaseController;
+use App\Models\RoleModel;
+use App\Models\UserModel;
+use App\Models\UserTokenModel;
+use CodeIgniter\API\ResponseTrait;
+use CodeIgniter\HTTP\ResponseInterface;
+
+class AuthController extends BaseController
+{
+    use ResponseTrait;
+
+    protected $format = 'json';
+
+    public function register(): ResponseInterface
+    {
+        $payload = $this->payload();
+        $email = strtolower(trim((string) ($payload['email'] ?? '')));
+
+        if (! $this->validateData($payload, [
+            'email' => 'required|valid_email|max_length[255]|is_unique[users.email]',
+            'password' => 'required|min_length[8]|max_length[255]',
+        ])) {
+            return $this->failValidationErrors($this->validator->getErrors());
+        }
+
+        $role = (new RoleModel())->findByName('user');
+
+        if ($role === null) {
+            return $this->failServerError('Default role not found');
+        }
+
+        $userModel = new UserModel();
+        $userModel->insert([
+            'email'       => $email,
+            'password'    => password_hash((string) $payload['password'], PASSWORD_DEFAULT),
+            'role_id'     => $role['id'],
+            'provider'    => 'local',
+            'provider_id' => null,
+            'created_at'  => date('Y-m-d H:i:s'),
+        ]);
+
+        $this->assignBetaSubscriptionIfActive((int) $userModel->insertID());
+
+        return $this->respondCreated([
+            'message' => 'User created',
+        ]);
+    }
+
+    public function login(): ResponseInterface
+    {
+        $payload = $this->payload();
+        $email = strtolower(trim((string) ($payload['email'] ?? '')));
+
+        if (! $this->validateData($payload, [
+            'email' => 'required|valid_email|max_length[255]',
+            'password' => 'required|min_length[8]|max_length[255]',
+        ])) {
+            return $this->failValidationErrors($this->validator->getErrors());
+        }
+
+        $userModel = new UserModel();
+        $user = $userModel->findByEmail($email);
+
+        if ($user === null || ! password_verify((string) $payload['password'], (string) $user['password'])) {
+            return $this->failUnauthorized('Invalid credentials');
+        }
+
+        $token = bin2hex(random_bytes(64));
+
+        (new UserTokenModel())->insert([
+            'user_id' => $user['id'],
+            'token' => $token,
+            'expires_at' => date('Y-m-d H:i:s', time() + (7 * 24 * 60 * 60)),
+            'created_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $userWithRole = $userModel->findWithRole((int) $user['id']);
+        $access = service('access')->getAccessState($userWithRole ?? $user);
+
+        return $this->respond([
+            'token' => $token,
+            'user' => $userWithRole ?? $user,
+            'access' => $access,
+        ]);
+    }
+
+    public function logout(): ResponseInterface
+    {
+        $token = $this->bearerToken();
+
+        if ($token !== null) {
+            (new UserTokenModel())->where('token', $token)->delete();
+        }
+
+        return $this->respond([
+            'message' => 'Logged out',
+        ]);
+    }
+
+    public function me(): ResponseInterface
+    {
+        $user = $this->request->user;
+
+        if ($user === null) {
+            return $this->failUnauthorized('Unauthorized');
+        }
+
+        return $this->respond([
+            'user' => $user,
+            'access' => service('access')->getAccessState($user),
+        ]);
+    }
+
+    private function assignBetaSubscriptionIfActive(int $userId): void
+    {
+        $db      = \Config\Database::connect();
+        $setting = $db->table('app_settings')->where('key', 'beta_end_date')->get()->getRowArray();
+
+        if (!$setting || empty($setting['value'])) {
+            return;
+        }
+
+        $betaEndDate = $setting['value'];
+
+        if (date('Y-m-d') > $betaEndDate) {
+            return;
+        }
+
+        $plan = $db->table('subscription_plans')->where('name', 'beta')->where('is_active', 1)->get()->getRowArray();
+
+        if (!$plan) {
+            return;
+        }
+
+        $db->table('user_subscriptions')->insert([
+            'user_id'    => $userId,
+            'plan_id'    => $plan['id'],
+            'start_date' => date('Y-m-d H:i:s'),
+            'end_date'   => $betaEndDate . ' 23:59:59',
+            'status'     => 'active',
+        ]);
+    }
+
+    private function payload(): array
+    {
+        $json = $this->request->getJSON(true);
+
+        if (is_array($json)) {
+            return $json;
+        }
+
+        $raw = $this->request->getRawInput();
+
+        return is_array($raw) ? $raw : [];
+    }
+
+    private function bearerToken(): ?string
+    {
+        $header = $this->request->getHeaderLine('Authorization');
+
+        if ($header === '' || ! preg_match('/^Bearer\s+(.+)$/i', $header, $matches)) {
+            return null;
+        }
+
+        return trim($matches[1]);
+    }
+}

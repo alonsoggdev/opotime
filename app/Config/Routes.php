@@ -1,0 +1,72 @@
+<?php
+
+use CodeIgniter\Router\RouteCollection;
+
+/**
+ * @var RouteCollection $routes
+ */
+$routes->get('/', 'LandingController::redirect');
+$routes->get('([a-z]{2})', 'LandingController::index/$1');
+
+// Admin panel (session-based auth)
+$routes->get('admin',                              'Admin\AuthController::login');
+$routes->get('admin/login',                        'Admin\AuthController::login');
+$routes->post('admin/login',                       'Admin\AuthController::login');
+$routes->get('admin/logout',                       'Admin\AuthController::logout');
+
+$routes->get('admin/dashboard',                    'Admin\DashboardController::index',         ['filter' => 'adminAuth']);
+$routes->get('admin/messages',                     'Admin\MessagesController::index',           ['filter' => 'adminAuth']);
+$routes->get('admin/messages/(:num)',              'Admin\MessagesController::thread/$1',       ['filter' => 'adminAuth']);
+$routes->post('admin/messages/(:num)/reply',       'Admin\MessagesController::reply/$1',        ['filter' => 'adminAuth']);
+$routes->post('admin/messages/(:num)/close',       'Admin\MessagesController::close/$1',        ['filter' => 'adminAuth']);
+$routes->post('admin/messages/(:num)/reopen',      'Admin\MessagesController::reopen/$1',       ['filter' => 'adminAuth']);
+$routes->get('admin/settings',                     'Admin\SettingsController::index',           ['filter' => 'adminAuth']);
+$routes->post('admin/settings',                    'Admin\SettingsController::save',            ['filter' => 'adminAuth']);
+$routes->get('admin/faqs',                         'Admin\FaqController::index',                ['filter' => 'adminAuth']);
+$routes->get('admin/faqs/create',                  'Admin\FaqController::create',               ['filter' => 'adminAuth']);
+$routes->post('admin/faqs',                        'Admin\FaqController::store',                ['filter' => 'adminAuth']);
+$routes->get('admin/faqs/(:num)/edit',             'Admin\FaqController::edit/$1',              ['filter' => 'adminAuth']);
+$routes->post('admin/faqs/(:num)',                  'Admin\FaqController::update/$1',            ['filter' => 'adminAuth']);
+$routes->post('admin/faqs/(:num)/delete',           'Admin\FaqController::delete/$1',            ['filter' => 'adminAuth']);
+
+$routes->options('api/(:any)', function () {
+    return response()->setStatusCode(200);
+});
+
+$routes->group('api', static function ($routes) {
+    $routes->post('auth/register', 'Api\AuthController::register');
+    $routes->post('auth/login', 'Api\AuthController::login');
+    $routes->get('me', 'Api\AuthController::me', ['filter' => 'auth']);
+    $routes->post('auth/logout', 'Api\AuthController::logout', ['filter' => 'auth']);
+
+    // Temas — requieren auth + acceso activo (trial o suscripción)
+    $routes->get('topics', 'Api\TopicController::index', ['filter' => ['auth', 'access']]);
+    $routes->post('topics', 'Api\TopicController::store', ['filter' => ['auth', 'access']]);
+
+    // Exámenes
+    $routes->get('exams', 'Api\ExamController::index', ['filter' => ['auth', 'access']]);
+    $routes->post('exams', 'Api\ExamController::create', ['filter' => ['auth', 'access']]);
+
+    // Sesiones de estudio
+    $routes->post('study-sessions', 'Api\StudySessionController::start', ['filter' => ['auth', 'access']]);
+    $routes->post('study-sessions/(:num)/end', 'Api\StudySessionController::end/$1', ['filter' => ['auth', 'access']]);
+
+    // Repasos (con cálculo SM-2)
+    $routes->post('topic-reviews', 'Api\TopicReviewController::create', ['filter' => ['auth', 'access']]);
+
+    // Simulacros
+    $routes->get('mock-exams', 'Api\MockExamController::index', ['filter' => ['auth', 'access']]);
+    $routes->post('mock-exams', 'Api\MockExamController::create', ['filter' => ['auth', 'access']]);
+    $routes->post('mock-exams/(:num)/complete', 'Api\MockExamController::complete/$1', ['filter' => ['auth', 'access']]);
+
+    // Preferencias de usuario
+    $routes->get('preferences', 'Api\PreferenceController::index', ['filter' => 'auth']);
+    $routes->put('preferences/(:segment)', 'Api\PreferenceController::update/$1', ['filter' => 'auth']);
+
+    // FAQs
+    $routes->get('faqs', 'Api\FaqController::index', ['filter' => 'auth']);
+
+    // Mensajes al admin
+    $routes->post('messages', 'Api\MessageController::store', ['filter' => ['auth', 'access']]);
+    $routes->get('messages',  'Api\MessageController::index', ['filter' => 'auth']);
+});

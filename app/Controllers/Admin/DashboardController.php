@@ -1,0 +1,94 @@
+<?php
+
+namespace App\Controllers\Admin;
+
+use App\Controllers\BaseController;
+
+class DashboardController extends BaseController
+{
+    public function index()
+    {
+        $db = \Config\Database::connect();
+
+        $adminRoleId = (int) ($db->table('roles')->where('name', 'admin')->get()->getRowArray()['id'] ?? 0);
+
+        $totalUsers    = $db->table('users')->where('role_id !=', $adminRoleId)->countAllResults();
+        $newUsersWeek  = $db->table('users')->where('role_id !=', $adminRoleId)->where('created_at >=', date('Y-m-d H:i:s', strtotime('-7 days')))->countAllResults();
+        $newUsersMonth = $db->table('users')->where('role_id !=', $adminRoleId)->where('created_at >=', date('Y-m-d H:i:s', strtotime('-30 days')))->countAllResults();
+
+        // Active subscriptions
+        $activeSubs = $db->query("
+            SELECT COUNT(*) as cnt FROM user_subscriptions
+            WHERE status = 'active' AND (end_date IS NULL OR end_date > NOW())
+        ")->getRowArray()['cnt'];
+
+        // Subscriptions breakdown by plan
+        $subsByPlan = $db->query("
+            SELECT sp.name as plan_name, sp.billing_cycle, sp.price, COUNT(*) as cnt
+            FROM user_subscriptions us
+            JOIN subscription_plans sp ON sp.id = us.plan_id
+            WHERE us.status = 'active' AND (us.end_date IS NULL OR us.end_date > NOW())
+            GROUP BY us.plan_id
+        ")->getResultArray();
+
+        // MRR
+        $mrr = 0.0;
+        foreach ($subsByPlan as $plan) {
+            $price = (float) $plan['price'];
+            $count = (int)   $plan['cnt'];
+            $mrr  += $plan['billing_cycle'] === 'yearly' ? ($price / 12) * $count : $price * $count;
+        }
+
+        // Trial users: registered < 7 days ago, no active sub
+        $trialCutoff  = date('Y-m-d H:i:s', strtotime('-7 days'));
+        $trialUsers   = $db->query("
+            SELECT COUNT(*) as cnt FROM users u
+            LEFT JOIN user_subscriptions us ON us.user_id = u.id AND us.status = 'active' AND (us.end_date IS NULL OR us.end_date > NOW())
+            WHERE us.id IS NULL AND u.role_id != ? AND u.created_at > ?
+        ", [$adminRoleId, $trialCutoff])->getRowArray()['cnt'];
+
+        // Expired trials: registered > 7 days ago, no active sub
+        $expiredTrials = $db->query("
+            SELECT COUNT(*) as cnt FROM users u
+            LEFT JOIN user_subscriptions us ON us.user_id = u.id AND us.status = 'active' AND (us.end_date IS NULL OR us.end_date > NOW())
+            WHERE us.id IS NULL AND u.role_id != ? AND u.created_at <= ?
+        ", [$adminRoleId, $trialCutoff])->getRowArray()['cnt'];
+
+        $conversionRate = $totalUsers > 0 ? round(($activeSubs / $totalUsers) * 100, 1) : 0.0;
+
+        // Last 15 users
+        $recentUsers = $db->query("
+            SELECT u.id, u.email, u.created_at, r.name as role_name,
+                   us.status as sub_status, sp.name as plan_name
+            FROM users u
+            JOIN roles r ON r.id = u.role_id
+            LEFT JOIN user_subscriptions us ON us.user_id = u.id AND us.status = 'active' AND (us.end_date IS NULL OR us.end_date > NOW())
+            LEFT JOIN subscription_plans sp ON sp.id = us.plan_id
+            WHERE u.role_id != ?
+            ORDER BY u.created_at DESC
+            LIMIT 15
+        ", [$adminRoleId])->getResultArray();
+
+        // Open messages
+        $openMessages = $db->tableExists('admin_messages')
+            ? $db->table('admin_messages')->where('status', 'open')->countAllResults()
+            : 0;
+
+        return view('admin/dashboard', [
+            'adminEmail'     => session()->get('admin_user_email'),
+            'activeNav'      => 'dashboard',
+            'openMessages'   => $openMessages,
+            'totalUsers'     => $totalUsers,
+            'newUsersWeek'   => $newUsersWeek,
+            'newUsersMonth'  => $newUsersMonth,
+            'activeSubs'     => (int) $activeSubs,
+            'subsByPlan'     => $subsByPlan,
+            'mrr'            => $mrr,
+            'arr'            => $mrr * 12,
+            'trialUsers'     => (int) $trialUsers,
+            'expiredTrials'  => (int) $expiredTrials,
+            'conversionRate' => $conversionRate,
+            'recentUsers'    => $recentUsers,
+        ]);
+    }
+}
