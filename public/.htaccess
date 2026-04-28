@@ -2,11 +2,16 @@
 Options -Indexes
 
 <IfModule mod_headers.c>
-    Header always set Access-Control-Allow-Origin "http://localhost:5173"
+    SetEnvIf Origin "^http://localhost:5173$"       CORS_ORIGIN=$0
+    SetEnvIf Origin "^http://127\.0\.0\.1:5173$"   CORS_ORIGIN=$0
+    SetEnvIf Origin "^http://localhost:8080$"       CORS_ORIGIN=$0
+    SetEnvIf Origin "^https://app\.opotime\.com$"  CORS_ORIGIN=$0
+    Header always set Access-Control-Allow-Origin  "%{CORS_ORIGIN}e" env=CORS_ORIGIN
     Header always set Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE, OPTIONS"
     Header always set Access-Control-Allow-Headers "Accept, Authorization, Content-Type, Origin, X-Requested-With"
     Header always set Access-Control-Expose-Headers "Authorization"
     Header always set Access-Control-Max-Age "7200"
+    Header always set Vary "Origin"
 </IfModule>
 
 # ----------------------------------------------------------------------
