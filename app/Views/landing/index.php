@@ -107,12 +107,12 @@
             <a href="#pricing"     data-section="pricing"     class="nav-anchor"><?= esc(lang('Landing.nav_pricing')) ?></a>
         </div>
         <div class="flex items-center gap-4">
-            <button class="hidden md:block text-slate-600 dark:text-slate-400 font-medium hover:bg-slate-50 px-4 py-2 rounded-lg transition-all active:scale-95">
+            <a href="<?= esc($appUrl) ?>/login" class="hidden md:block text-slate-600 dark:text-slate-400 font-medium hover:bg-slate-50 px-4 py-2 rounded-lg transition-all active:scale-95">
                 <?= esc(lang('Landing.nav_login')) ?>
-            </button>
-            <button class="primary-gradient text-white px-6 py-2.5 rounded-lg font-semibold shadow-sm hover:opacity-90 transition-all active:scale-95">
+            </a>
+            <a href="<?= esc($appUrl) ?>/register" class="primary-gradient text-white px-6 py-2.5 rounded-lg font-semibold shadow-sm hover:opacity-90 transition-all active:scale-95">
                 <?= esc(lang('Landing.nav_cta')) ?>
-            </button>
+            </a>
         </div>
     </div>
 </nav>
@@ -135,12 +135,12 @@
                     <?= esc(lang('Landing.hero_lead')) ?>
                 </p>
                 <div class="flex flex-col sm:flex-row gap-4 justify-center lg:justify-start">
-                    <button class="primary-gradient text-white px-8 py-4 rounded-xl font-bold text-lg shadow-lg hover:shadow-xl transition-all active:scale-95">
+                    <a href="<?= esc($appUrl) ?>/register" class="primary-gradient text-white px-8 py-4 rounded-xl font-bold text-lg shadow-lg hover:shadow-xl transition-all active:scale-95">
                         <?= esc(lang('Landing.hero_btn_primary')) ?>
-                    </button>
-                    <button class="bg-surface-container-lowest ghost-border text-on-surface px-8 py-4 rounded-xl font-bold text-lg hover:bg-surface-container-low transition-all">
+                    </a>
+                    <a href="#methodology" class="bg-surface-container-lowest ghost-border text-on-surface px-8 py-4 rounded-xl font-bold text-lg hover:bg-surface-container-low transition-all">
                         <?= esc(lang('Landing.hero_btn_secondary')) ?>
-                    </button>
+                    </a>
                 </div>
             </div>
             <div class="relative lg:scale-105">
@@ -424,9 +424,9 @@
                         <div class="text-5xl md:text-6xl font-headline font-extrabold mb-4">0€</div>
                         <h3 class="font-headline text-2xl font-bold mb-4"><?= esc(lang('Landing.beta_title')) ?></h3>
                         <p class="text-primary-fixed/80 leading-relaxed mb-8"><?= esc(lang('Landing.beta_desc')) ?></p>
-                        <button class="bg-white text-primary px-8 py-4 rounded-xl font-bold text-lg shadow-lg hover:bg-surface-container-lowest transition-all active:scale-95">
+                        <a href="<?= esc($appUrl) ?>/register" class="inline-block bg-white text-primary px-8 py-4 rounded-xl font-bold text-lg shadow-lg hover:bg-surface-container-lowest transition-all active:scale-95">
                             <?= esc(lang('Landing.beta_cta')) ?>
-                        </button>
+                        </a>
                     </div>
                     <ul class="space-y-4">
                         <?php foreach (['pricing_feat1','pricing_feat2','pricing_feat3','pricing_feat4','pricing_feat5','pricing_feat6'] as $feat): ?>
@@ -464,9 +464,9 @@
                             <?php endforeach ?>
                         </ul>
                     </div>
-                    <button class="w-full bg-surface-container-high py-3 rounded-xl font-bold text-sm hover:bg-surface-variant transition-colors">
+                    <a href="<?= esc($appUrl) ?>/register" class="block text-center w-full bg-surface-container-high py-3 rounded-xl font-bold text-sm hover:bg-surface-variant transition-colors">
                         <?= esc(lang('Landing.monthly_cta')) ?>
-                    </button>
+                    </a>
                 </div>
 
                 <!-- Yearly -->
@@ -492,9 +492,9 @@
                             <?php endforeach ?>
                         </ul>
                     </div>
-                    <button class="w-full primary-gradient text-white py-3 rounded-xl font-bold text-sm shadow-lg hover:opacity-90 transition-all">
+                    <a href="<?= esc($appUrl) ?>/register" class="block text-center w-full primary-gradient text-white py-3 rounded-xl font-bold text-sm shadow-lg hover:opacity-90 transition-all">
                         <?= esc(lang('Landing.yearly_cta')) ?>
-                    </button>
+                    </a>
                 </div>
             </div>
         </div>
@@ -509,9 +509,9 @@
                     <?= esc(lang('Landing.cta_h2_line1')) ?><br/>
                     <?= esc(lang('Landing.cta_h2_line2')) ?>
                 </h2>
-                <button class="bg-white text-primary px-10 py-5 rounded-2xl font-bold text-xl shadow-xl hover:bg-surface-container-lowest transition-all active:scale-95">
+                <a href="<?= esc($appUrl) ?>/register" class="inline-block bg-white text-primary px-10 py-5 rounded-2xl font-bold text-xl shadow-xl hover:bg-surface-container-lowest transition-all active:scale-95">
                     <?= esc(lang('Landing.cta_button')) ?>
-                </button>
+                </a>
                 <p class="mt-8 text-primary-fixed-dim text-sm"><?= esc(lang('Landing.cta_disclaimer')) ?></p>
             </div>
         </div>
