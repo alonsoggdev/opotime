@@ -55,6 +55,9 @@ $routes->group('api', static function ($routes) {
     // Temas — requieren auth + acceso activo (trial o suscripción)
     $routes->get('topics', 'Api\TopicController::index', ['filter' => ['auth', 'access']]);
     $routes->post('topics', 'Api\TopicController::store', ['filter' => ['auth', 'access']]);
+    $routes->put('topics/(:num)', 'Api\TopicController::update/$1', ['filter' => ['auth', 'access']]);
+    $routes->delete('topics/(:num)', 'Api\TopicController::delete/$1', ['filter' => ['auth', 'access']]);
+    $routes->delete('topics', 'Api\TopicController::deleteBatch', ['filter' => ['auth', 'access']]);
 
     // Exámenes
     $routes->get('exams', 'Api\ExamController::index', ['filter' => ['auth', 'access']]);

@@ -83,6 +83,13 @@ class TopicController extends BaseController
         ]);
     }
 
+    // Elimina prefijos tipo "Tema 1: ", "1. ", "1) " del título
+    private function cleanTitle(string $title): string
+    {
+        $clean = preg_replace('/^(?:tema\s+)?\d+[\s.):—–\-]+\s*/iu', '', trim($title));
+        return ($clean !== null && $clean !== '') ? $clean : trim($title);
+    }
+
     private function insertTopic(int $userId, array $data): int
     {
         $topicModel  = new TopicModel();
@@ -91,7 +98,7 @@ class TopicController extends BaseController
         $now         = date('Y-m-d H:i:s');
 
         $topicModel->insert([
-            'title'        => trim((string) $data['title']),
+            'title'        => $this->cleanTitle((string) $data['title']),
             'description'  => $data['description'] ?? null,
             'topic_number' => $nextNumber,
             'category'     => $data['category'] ?? null,
@@ -101,6 +108,100 @@ class TopicController extends BaseController
         ]);
 
         return (int) $topicModel->getInsertID();
+    }
+
+    // PUT /api/topics/:id — actualizar título, número y categoría de un tema
+    public function update(int $id): ResponseInterface
+    {
+        $user    = $this->request->user;
+        $payload = $this->payload();
+
+        $userTopicModel = new UserTopicModel();
+        $link = $userTopicModel->where('user_id', (int) $user['id'])
+            ->where('topic_id', $id)
+            ->first();
+
+        if ($link === null) {
+            return $this->failNotFound('Tema no encontrado');
+        }
+
+        $rules = [
+            'title'        => 'permit_empty|max_length[255]',
+            'topic_number' => 'permit_empty|integer|greater_than[0]',
+            'category'     => 'permit_empty|max_length[100]',
+        ];
+
+        if (! $this->validateData($payload, $rules)) {
+            return $this->failValidationErrors($this->validator->getErrors());
+        }
+
+        $update = array_filter([
+            'title'        => isset($payload['title']) ? $this->cleanTitle((string) $payload['title']) : null,
+            'topic_number' => isset($payload['topic_number']) ? (int) $payload['topic_number'] : null,
+            'category'     => array_key_exists('category', $payload) ? ($payload['category'] ?: null) : null,
+        ], static fn($v) => $v !== null);
+
+        if (! empty($update)) {
+            $update['updated_at'] = date('Y-m-d H:i:s');
+            (new TopicModel())->update($id, $update);
+        }
+
+        $updated = (new UserTopicModel())->findForUser((int) $user['id']);
+        $topic   = current(array_filter($updated, static fn($t) => (int) $t['topic_id'] === $id));
+
+        return $this->respond(['user_topic' => $topic ?: null]);
+    }
+
+    // DELETE /api/topics/:id — borrar (soft-delete) un tema del usuario
+    public function delete(int $id): ResponseInterface
+    {
+        $user = $this->request->user;
+
+        $userTopicModel = new UserTopicModel();
+        $link = $userTopicModel->where('user_id', (int) $user['id'])
+            ->where('topic_id', $id)
+            ->first();
+
+        if ($link === null) {
+            return $this->failNotFound('Tema no encontrado');
+        }
+
+        (new TopicModel())->update($id, ['is_active' => 0, 'updated_at' => date('Y-m-d H:i:s')]);
+
+        return $this->respondDeleted(['deleted' => true]);
+    }
+
+    // DELETE /api/topics — borrar varios temas (ids=[]) o todos (all=true)
+    public function deleteBatch(): ResponseInterface
+    {
+        $user    = $this->request->user;
+        $payload = $this->payload();
+        $userId  = (int) $user['id'];
+
+        $userTopicModel = new UserTopicModel();
+        $topicModel     = new TopicModel();
+        $now            = date('Y-m-d H:i:s');
+
+        if (! empty($payload['all'])) {
+            $links = $userTopicModel->where('user_id', $userId)->findAll();
+            $ids   = array_column($links, 'topic_id');
+        } elseif (! empty($payload['ids']) && is_array($payload['ids'])) {
+            $requestedIds = array_map('intval', $payload['ids']);
+            $links = $userTopicModel->where('user_id', $userId)
+                ->whereIn('topic_id', $requestedIds)
+                ->findAll();
+            $ids = array_column($links, 'topic_id');
+        } else {
+            return $this->fail('Se requiere "ids" o "all"');
+        }
+
+        if (! empty($ids)) {
+            $topicModel->set(['is_active' => 0, 'updated_at' => $now])
+                ->whereIn('id', $ids)
+                ->update();
+        }
+
+        return $this->respondDeleted(['deleted' => count($ids)]);
     }
 
     private function payload(): array
