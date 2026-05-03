@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import { GoogleSignInButton } from '../components/GoogleSignInButton'
 import { useAuth } from '../context/AuthContext'
 import { navigate } from '../router'
 
 export function Register() {
-  const { register } = useAuth()
+  const { register, loginWithGoogle } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -26,6 +27,16 @@ export function Register() {
     }
   }
 
+  async function handleGoogleCredential(credential: string) {
+    setError('')
+    try {
+      await loginWithGoogle(credential)
+      navigate('/dashboard')
+    } catch (exception) {
+      setError(exception instanceof Error ? exception.message : 'No se pudo registrar con Google')
+    }
+  }
+
   return (
     <div className="bg-surface text-on-surface min-h-screen flex flex-col">
       <main className="flex-grow flex items-center justify-center px-6 py-12 md:py-24">
@@ -34,16 +45,9 @@ export function Register() {
           {/* Panel de marca con gradiente — oculto en móvil */}
           <div className="hidden md:flex md:col-span-5 signature-gradient flex-col justify-between p-10 md:p-16 relative overflow-hidden text-on-primary">
             <div className="relative z-10">
-              <div className="flex items-center gap-2 mb-12">
-                <span
-                  className="material-symbols-outlined text-3xl"
-                  style={{ fontVariationSettings: "'FILL' 1" }}
-                >
-                  school
-                </span>
-                <span className="text-2xl font-extrabold tracking-tight font-headline">
-                  OpoTime
-                </span>
+              <div className="flex items-center gap-2.5 mb-12">
+                <img src="/assets/img/logo-clean.svg" alt="" className="h-9 w-auto brightness-0 invert" />
+                <span className="text-xl font-extrabold tracking-tight font-headline">OpoTime</span>
               </div>
               <h2 className="font-headline text-4xl md:text-5xl font-extrabold leading-tight mb-6">
                 El arquitecto de tu éxito en la oposición.
@@ -69,16 +73,9 @@ export function Register() {
             <div className="max-w-md w-full mx-auto">
 
               {/* Logo visible solo en móvil */}
-              <div className="flex items-center gap-2 mb-8 md:hidden">
-                <span
-                  className="material-symbols-outlined text-primary text-2xl"
-                  style={{ fontVariationSettings: "'FILL' 1" }}
-                >
-                  school
-                </span>
-                <span className="text-lg font-bold tracking-tight text-primary font-headline">
-                  OpoTime
-                </span>
+              <div className="flex items-center gap-2.5 mb-8 md:hidden">
+                <img src="/assets/img/logo-clean.svg" alt="" className="h-8 w-auto" />
+                <span className="text-lg font-bold tracking-tight text-primary font-headline">OpoTime</span>
               </div>
 
               <header className="mb-10">
@@ -89,6 +86,15 @@ export function Register() {
                   Comienza tu preparación hoy mismo.
                 </p>
               </header>
+
+              <div className="mb-6">
+                <GoogleSignInButton onCredential={handleGoogleCredential} text="signup_with" />
+                <div className="flex items-center gap-3 mt-6">
+                  <div className="flex-1 h-px bg-surface-container-highest" />
+                  <span className="text-xs text-outline-variant font-medium">o con correo</span>
+                  <div className="flex-1 h-px bg-surface-container-highest" />
+                </div>
+              </div>
 
               <form className="space-y-6" onSubmit={handleSubmit}>
                 {/* Email */}

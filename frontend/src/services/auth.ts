@@ -29,6 +29,13 @@ export async function me(): Promise<MeResponse> {
   return apiFetch<MeResponse>('/me')
 }
 
+export async function googleAuth(credential: string): Promise<AuthSession> {
+  return apiFetch<AuthSession>('/auth/google', {
+    method: 'POST',
+    body: JSON.stringify({ credential }),
+  })
+}
+
 export async function logout(): Promise<void> {
   await apiFetch('/auth/logout', {
     method: 'POST',

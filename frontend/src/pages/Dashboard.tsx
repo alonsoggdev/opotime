@@ -197,7 +197,7 @@ function BulkTopicForm({ onDone }: { onDone: () => void }) {
 // ─── Sección de onboarding (sin temas aún) ────────────────────────────────────
 
 function OnboardingSection({ onDone }: { onDone: () => void }) {
-  const [mode, setMode] = useState<'single' | 'bulk'>('single')
+  const [mode, setMode] = useState<'single' | 'bulk'>('bulk')
 
   return (
     <div className="flex flex-col items-center py-16 px-4">
@@ -214,7 +214,7 @@ function OnboardingSection({ onDone }: { onDone: () => void }) {
       <div className="w-full max-w-lg bg-surface-container-lowest rounded-xl editorial-shadow overflow-hidden">
         {/* Tabs */}
         <div className="flex border-b border-outline-variant/50">
-          {(['single', 'bulk'] as const).map((tab) => (
+          {(['bulk', 'single'] as const).map((tab) => (
             <button
               key={tab}
               type="button"

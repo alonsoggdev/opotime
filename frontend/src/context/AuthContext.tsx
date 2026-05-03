@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { login as loginRequest, logout as logoutRequest, me as meRequest, register as registerRequest } from '../services/auth'
+import { googleAuth as googleAuthRequest, login as loginRequest, logout as logoutRequest, me as meRequest, register as registerRequest } from '../services/auth'
 import type { AccessState, User } from '../types'
 
 interface AuthContextValue {
@@ -9,6 +9,7 @@ interface AuthContextValue {
   access: AccessState | null
   loading: boolean
   login: (credentials: { email: string; password: string }) => Promise<AccessState>
+  loginWithGoogle: (credential: string) => Promise<AccessState>
   register: (credentials: { email: string; password: string }) => Promise<void>
   logout: () => Promise<void>
   refreshSession: () => Promise<void>
@@ -61,6 +62,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return session.access
   }
 
+  async function loginWithGoogle(credential: string) {
+    const session = await googleAuthRequest(credential)
+    localStorage.setItem('auth_token', session.token)
+    setToken(session.token)
+    setUser(session.user)
+    setAccess(session.access)
+    return session.access
+  }
+
   async function register(credentials: { email: string; password: string }) {
     await registerRequest(credentials)
   }
@@ -84,6 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         access,
         loading,
         login,
+        loginWithGoogle,
         register,
         logout,
         refreshSession,

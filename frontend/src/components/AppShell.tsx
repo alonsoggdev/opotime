@@ -28,13 +28,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* ── Sidebar desktop ─────────────────────────────────────────── */}
       <aside className="hidden md:flex flex-col w-56 shrink-0 border-r border-outline-variant/50 bg-surface-container-lowest sticky top-0 h-screen">
-        <div className="flex items-center gap-2 px-5 h-16 border-b border-outline-variant/50 shrink-0">
-          <span
-            className="material-symbols-outlined text-primary text-2xl"
-            style={{ fontVariationSettings: "'FILL' 1" }}
-          >
-            school
-          </span>
+        <div className="flex items-center gap-2.5 px-5 h-16 border-b border-outline-variant/50 shrink-0">
+          <img src="/assets/img/logo-clean.svg" alt="" className="h-9 w-auto" />
           <span className="font-headline font-bold text-primary tracking-tight">OpoTime</span>
         </div>
 
@@ -83,14 +78,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* Header + tab bar mobile */}
         <header className="md:hidden sticky top-0 z-10 bg-surface-container-lowest border-b border-outline-variant/50">
           <div className="flex items-center justify-between px-4 h-14">
-            <div className="flex items-center gap-2">
-              <span
-                className="material-symbols-outlined text-primary text-xl"
-                style={{ fontVariationSettings: "'FILL' 1" }}
-              >
-                school
-              </span>
-              <span className="font-headline font-bold text-primary tracking-tight">OpoTime</span>
+            <div className="flex items-center">
+              <img src="/assets/img/logo-lettering.svg" alt="OpoTime" className="h-7 w-auto" />
             </div>
             <div className="flex items-center gap-3">
               <span className="text-xs text-on-surface-variant truncate max-w-[120px]">{user?.email}</span>
