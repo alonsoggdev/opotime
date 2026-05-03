@@ -1,4 +1,4 @@
-export type AccessSource = 'admin' | 'subscription' | 'trial' | 'none'
+export type AccessSource = 'admin' | 'subscription' | 'trial' | 'vip' | 'none'
 
 export interface AccessState {
   has_access: boolean
@@ -23,7 +23,7 @@ export interface User {
   id: number
   email: string
   role_id: number
-  role_name?: 'admin' | 'user'
+  role_name?: 'admin' | 'user' | 'vip'
   provider: string
   provider_id: string | null
   created_at: string

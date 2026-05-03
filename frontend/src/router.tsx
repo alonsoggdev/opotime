@@ -5,6 +5,7 @@ import { Dashboard } from './pages/Dashboard'
 import { Topics } from './pages/Topics'
 import { MockExams } from './pages/MockExams'
 import { Help } from './pages/Help'
+import { Settings } from './pages/Settings'
 import { Login } from './pages/Login'
 import { Register } from './pages/Register'
 import { Subscription } from './pages/Subscription'
@@ -101,6 +102,10 @@ export function AppRouter() {
 
   if (pathname === '/help') {
     return <AppShell><Help /></AppShell>
+  }
+
+  if (pathname === '/settings') {
+    return <AppShell><Settings /></AppShell>
   }
 
   return <AppShell><Dashboard /></AppShell>

@@ -3,10 +3,11 @@ import { useAuth } from '../context/AuthContext'
 import { navigate, usePathname } from '../router'
 
 const NAV = [
-  { label: 'Hoy',        icon: 'today',     path: '/dashboard'  },
-  { label: 'Temas',      icon: 'menu_book', path: '/topics'     },
-  { label: 'Simulacros', icon: 'quiz',      path: '/mock-exams' },
-  { label: 'Ayuda',      icon: 'help',      path: '/help'       },
+  { label: 'Hoy',        icon: 'today',           path: '/dashboard'  },
+  { label: 'Temas',      icon: 'menu_book',        path: '/topics'     },
+  { label: 'Simulacros', icon: 'quiz',             path: '/mock-exams' },
+  { label: 'Ayuda',      icon: 'help',             path: '/help'       },
+  { label: 'Ajustes',    icon: 'manage_accounts',  path: '/settings'   },
 ]
 
 export function AppShell({ children }: { children: ReactNode }) {
