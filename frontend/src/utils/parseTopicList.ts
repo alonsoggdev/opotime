@@ -7,40 +7,12 @@ export type ParseResult =
   | { ok: true; topics: ParsedTopic[] }
   | { ok: false; error: string }
 
-// Numeraciones: "1. ", "1) ", "1: ", "Tema 1. ", "TEMA 1 - ", "1 - "
-const NUMBERED_RE = /^(?:tema\s+)?(\d+)[\s.):—–-]+\s*/i
+// Inicio de tema numerado, con o sin viñeta/espacios delante.
+// Cubre: "- Tema 1. ", "Tema 3. ", "1. ", "- - Tema 91. ", "1) ", "1: ", etc.
+const TOPIC_START_RE = /^[-•*·▪▸\s]*(?:tema\s+)?(\d+)[\s.):—–\-]+\s*/i
 
-// Viñetas: "- ", "• ", "* ", "· ", "▪ ", "▸ "
-const BULLET_RE = /^[-•*·▪▸]\s+/
-
-function extractNumbered(lines: string[]): ParsedTopic[] | null {
-  const matching = lines.filter((l) => NUMBERED_RE.test(l))
-
-  // Exigimos que al menos la mitad de las líneas coincidan
-  if (matching.length < 2 || matching.length < lines.length * 0.5) {
-    return null
-  }
-
-  return matching.map((line) => {
-    const numMatch = line.match(/^(?:tema\s+)?(\d+)/i)
-    const topicNumber = numMatch ? parseInt(numMatch[1], 10) : 0
-    const title = line.replace(NUMBERED_RE, '').trim()
-    return { title, topic_number: topicNumber }
-  }).filter((t) => t.title.length > 0)
-}
-
-function extractBullets(lines: string[]): ParsedTopic[] | null {
-  const matching = lines.filter((l) => BULLET_RE.test(l))
-
-  if (matching.length < 2 || matching.length < lines.length * 0.5) {
-    return null
-  }
-
-  return matching.map((line, i) => ({
-    title: line.replace(BULLET_RE, '').trim(),
-    topic_number: i + 1,
-  })).filter((t) => t.title.length > 0)
-}
+// Viñeta pura sin numeración: "- Título", "• Título"
+const PURE_BULLET_RE = /^[-•*·▪▸]\s+/
 
 export function parseTopicList(text: string): ParseResult {
   const lines = text
@@ -55,14 +27,39 @@ export function parseTopicList(text: string): ParseResult {
     }
   }
 
-  const byNumber = extractNumbered(lines)
-  if (byNumber && byNumber.length >= 2) {
-    return { ok: true, topics: byNumber }
+  // Intento 1: líneas numeradas (con o sin viñeta delante).
+  // Las líneas de continuación de PDF no empiezan con número+separador, así que no cuelan.
+  const numberedLines = lines.filter((l) => TOPIC_START_RE.test(l))
+  if (numberedLines.length >= 2) {
+    const topics = numberedLines
+      .map((line) => {
+        const numMatch = line.match(/^[-•*·▪▸\s]*(?:tema\s+)?(\d+)/i)
+        const topicNumber = numMatch ? parseInt(numMatch[1], 10) : 0
+        const title = line.replace(TOPIC_START_RE, '').trim()
+        return { title, topic_number: topicNumber }
+      })
+      .filter((t) => t.title.length > 3)
+
+    if (topics.length >= 2) {
+      return { ok: true, topics }
+    }
   }
 
-  const byBullet = extractBullets(lines)
-  if (byBullet && byBullet.length >= 2) {
-    return { ok: true, topics: byBullet }
+  // Intento 2: viñetas puras sin numeración (asigna números automáticamente).
+  const bulletLines = lines.filter(
+    (l) => PURE_BULLET_RE.test(l) && !TOPIC_START_RE.test(l),
+  )
+  if (bulletLines.length >= 2 && bulletLines.length >= lines.length * 0.5) {
+    const topics = bulletLines
+      .map((line, i) => ({
+        title: line.replace(PURE_BULLET_RE, '').trim(),
+        topic_number: i + 1,
+      }))
+      .filter((t) => t.title.length > 0)
+
+    if (topics.length >= 2) {
+      return { ok: true, topics }
+    }
   }
 
   return {
