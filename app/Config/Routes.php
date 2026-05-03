@@ -7,6 +7,8 @@ use CodeIgniter\Router\RouteCollection;
  */
 $routes->get('/', 'LandingController::redirect');
 $routes->get('([a-z]{2})', 'LandingController::index/$1');
+$routes->get('([a-z]{2})/privacy', 'LandingController::privacy/$1');
+$routes->get('([a-z]{2})/terms', 'LandingController::terms/$1');
 
 // Admin panel (session-based auth)
 $routes->get('admin',                              'Admin\AuthController::login');
@@ -36,6 +38,7 @@ $routes->options('api/(:any)', function () {
 $routes->group('api', static function ($routes) {
     $routes->post('auth/register', 'Api\AuthController::register');
     $routes->post('auth/login', 'Api\AuthController::login');
+    $routes->post('auth/google', 'Api\AuthController::googleAuth');
     $routes->get('me', 'Api\AuthController::me', ['filter' => 'auth']);
     $routes->post('auth/logout', 'Api\AuthController::logout', ['filter' => 'auth']);
 

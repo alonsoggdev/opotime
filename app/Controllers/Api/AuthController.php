@@ -117,6 +117,116 @@ class AuthController extends BaseController
         ]);
     }
 
+    public function googleAuth(): ResponseInterface
+    {
+        $payload    = $this->payload();
+        $credential = trim((string) ($payload['credential'] ?? ''));
+
+        if ($credential === '') {
+            return $this->failValidationErrors(['credential' => 'Required']);
+        }
+
+        $clientId = trim((string) getenv('GOOGLE_CLIENT_ID'));
+
+        if ($clientId === '') {
+            return $this->failServerError('Google login not configured');
+        }
+
+        $client = \Config\Services::curlrequest();
+
+        try {
+            $googleResponse = $client->get(
+                'https://oauth2.googleapis.com/tokeninfo',
+                ['query' => ['id_token' => $credential], 'http_errors' => false]
+            );
+        } catch (\Exception) {
+            return $this->failServerError('Failed to verify Google credential');
+        }
+
+        if ($googleResponse->getStatusCode() !== 200) {
+            return $this->failUnauthorized('Invalid Google credential');
+        }
+
+        $googleUser = json_decode($googleResponse->getBody(), true);
+
+        if (($googleUser['aud'] ?? '') !== $clientId) {
+            return $this->failUnauthorized('Token audience mismatch');
+        }
+
+        if (($googleUser['email_verified'] ?? '') !== 'true') {
+            return $this->failUnauthorized('Google email not verified');
+        }
+
+        $googleId = (string) ($googleUser['sub'] ?? '');
+        $email    = strtolower(trim((string) ($googleUser['email'] ?? '')));
+
+        if ($googleId === '' || $email === '') {
+            return $this->failServerError('Incomplete Google user data');
+        }
+
+        $userModel = new UserModel();
+
+        // Look up by Google provider_id first, then by email
+        $user = $userModel
+            ->where('provider', 'google')
+            ->where('provider_id', $googleId)
+            ->first();
+
+        if ($user === null) {
+            $user = $userModel->findByEmail($email);
+
+            if ($user !== null) {
+                // Link Google to existing account
+                $userModel->update($user['id'], [
+                    'provider'    => 'google',
+                    'provider_id' => $googleId,
+                ]);
+            } else {
+                // New user via Google
+                $role = (new RoleModel())->findByName('user');
+
+                if ($role === null) {
+                    return $this->failServerError('Default role not found');
+                }
+
+                $userModel->insert([
+                    'email'       => $email,
+                    'password'    => password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT),
+                    'role_id'     => $role['id'],
+                    'provider'    => 'google',
+                    'provider_id' => $googleId,
+                    'created_at'  => date('Y-m-d H:i:s'),
+                ]);
+
+                $newUserId = (int) $userModel->insertID();
+                $this->assignBetaSubscriptionIfActive($newUserId);
+                $user = $userModel->find($newUserId);
+            }
+        }
+
+        if ($user === null) {
+            return $this->failServerError('Failed to resolve user');
+        }
+
+        $token = bin2hex(random_bytes(64));
+
+        (new UserTokenModel())->insert([
+            'user_id'    => $user['id'],
+            'token'      => $token,
+            'expires_at' => date('Y-m-d H:i:s', time() + (7 * 24 * 60 * 60)),
+            'created_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $userWithRole = $userModel->findWithRole((int) $user['id']);
+        $access       = service('access')->getAccessState($userWithRole ?? $user);
+
+        return $this->respond([
+            'token'  => $token,
+            'user'   => $userWithRole ?? $user,
+            'access' => $access,
+        ]);
+    }
+
     private function assignBetaSubscriptionIfActive(int $userId): void
     {
         $db      = \Config\Database::connect();

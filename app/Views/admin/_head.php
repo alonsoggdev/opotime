@@ -8,6 +8,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet" />
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
+    <link rel="icon" type="image/svg+xml" href="/assets/front/img/logo-clean.svg" />
     <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
     <style>
         body { font-family: 'Inter', sans-serif; }
@@ -20,11 +21,8 @@
 <!-- Sidebar -->
 <aside class="w-56 shrink-0 bg-slate-900 text-white flex flex-col h-screen sticky top-0 z-20">
     <div class="flex items-center gap-2.5 px-5 h-16 border-b border-slate-700/60 shrink-0">
-        <span class="material-symbols-outlined text-indigo-400 text-xl" style="font-variation-settings:'FILL' 1">admin_panel_settings</span>
-        <div>
-            <div class="font-headline font-bold text-white text-sm leading-none">Admin</div>
-            <div class="text-[10px] text-slate-500 mt-0.5">OpoTime</div>
-        </div>
+        <img src="/assets/front/img/logo-clean.svg" alt="OpoTime" class="h-7 w-auto brightness-0 invert" />
+        <div class="text-[10px] text-slate-400 font-semibold uppercase tracking-widest">Admin</div>
     </div>
 
     <nav class="p-3 space-y-0.5 flex-1 overflow-y-auto">

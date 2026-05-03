@@ -9,6 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet" />
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
+    <link rel="icon" type="image/svg+xml" href="/assets/front/img/logo-clean.svg" />
 
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
     <script>
@@ -98,9 +99,7 @@
 <!-- Nav -->
 <nav class="fixed top-0 w-full z-50 bg-white/70 dark:bg-slate-950/70 backdrop-blur-md">
     <div class="flex justify-between items-center max-w-7xl mx-auto px-6 h-20">
-        <div class="text-xl font-bold tracking-tight text-indigo-600 dark:text-indigo-400 font-headline">
-            <?= esc(lang('Landing.nav_logo')) ?>
-        </div>
+        <img src="/assets/front/img/logo-lettering.svg" alt="OpoTime" class="h-8 w-auto" />
         <div class="hidden md:flex items-center gap-8">
             <a href="#methodology" data-section="methodology" class="nav-anchor"><?= esc(lang('Landing.nav_methodology')) ?></a>
             <a href="#features"    data-section="features"    class="nav-anchor"><?= esc(lang('Landing.nav_features')) ?></a>
@@ -163,9 +162,8 @@
                     <div style="display:flex;font-family:'Inter',sans-serif;font-size:11px;background:#f9f9fa;min-height:360px">
                         <!-- Sidebar -->
                         <aside style="width:128px;flex-shrink:0;background:#ffffff;border-right:1px solid rgba(199,196,215,0.4);display:flex;flex-direction:column">
-                            <div style="display:flex;align-items:center;gap:5px;padding:0 10px;height:38px;border-bottom:1px solid rgba(199,196,215,0.4)">
-                                <span class="material-symbols-outlined" style="color:#4648d4;font-size:15px;font-variation-settings:'FILL' 1">school</span>
-                                <span style="font-family:'Manrope',sans-serif;font-weight:700;color:#4648d4;font-size:10px;letter-spacing:-0.01em">OpoTime</span>
+                            <div style="display:flex;align-items:center;padding:0 10px;height:38px;border-bottom:1px solid rgba(199,196,215,0.4)">
+                                <img src="/assets/front/img/logo-lettering.svg" alt="OpoTime" style="height:14px;width:auto" />
                             </div>
                             <nav style="padding:6px;flex:1;display:flex;flex-direction:column;gap:2px">
                                 <div style="display:flex;align-items:center;gap:7px;padding:6px 8px;border-radius:8px;background:#bdbefe;color:#494b83;font-weight:600">
@@ -423,7 +421,15 @@
                     <div>
                         <div class="text-5xl md:text-6xl font-headline font-extrabold mb-4">0€</div>
                         <h3 class="font-headline text-2xl font-bold mb-4"><?= esc(lang('Landing.beta_title')) ?></h3>
-                        <p class="text-primary-fixed/80 leading-relaxed mb-8"><?= esc(lang('Landing.beta_desc')) ?></p>
+                        <p class="text-primary-fixed/80 leading-relaxed mb-6"><?= esc(lang('Landing.beta_desc')) ?></p>
+                        <!-- Price lock callout -->
+                        <div class="bg-white/15 border-2 border-white/50 rounded-2xl p-5 mb-8 flex items-start gap-4">
+                            <span class="material-symbols-outlined text-3xl shrink-0 mt-0.5" style="font-variation-settings:'FILL' 1">lock</span>
+                            <div>
+                                <div class="font-headline font-black text-lg leading-tight mb-1.5"><?= esc(lang('Landing.beta_lock_title')) ?></div>
+                                <p class="text-primary-fixed/85 text-sm leading-relaxed"><?= esc(lang('Landing.beta_lock_desc')) ?></p>
+                            </div>
+                        </div>
                         <a href="<?= esc($appUrl) ?>/register" class="inline-block bg-white text-primary px-8 py-4 rounded-xl font-bold text-lg shadow-lg hover:bg-surface-container-lowest transition-all active:scale-95">
                             <?= esc(lang('Landing.beta_cta')) ?>
                         </a>
@@ -464,9 +470,10 @@
                             <?php endforeach ?>
                         </ul>
                     </div>
-                    <a href="<?= esc($appUrl) ?>/register" class="block text-center w-full bg-surface-container-high py-3 rounded-xl font-bold text-sm hover:bg-surface-variant transition-colors">
-                        <?= esc(lang('Landing.monthly_cta')) ?>
-                    </a>
+                    <div class="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-surface-container text-on-surface-variant/50 text-sm font-semibold">
+                        <span class="material-symbols-outlined text-base">schedule</span>
+                        <?= esc(lang('Landing.coming_soon')) ?>
+                    </div>
                 </div>
 
                 <!-- Yearly -->
@@ -492,9 +499,10 @@
                             <?php endforeach ?>
                         </ul>
                     </div>
-                    <a href="<?= esc($appUrl) ?>/register" class="block text-center w-full primary-gradient text-white py-3 rounded-xl font-bold text-sm shadow-lg hover:opacity-90 transition-all">
-                        <?= esc(lang('Landing.yearly_cta')) ?>
-                    </a>
+                    <div class="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-surface-container text-on-surface-variant/50 text-sm font-semibold">
+                        <span class="material-symbols-outlined text-base">schedule</span>
+                        <?= esc(lang('Landing.coming_soon')) ?>
+                    </div>
                 </div>
             </div>
         </div>
@@ -520,41 +528,12 @@
 </main>
 
 <!-- Footer -->
-<footer class="bg-slate-50 dark:bg-slate-950 w-full py-12 border-t border-slate-200 dark:border-slate-800">
-    <div class="max-w-7xl mx-auto px-6 grid grid-cols-2 md:grid-cols-4 gap-8">
-        <div class="col-span-2 md:col-span-1">
-            <div class="text-lg font-bold text-slate-900 dark:text-white font-headline mb-4"><?= esc(lang('Landing.nav_logo')) ?></div>
-            <p class="text-slate-500 dark:text-slate-400 text-sm leading-relaxed"><?= esc(lang('Landing.footer_desc')) ?></p>
-        </div>
-        <div>
-            <h4 class="font-bold text-slate-900 dark:text-white mb-4 font-body text-sm uppercase tracking-wider"><?= esc(lang('Landing.footer_product')) ?></h4>
-            <ul class="space-y-3">
-                <li><a href="#methodology" class="text-slate-500 dark:text-slate-400 hover:text-indigo-500 underline underline-offset-4 text-sm"><?= esc(lang('Landing.footer_methodology')) ?></a></li>
-                <li><a href="#features" class="text-slate-500 dark:text-slate-400 hover:text-indigo-500 underline underline-offset-4 text-sm"><?= esc(lang('Landing.footer_features')) ?></a></li>
-                <li><a href="#" class="text-slate-500 dark:text-slate-400 hover:text-indigo-500 underline underline-offset-4 text-sm"><?= esc(lang('Landing.footer_api')) ?></a></li>
-            </ul>
-        </div>
-        <div>
-            <h4 class="font-bold text-slate-900 dark:text-white mb-4 font-body text-sm uppercase tracking-wider"><?= esc(lang('Landing.footer_help')) ?></h4>
-            <ul class="space-y-3">
-                <li><a href="#" class="text-slate-500 dark:text-slate-400 hover:text-indigo-500 underline underline-offset-4 text-sm"><?= esc(lang('Landing.footer_help_center')) ?></a></li>
-                <li><a href="#" class="text-slate-500 dark:text-slate-400 hover:text-indigo-500 underline underline-offset-4 text-sm"><?= esc(lang('Landing.footer_contact')) ?></a></li>
-            </ul>
-        </div>
-        <div>
-            <h4 class="font-bold text-slate-900 dark:text-white mb-4 font-body text-sm uppercase tracking-wider"><?= esc(lang('Landing.footer_legal')) ?></h4>
-            <ul class="space-y-3">
-                <li><a href="#" class="text-slate-500 dark:text-slate-400 hover:text-indigo-500 underline underline-offset-4 text-sm"><?= esc(lang('Landing.footer_privacy')) ?></a></li>
-                <li><a href="#" class="text-slate-500 dark:text-slate-400 hover:text-indigo-500 underline underline-offset-4 text-sm"><?= esc(lang('Landing.footer_terms')) ?></a></li>
-            </ul>
-        </div>
-    </div>
-    <div class="max-w-7xl mx-auto px-6 mt-12 pt-8 border-t border-slate-200 dark:border-slate-800 flex flex-col md:flex-row justify-between items-center gap-4">
+<footer class="bg-slate-50 dark:bg-slate-950 w-full border-t border-slate-200 dark:border-slate-800">
+    <div class="max-w-7xl mx-auto px-6 py-8 flex flex-col md:flex-row justify-between items-center gap-4">
         <p class="text-slate-500 dark:text-slate-400 text-sm"><?= esc(lang('Landing.footer_copyright')) ?></p>
         <div class="flex gap-6">
-            <span class="material-symbols-outlined text-slate-400 hover:text-indigo-500 cursor-pointer">share</span>
-            <span class="material-symbols-outlined text-slate-400 hover:text-indigo-500 cursor-pointer">public</span>
-            <span class="material-symbols-outlined text-slate-400 hover:text-indigo-500 cursor-pointer">mail</span>
+            <a href="/<?= esc($locale) ?>/privacy" class="text-slate-500 dark:text-slate-400 hover:text-indigo-500 text-sm transition-colors"><?= esc(lang('Landing.footer_privacy')) ?></a>
+            <a href="/<?= esc($locale) ?>/terms" class="text-slate-500 dark:text-slate-400 hover:text-indigo-500 text-sm transition-colors"><?= esc(lang('Landing.footer_terms')) ?></a>
         </div>
     </div>
 </footer>

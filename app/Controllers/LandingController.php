@@ -52,6 +52,24 @@ class LandingController extends BaseController
         ]);
     }
 
+    public function privacy(string $locale): RedirectResponse|string
+    {
+        if (!in_array($locale, self::SUPPORTED, true)) {
+            return redirect()->to('/' . self::DEFAULT . '/privacy');
+        }
+        \Config\Services::language()->setLocale($locale);
+        return view('landing/privacy', ['locale' => $locale]);
+    }
+
+    public function terms(string $locale): RedirectResponse|string
+    {
+        if (!in_array($locale, self::SUPPORTED, true)) {
+            return redirect()->to('/' . self::DEFAULT . '/terms');
+        }
+        \Config\Services::language()->setLocale($locale);
+        return view('landing/terms', ['locale' => $locale]);
+    }
+
     private function detectLocale(): string
     {
         $header = $this->request->getHeaderLine('Accept-Language');

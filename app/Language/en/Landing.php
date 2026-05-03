@@ -57,11 +57,14 @@ return [
     'pricing_lead'       => 'We\'re in beta and want early users to help us perfect the system.',
     'beta_badge'         => 'Free Beta · Limited Time',
     'beta_title'         => 'Full access at no cost until July 1st',
-    'beta_desc'          => 'Join now and use all features for free until July 1, 2026. No credit card. No commitment. Beta users get a reduced lifetime price.',
+    'beta_desc'          => 'Join now and use all features for free until July 1, 2026. No credit card. No commitment.',
+    'beta_lock_title'    => 'Reduced price locked forever',
+    'beta_lock_desc'     => 'Beta users will always pay less than the standard price, no matter how much it rises in the future. A permanent benefit for trusting us from day one.',
     'beta_cta'           => 'Join the beta — it\'s free',
     'beta_ends'          => 'Free beta ends on July 1, 2026',
     'after_beta'         => 'Pricing after beta',
     'after_beta_desc'    => 'Choose the plan that fits you best when the beta phase ends.',
+    'coming_soon'        => 'Coming soon',
 
     // Pricing — plans
     'monthly_name'       => 'Monthly',
@@ -99,6 +102,6 @@ return [
     'footer_help_center' => 'Help Center',
     'footer_contact'     => 'Contact Support',
     'footer_privacy'     => 'Privacy Policy',
-    'footer_terms'       => 'Terms of Service',
+    'footer_terms'       => 'Terms and Conditions',
     'footer_copyright'   => '© 2026 OpoTime. All rights reserved.',
 ];
