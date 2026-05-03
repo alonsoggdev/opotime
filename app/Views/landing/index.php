@@ -99,7 +99,10 @@
 <!-- Nav -->
 <nav class="fixed top-0 w-full z-50 bg-white/70 dark:bg-slate-950/70 backdrop-blur-md">
     <div class="flex justify-between items-center max-w-7xl mx-auto px-6 h-20">
-        <img src="/assets/front/img/logo-lettering.svg" alt="OpoTime" class="h-8 w-auto" />
+        <div class="flex items-center gap-2.5">
+            <img src="/assets/front/img/logo-clean.svg" alt="" class="h-8 w-auto" />
+            <span class="font-headline font-extrabold text-xl text-slate-900 dark:text-white">OpoTime</span>
+        </div>
         <div class="hidden md:flex items-center gap-8">
             <a href="#methodology" data-section="methodology" class="nav-anchor"><?= esc(lang('Landing.nav_methodology')) ?></a>
             <a href="#features"    data-section="features"    class="nav-anchor"><?= esc(lang('Landing.nav_features')) ?></a>

@@ -12,7 +12,7 @@ class AccessService
 {
     public function hasAccess(array $user): bool
     {
-        if (($user['role_name'] ?? null) === 'admin') {
+        if (in_array($user['role_name'] ?? null, ['admin', 'vip'], true)) {
             return true;
         }
 
@@ -31,6 +31,16 @@ class AccessService
             return [
                 'has_access'    => true,
                 'source'        => 'admin',
+                'trial_ends_at' => null,
+                'subscription'  => null,
+                'is_beta_alumni'=> false,
+            ];
+        }
+
+        if (($user['role_name'] ?? null) === 'vip') {
+            return [
+                'has_access'    => true,
+                'source'        => 'vip',
                 'trial_ends_at' => null,
                 'subscription'  => null,
                 'is_beta_alumni'=> false,

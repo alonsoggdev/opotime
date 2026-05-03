@@ -31,6 +31,16 @@ $routes->get('admin/faqs/(:num)/edit',             'Admin\FaqController::edit/$1
 $routes->post('admin/faqs/(:num)',                  'Admin\FaqController::update/$1',            ['filter' => 'adminAuth']);
 $routes->post('admin/faqs/(:num)/delete',           'Admin\FaqController::delete/$1',            ['filter' => 'adminAuth']);
 
+$routes->get('admin/users',                              'Admin\UsersController::index',                   ['filter' => 'adminAuth']);
+$routes->get('admin/users/create',                       'Admin\UsersController::create',                  ['filter' => 'adminAuth']);
+$routes->post('admin/users',                             'Admin\UsersController::store',                   ['filter' => 'adminAuth']);
+$routes->get('admin/users/(:num)/edit',                  'Admin\UsersController::edit/$1',                 ['filter' => 'adminAuth']);
+$routes->post('admin/users/(:num)',                      'Admin\UsersController::update/$1',               ['filter' => 'adminAuth']);
+$routes->post('admin/users/(:num)/delete',               'Admin\UsersController::delete/$1',               ['filter' => 'adminAuth']);
+$routes->post('admin/users/(:num)/subscription',         'Admin\UsersController::updateSubscription/$1',   ['filter' => 'adminAuth']);
+$routes->post('admin/users/(:num)/subscription/cancel',  'Admin\UsersController::cancelSubscription/$1',   ['filter' => 'adminAuth']);
+$routes->post('admin/users/(:num)/toggle-vip',           'Admin\UsersController::toggleVip/$1',            ['filter' => 'adminAuth']);
+
 $routes->options('api/(:any)', function () {
     return response()->setStatusCode(200);
 });
@@ -68,6 +78,9 @@ $routes->group('api', static function ($routes) {
 
     // FAQs
     $routes->get('faqs', 'Api\FaqController::index', ['filter' => 'auth']);
+
+    // Perfil
+    $routes->post('profile/password', 'Api\ProfileController::changePassword', ['filter' => 'auth']);
 
     // Mensajes al admin
     $routes->post('messages', 'Api\MessageController::store', ['filter' => ['auth', 'access']]);

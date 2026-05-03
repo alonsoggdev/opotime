@@ -1,42 +1,47 @@
 <?php $pageTitle = 'Dashboard'; include __DIR__ . '/_head.php'; ?>
 
-<div class="flex-1 p-8 overflow-y-auto">
+<div class="flex-1 p-4 md:p-8 overflow-y-auto">
 
     <!-- Header -->
-    <div class="mb-8 flex items-center justify-between">
+    <div class="mb-6 md:mb-8 flex items-center justify-between">
         <div>
-            <h1 class="font-headline font-extrabold text-slate-900 text-2xl">Dashboard</h1>
-            <p class="text-sm text-slate-500 mt-1"><?= date('l, j \d\e F \d\e Y') ?></p>
+            <h1 class="font-headline font-extrabold text-slate-900 text-xl md:text-2xl">Dashboard</h1>
+            <p class="text-xs md:text-sm text-slate-500 mt-1"><?= date('l, j \d\e F \d\e Y') ?></p>
         </div>
-        <div class="text-xs text-slate-400 bg-white border border-slate-200 rounded-lg px-3 py-1.5">
-            Última actualización: <?= date('H:i') ?>
+        <div class="text-xs text-slate-400 bg-white border border-slate-200 rounded-lg px-3 py-1.5 hidden sm:block">
+            Última actualización: <span id="admin-local-time">--:--</span>
         </div>
+        <script>
+            var el = document.getElementById('admin-local-time');
+            if (el) el.textContent = new Date().toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit'});
+        </script>
     </div>
 
     <!-- KPI Row 1 — Usuarios -->
-    <div class="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-4">
+    <div class="grid grid-cols-2 xl:grid-cols-5 gap-4 mb-4">
         <?php
         $kpis1 = [
-            ['icon' => 'group',      'iconColor' => 'text-slate-400',  'fill' => false, 'label' => 'Total usuarios',     'value' => $totalUsers,    'valueColor' => 'text-slate-900', 'sub' => 'registrados en total'],
-            ['icon' => 'verified',   'iconColor' => 'text-indigo-500', 'fill' => true,  'label' => 'Suscritos activos',  'value' => $activeSubs,    'valueColor' => 'text-indigo-600','sub' => 'con suscripción vigente'],
-            ['icon' => 'hourglass_top','iconColor'=> 'text-amber-500', 'fill' => true,  'label' => 'En período de prueba','value' => $trialUsers,   'valueColor' => 'text-amber-600', 'sub' => 'registrados < 7 días'],
-            ['icon' => 'timer_off',  'iconColor' => 'text-red-400',   'fill' => true,  'label' => 'Prueba expirada',    'value' => $expiredTrials, 'valueColor' => 'text-red-600',   'sub' => 'sin convertir'],
+            ['icon' => 'group',        'iconColor' => 'text-slate-400',  'fill' => false, 'label' => 'Total usuarios',      'value' => $totalUsers,    'valueColor' => 'text-slate-900',  'sub' => 'registrados en total'],
+            ['icon' => 'verified',     'iconColor' => 'text-indigo-500', 'fill' => true,  'label' => 'De pago',             'value' => $payingSubs,    'valueColor' => 'text-indigo-600', 'sub' => 'con suscripción activa de pago'],
+            ['icon' => 'diamond',      'iconColor' => 'text-violet-400', 'fill' => true,  'label' => 'VIP / Beta activo',   'value' => $vipUsers + $freeActiveSubs, 'valueColor' => 'text-violet-600', 'sub' => $vipUsers . ' VIP · ' . $freeActiveSubs . ' beta gratuito'],
+            ['icon' => 'hourglass_top','iconColor' => 'text-amber-500',  'fill' => true,  'label' => 'En trial',            'value' => $trialUsers,    'valueColor' => 'text-amber-600',  'sub' => 'registrados < 7 días sin sub'],
+            ['icon' => 'timer_off',    'iconColor' => 'text-red-400',    'fill' => true,  'label' => 'Trial expirado',      'value' => $expiredTrials, 'valueColor' => 'text-red-600',    'sub' => 'sin convertir'],
         ];
         foreach ($kpis1 as $k):
         ?>
-        <div class="bg-white rounded-2xl p-6 border border-slate-100 shadow-sm">
-            <div class="flex items-center gap-2 mb-4">
+        <div class="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm">
+            <div class="flex items-center gap-2 mb-3">
                 <span class="material-symbols-outlined <?= $k['iconColor'] ?> text-xl" style="<?= $k['fill'] ? "font-variation-settings:'FILL' 1" : '' ?>"><?= $k['icon'] ?></span>
                 <span class="text-xs font-bold text-slate-400 uppercase tracking-wider"><?= $k['label'] ?></span>
             </div>
-            <div class="font-headline font-black text-4xl <?= $k['valueColor'] ?>"><?= number_format((int)$k['value']) ?></div>
+            <div class="font-headline font-black text-3xl <?= $k['valueColor'] ?>"><?= number_format((int)$k['value']) ?></div>
             <p class="text-xs text-slate-400 mt-1.5"><?= $k['sub'] ?></p>
         </div>
         <?php endforeach ?>
     </div>
 
     <!-- KPI Row 2 — Ingresos -->
-    <div class="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-8">
+    <div class="grid grid-cols-2 xl:grid-cols-4 gap-3 md:gap-4 mb-6 md:mb-8">
         <!-- MRR destacado -->
         <div class="bg-indigo-600 rounded-2xl p-6 shadow-lg shadow-indigo-500/20">
             <div class="flex items-center gap-2 mb-4">
@@ -82,13 +87,13 @@
     </div>
 
     <!-- Row 3 — Plans + New users -->
-    <div class="grid xl:grid-cols-3 gap-6 mb-6">
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-4 md:gap-6 mb-4 md:mb-6">
 
         <!-- Desglose por plan -->
-        <div class="xl:col-span-2 bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+        <div class="xl:col-span-2 bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden min-w-0">
             <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
                 <h2 class="font-headline font-bold text-slate-900">Suscripciones por plan</h2>
-                <span class="text-xs text-slate-400"><?= (int)$activeSubs ?> activas en total</span>
+                <span class="text-xs text-slate-400"><?= $payingSubs ?> de pago · <?= $freeActiveSubs ?> gratuitas</span>
             </div>
             <?php if (empty($subsByPlan)): ?>
             <div class="flex flex-col items-center py-12 text-slate-400">
@@ -112,6 +117,7 @@
                         <?php foreach ($subsByPlan as $plan):
                             $price = (float) $plan['price'];
                             $count = (int)   $plan['cnt'];
+                            $isPaying = $price > 0;
                             $contrib = $plan['billing_cycle'] === 'yearly' ? ($price / 12) * $count : $price * $count;
                             $cycleLabel = match($plan['billing_cycle']) {
                                 'monthly'  => 'Mensual',
@@ -121,13 +127,22 @@
                             };
                         ?>
                         <tr class="hover:bg-slate-50/70 transition-colors">
-                            <td class="px-6 py-4 font-semibold text-slate-900 capitalize"><?= esc($plan['plan_name']) ?></td>
+                            <td class="px-6 py-4">
+                                <div class="flex items-center gap-2">
+                                    <span class="font-semibold text-slate-900 capitalize"><?= esc($plan['plan_name']) ?></span>
+                                    <?php if ($isPaying): ?>
+                                    <span class="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full">pago</span>
+                                    <?php else: ?>
+                                    <span class="text-[10px] font-bold bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded-full">gratuito</span>
+                                    <?php endif ?>
+                                </div>
+                            </td>
                             <td class="px-6 py-4 text-slate-500"><?= $cycleLabel ?></td>
                             <td class="px-6 py-4 text-right text-slate-700 font-mono"><?= number_format($price, 2, ',', '.') ?>€</td>
                             <td class="px-6 py-4 text-right">
-                                <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-indigo-50 text-indigo-700 font-black text-sm"><?= $count ?></span>
+                                <span class="inline-flex items-center justify-center w-8 h-8 rounded-full <?= $isPaying ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-500' ?> font-black text-sm"><?= $count ?></span>
                             </td>
-                            <td class="px-6 py-4 text-right font-bold font-mono text-slate-900"><?= number_format($contrib, 2, ',', '.') ?>€</td>
+                            <td class="px-6 py-4 text-right font-bold font-mono <?= $isPaying ? 'text-slate-900' : 'text-slate-400' ?>"><?= number_format($contrib, 2, ',', '.') ?>€</td>
                         </tr>
                         <?php endforeach ?>
                     </tbody>
@@ -168,15 +183,17 @@
                 <div class="pt-4 border-t border-slate-100 space-y-2">
                     <?php
                     $totals = [
-                        ['label' => 'Total registrados', 'value' => $totalUsers,    'bold' => true],
-                        ['label' => 'Con acceso activo', 'value' => $activeSubs + $trialUsers, 'bold' => false],
-                        ['label' => 'Sin acceso',        'value' => $expiredTrials, 'bold' => false],
+                        ['label' => 'Total registrados', 'value' => $totalUsers,                           'color' => 'font-bold text-slate-900'],
+                        ['label' => 'De pago',           'value' => $payingSubs,                           'color' => 'text-indigo-600 font-semibold'],
+                        ['label' => 'VIP / Beta gratis', 'value' => $vipUsers + $freeActiveSubs,           'color' => 'text-violet-600 font-semibold'],
+                        ['label' => 'En trial',          'value' => $trialUsers,                           'color' => 'text-amber-600'],
+                        ['label' => 'Sin acceso',        'value' => $expiredTrials,                        'color' => 'text-red-500'],
                     ];
                     foreach ($totals as $t):
                     ?>
                     <div class="flex justify-between text-sm">
                         <span class="text-slate-500"><?= $t['label'] ?></span>
-                        <span class="<?= $t['bold'] ? 'font-bold text-slate-900' : 'text-slate-700' ?>"><?= number_format((int)$t['value']) ?></span>
+                        <span class="<?= $t['color'] ?>"><?= number_format((int)$t['value']) ?></span>
                     </div>
                     <?php endforeach ?>
                 </div>
@@ -185,7 +202,7 @@
     </div>
 
     <!-- Usuarios recientes -->
-    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden min-w-0">
         <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
             <h2 class="font-headline font-bold text-slate-900">Usuarios recientes</h2>
             <span class="text-xs text-slate-400">Últimos 15 registros</span>
@@ -205,6 +222,7 @@
                         <th class="text-left px-6 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider">Plan</th>
                         <th class="text-left px-6 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider">Registro</th>
                         <th class="text-left px-6 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider">Trial expira</th>
+                        <th class="px-6 py-3"></th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-50">
@@ -212,24 +230,43 @@
                         $regDate  = new DateTime($user['created_at']);
                         $trialEnd = (clone $regDate)->modify('+7 days');
                         $now      = new DateTime();
+                        $isVip    = $user['role_name'] === 'vip';
+                        $isBeta   = $user['sub_status'] === 'active' && (float)($user['plan_price'] ?? 0) == 0;
+                        $isPaying = $user['sub_status'] === 'active' && (float)($user['plan_price'] ?? 0) > 0;
 
-                        if ($user['sub_status'] === 'active') {
+                        if ($isVip) {
+                            $badge = ['bg-violet-50 text-violet-700', 'VIP'];
+                        } elseif ($isPaying) {
                             $badge = ['bg-indigo-50 text-indigo-700', 'Suscrito'];
+                        } elseif ($isBeta) {
+                            $badge = ['bg-slate-100 text-slate-600', 'Beta'];
                         } elseif ($now < $trialEnd) {
                             $daysLeft = (int) $now->diff($trialEnd)->days;
-                            $badge = ['bg-amber-50 text-amber-700', "Prueba · {$daysLeft}d"];
+                            $badge = ['bg-amber-50 text-amber-700', "Trial · {$daysLeft}d"];
                         } else {
                             $badge = ['bg-red-50 text-red-600', 'Expirado'];
                         }
                     ?>
                     <tr class="hover:bg-slate-50/70 transition-colors">
-                        <td class="px-6 py-3.5 font-medium text-slate-900"><?= esc($user['email']) ?></td>
+                        <td class="px-6 py-3.5">
+                            <div class="flex items-center gap-2">
+                                <?php if ($isVip): ?>
+                                <span class="material-symbols-outlined text-violet-400 text-base shrink-0" style="font-variation-settings:'FILL' 1">diamond</span>
+                                <?php endif ?>
+                                <span class="font-medium text-slate-900"><?= esc($user['email']) ?></span>
+                            </div>
+                        </td>
                         <td class="px-6 py-3.5">
                             <span class="inline-flex px-2.5 py-1 rounded-full text-xs font-bold <?= $badge[0] ?>"><?= $badge[1] ?></span>
                         </td>
                         <td class="px-6 py-3.5 text-slate-500 capitalize"><?= $user['plan_name'] ? esc($user['plan_name']) : '—' ?></td>
                         <td class="px-6 py-3.5 text-slate-500 font-mono text-xs"><?= $regDate->format('d/m/Y H:i') ?></td>
                         <td class="px-6 py-3.5 text-slate-500 font-mono text-xs"><?= $trialEnd->format('d/m/Y') ?></td>
+                        <td class="px-6 py-3.5 text-right">
+                            <a href="/admin/users/<?= $user['id'] ?>/edit" class="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition-colors">
+                                <span class="material-symbols-outlined text-[15px]">edit</span>Editar
+                            </a>
+                        </td>
                     </tr>
                     <?php endforeach ?>
                 </tbody>
