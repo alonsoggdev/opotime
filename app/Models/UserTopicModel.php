@@ -39,13 +39,22 @@ class UserTopicModel extends Model
     // Todos los temas de un usuario con info del tema
     public function findForUser(int $userId): array
     {
+        $today = date('Y-m-d');
+
         $mockCount = '(SELECT COUNT(*) FROM mock_exam_results mer'
             . ' JOIN mock_exams me ON me.id = mer.mock_exam_id'
             . ' WHERE me.user_id = user_topics.user_id'
             . ' AND mer.topic_id = topics.id'
             . ' AND mer.was_developed = 1) AS mock_exam_count';
 
-        return $this->select("user_topics.*, topics.title, topics.description, topics.topic_number, topics.category, {$mockCount}")
+        $todayScore = "(SELECT tr.performance_score FROM topic_reviews tr"
+            . " WHERE tr.user_id = user_topics.user_id"
+            . " AND tr.topic_id = topics.id"
+            . " AND tr.reviewed_at >= '{$today} 00:00:00'"
+            . " AND tr.reviewed_at <= '{$today} 23:59:59'"
+            . " ORDER BY tr.reviewed_at DESC LIMIT 1) AS today_score";
+
+        return $this->select("user_topics.*, topics.title, topics.description, topics.topic_number, topics.category, {$mockCount}, {$todayScore}")
             ->join('topics', 'topics.id = user_topics.topic_id', 'left')
             ->where('user_topics.user_id', $userId)
             ->where('topics.is_active', 1)

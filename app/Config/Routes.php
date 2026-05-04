@@ -68,6 +68,7 @@ $routes->group('api', static function ($routes) {
     $routes->post('study-sessions/(:num)/end', 'Api\StudySessionController::end/$1', ['filter' => ['auth', 'access']]);
 
     // Repasos (con cálculo SM-2)
+    $routes->get('topic-reviews/today', 'Api\TopicReviewController::today', ['filter' => ['auth', 'access']]);
     $routes->post('topic-reviews', 'Api\TopicReviewController::create', ['filter' => ['auth', 'access']]);
 
     // Simulacros
@@ -84,6 +85,7 @@ $routes->group('api', static function ($routes) {
 
     // Perfil
     $routes->post('profile/password', 'Api\ProfileController::changePassword', ['filter' => 'auth']);
+    $routes->delete('profile/data', 'Api\ProfileController::resetData', ['filter' => ['auth', 'access']]);
 
     // Mensajes al admin
     $routes->post('messages', 'Api\MessageController::store', ['filter' => ['auth', 'access']]);

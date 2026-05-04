@@ -53,6 +53,52 @@ class ProfileController extends BaseController
         return $this->respond(['message' => 'Contraseña actualizada correctamente.']);
     }
 
+    public function resetData(): ResponseInterface
+    {
+        $user   = $this->request->user;
+        $userId = (int) $user['id'];
+        $db     = db_connect();
+
+        // Collect IDs before deleting anything
+        $topicIds = array_column(
+            $db->query('SELECT topic_id FROM user_topics WHERE user_id = ?', [$userId])->getResultArray(),
+            'topic_id'
+        );
+        $examIds = array_column(
+            $db->query('SELECT exam_id FROM user_exams WHERE user_id = ?', [$userId])->getResultArray(),
+            'exam_id'
+        );
+        $mockExamIds = array_column(
+            $db->query('SELECT id FROM mock_exams WHERE user_id = ?', [$userId])->getResultArray(),
+            'id'
+        );
+
+        if ($mockExamIds) {
+            $placeholders = implode(',', array_fill(0, count($mockExamIds), '?'));
+            $db->query("DELETE FROM mock_exam_results WHERE mock_exam_id IN ($placeholders)", $mockExamIds);
+            $db->query("DELETE FROM mock_exam_topics WHERE mock_exam_id IN ($placeholders)", $mockExamIds);
+        }
+
+        $db->query('DELETE FROM mock_exams WHERE user_id = ?', [$userId]);
+        $db->query('DELETE FROM topic_reviews WHERE user_id = ?', [$userId]);
+        $db->query('DELETE FROM study_sessions WHERE user_id = ?', [$userId]);
+        $db->query('DELETE FROM user_topics WHERE user_id = ?', [$userId]);
+
+        if ($topicIds) {
+            $placeholders = implode(',', array_fill(0, count($topicIds), '?'));
+            $db->query("DELETE FROM topics WHERE id IN ($placeholders)", $topicIds);
+        }
+
+        $db->query('DELETE FROM user_exams WHERE user_id = ?', [$userId]);
+
+        if ($examIds) {
+            $placeholders = implode(',', array_fill(0, count($examIds), '?'));
+            $db->query("DELETE FROM exams WHERE id IN ($placeholders)", $examIds);
+        }
+
+        return $this->respond(['message' => 'Datos eliminados correctamente.']);
+    }
+
     private function payload(): array
     {
         $json = $this->request->getJSON(true);

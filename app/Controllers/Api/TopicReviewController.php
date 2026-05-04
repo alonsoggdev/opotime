@@ -87,6 +87,37 @@ class TopicReviewController extends BaseController
         ]);
     }
 
+    // GET /api/topic-reviews/today — repasos realizados hoy (un registro por tema, el más reciente)
+    public function today(): ResponseInterface
+    {
+        $userId = (int) $this->request->user['id'];
+        $today  = date('Y-m-d');
+
+        $db        = db_connect();
+        $todayStart = $today . ' 00:00:00';
+        $todayEnd   = $today . ' 23:59:59';
+
+        $rows = $db->table('topic_reviews')
+            ->select('topic_id, performance_score')
+            ->where('user_id', $userId)
+            ->where('reviewed_at >=', $todayStart)
+            ->where('reviewed_at <=', $todayEnd)
+            ->orderBy('reviewed_at', 'DESC')
+            ->get()
+            ->getResultArray();
+
+        // Un score por tema: el primero (más reciente gracias al ORDER BY DESC)
+        $byTopic = [];
+        foreach ($rows as $row) {
+            $tid = (int) $row['topic_id'];
+            if (! isset($byTopic[$tid])) {
+                $byTopic[$tid] = (int) $row['performance_score'];
+            }
+        }
+
+        return $this->respond(['reviews' => $byTopic]);
+    }
+
     private function payload(): array
     {
         $json = $this->request->getJSON(true);
