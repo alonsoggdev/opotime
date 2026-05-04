@@ -1,17 +1,22 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useTopics, useCreateTopic, useCreateTopicsBatch } from '../hooks/useTopics'
 import { useExams, useCreateExam } from '../hooks/useExams'
 import { useStartSession, useCreateReview } from '../hooks/useStudySession'
 import { usePreferences, useUpdatePreference } from '../hooks/usePreferences'
 import { calcSuccessProb } from './MockExams'
 import { useAppStore } from '../store/appStore'
+import { useAuth } from '../context/AuthContext'
 import { StudyModal } from '../components/StudyModal'
 import { StudyTimer } from '../components/StudyTimer'
 import { RatingModal } from '../components/RatingModal'
 import { parseTopicList } from '../utils/parseTopicList'
 import type { ParsedTopic } from '../utils/parseTopicList'
 import type { UserTopic } from '../types'
+import { navigate } from '../router'
+import { startSession as startSessionApi } from '../services/studySessions'
+import { createReview as createReviewApi } from '../services/topicReviews'
 
 // ─── Formulario de un tema a la vez ──────────────────────────────────────────
 
@@ -219,7 +224,7 @@ function OnboardingSection({ onDone }: { onDone: () => void }) {
               key={tab}
               type="button"
               onClick={() => setMode(tab)}
-              className={`flex-1 py-3.5 text-sm font-semibold transition-colors ${
+              className={`flex-1 py-3.5 text-sm font-semibold transition-all active:scale-[0.97] ${
                 mode === tab
                   ? 'text-primary border-b-2 border-primary -mb-px bg-surface-container-lowest'
                   : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low'
@@ -244,6 +249,191 @@ function OnboardingSection({ onDone }: { onDone: () => void }) {
           {mode === 'single'
             ? <SingleTopicForm onDone={onDone} />
             : <BulkTopicForm onDone={onDone} />}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ─── Progreso inicial (onboarding) ───────────────────────────────────────────
+
+const RATINGS_COMPACT = [
+  { score: 0, emoji: '😶', label: 'Nada' },
+  { score: 1, emoji: '😕', label: 'Poco' },
+  { score: 2, emoji: '😐', label: 'Regular' },
+  { score: 3, emoji: '🙂', label: 'Bien' },
+  { score: 4, emoji: '😊', label: 'Muy bien' },
+  { score: 5, emoji: '🤩', label: 'Perfecto' },
+] as const
+
+function OnboardingProgress({
+  topics,
+  onDone,
+  isAdmin,
+}: {
+  topics: UserTopic[]
+  onDone: () => void
+  isAdmin: boolean
+}) {
+  const [scores, setScores] = useState<Map<number, number>>(new Map())
+  const [isSaving, setIsSaving] = useState(false)
+  const queryClient = useQueryClient()
+
+  function toggleScore(topicId: number, score: number) {
+    setScores((prev) => {
+      const next = new Map(prev)
+      if (next.get(topicId) === score) {
+        next.delete(topicId)
+      } else {
+        next.set(topicId, score)
+      }
+      return next
+    })
+  }
+
+  function handleRandomize() {
+    const next = new Map<number, number>()
+    for (const topic of topics) {
+      const rand = Math.random()
+      next.set(topic.topic_id, rand < 0.1 ? 2 : rand < 0.3 ? 3 : rand < 0.65 ? 4 : 5)
+    }
+    setScores(next)
+  }
+
+  async function handleSave() {
+    if (isSaving) return
+    setIsSaving(true)
+    for (const topic of topics) {
+      const score = scores.get(topic.topic_id)
+      if (score !== undefined) {
+        try {
+          await createReviewApi({ topic_id: topic.topic_id, performance_score: score })
+        } catch {
+          // skip failed topics silently
+        }
+      }
+    }
+    setIsSaving(false)
+    void queryClient.invalidateQueries({ queryKey: ['topics'] })
+    onDone()
+  }
+
+  const scoredCount = scores.size
+
+  return (
+    <div className="flex flex-col items-center py-16 px-4">
+      {/* Step indicator */}
+      <div className="flex items-center gap-2 mb-10">
+        <div className="flex items-center gap-1.5">
+          <span className="w-7 h-7 rounded-full bg-primary/20 text-primary text-xs font-bold flex items-center justify-center">
+            1
+          </span>
+          <span className="text-xs text-on-surface-variant font-medium">Temas</span>
+        </div>
+        <div className="w-8 h-px bg-outline-variant" />
+        <div className="flex items-center gap-1.5">
+          <span className="w-7 h-7 rounded-full signature-gradient text-on-primary text-xs font-bold flex items-center justify-center">
+            2
+          </span>
+          <span className="text-xs text-on-surface font-semibold">Progreso</span>
+        </div>
+      </div>
+
+      <span
+        className="material-symbols-outlined text-7xl text-primary/20 mb-6"
+        style={{ fontVariationSettings: "'FILL' 1" }}
+      >
+        history_edu
+      </span>
+      <h2 className="font-headline text-2xl font-extrabold text-on-surface mb-2 text-center">
+        ¿Ya has estudiado algún tema?
+      </h2>
+      <p className="text-on-surface-variant text-center max-w-sm mb-10">
+        Marca tu nivel en los temas que ya hayas trabajado para que el sistema arranque con datos reales. Puedes omitir este paso.
+      </p>
+
+      <div className="w-full max-w-2xl bg-surface-container-lowest rounded-xl editorial-shadow overflow-hidden">
+        {/* Toolbar */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-outline-variant/50">
+          <p className="text-sm text-on-surface-variant">
+            {scoredCount > 0
+              ? `${scoredCount} tema${scoredCount !== 1 ? 's' : ''} marcado${scoredCount !== 1 ? 's' : ''}`
+              : 'Ningún tema marcado aún'}
+          </p>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={handleRandomize}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-secondary-container text-on-secondary-container hover:bg-secondary/20 active:scale-[0.97] transition-all"
+            >
+              <span className="material-symbols-outlined text-sm">auto_fix_high</span>
+              Generar datos al azar
+            </button>
+          )}
+        </div>
+
+        {/* Scale legend */}
+        <div className="flex items-center gap-4 px-6 py-2.5 bg-surface-container-low border-b border-outline-variant/30 overflow-x-auto">
+          <span className="text-xs text-on-surface-variant shrink-0">Escala:</span>
+          {RATINGS_COMPACT.map((r) => (
+            <span key={r.score} className="flex items-center gap-1 shrink-0 text-xs text-on-surface-variant">
+              <span>{r.emoji}</span>
+              <span>{r.label}</span>
+            </span>
+          ))}
+        </div>
+
+        {/* Topics list */}
+        <ul className="divide-y divide-outline-variant/30 max-h-[420px] overflow-y-auto">
+          {topics.map((topic) => {
+            const selected = scores.get(topic.topic_id)
+            return (
+              <li key={topic.id} className="flex items-center gap-3 px-5 py-2.5">
+                <span className="text-xs font-bold text-primary w-6 shrink-0 text-right">
+                  {topic.topic_number}.
+                </span>
+                <span className="text-sm text-on-surface flex-1 min-w-0 truncate">{topic.title}</span>
+                <div className="flex items-center gap-0.5 shrink-0">
+                  {RATINGS_COMPACT.map((r) => (
+                    <button
+                      key={r.score}
+                      type="button"
+                      onClick={() => toggleScore(topic.topic_id, r.score)}
+                      title={r.label}
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center text-base transition-all active:scale-90 ${
+                        selected === r.score
+                          ? 'bg-primary/20 ring-2 ring-primary scale-110'
+                          : 'hover:bg-surface-container-high'
+                      }`}
+                    >
+                      {r.emoji}
+                    </button>
+                  ))}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+
+        {/* Actions */}
+        <div className="flex items-center gap-3 px-6 py-5 border-t border-outline-variant/50">
+          <button
+            type="button"
+            onClick={onDone}
+            disabled={isSaving}
+            className="px-5 py-2.5 rounded-xl text-sm font-semibold text-on-surface-variant hover:bg-surface-container-high active:scale-[0.97] transition-all disabled:opacity-50"
+          >
+            Omitir
+          </button>
+          <button
+            type="button"
+            onClick={scoredCount > 0 ? handleSave : onDone}
+            disabled={isSaving}
+            className="flex-1 signature-gradient py-3 px-6 rounded-xl text-on-primary font-bold tracking-wide transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none flex items-center justify-center gap-2"
+          >
+            {isSaving ? 'Guardando...' : 'Guardar y continuar'}
+            {!isSaving && <span className="material-symbols-outlined text-base">arrow_forward</span>}
+          </button>
         </div>
       </div>
     </div>
@@ -282,7 +472,12 @@ function ExamInfoForm({ onDone }: { onDone: () => void }) {
         </div>
         <div className="w-8 h-px bg-outline-variant" />
         <div className="flex items-center gap-1.5">
-          <span className="w-7 h-7 rounded-full signature-gradient text-on-primary text-xs font-bold flex items-center justify-center">2</span>
+          <span className="w-7 h-7 rounded-full bg-primary/20 text-primary text-xs font-bold flex items-center justify-center">2</span>
+          <span className="text-xs text-on-surface-variant font-medium">Progreso</span>
+        </div>
+        <div className="w-8 h-px bg-outline-variant" />
+        <div className="flex items-center gap-1.5">
+          <span className="w-7 h-7 rounded-full signature-gradient text-on-primary text-xs font-bold flex items-center justify-center">3</span>
           <span className="text-xs text-on-surface font-semibold">Examen</span>
         </div>
       </div>
@@ -513,9 +708,50 @@ function formatExamDate(examDateStr: string): string {
 
 // ─── Tarjeta de tema en el plan del día ───────────────────────────────────────
 
+const SCORE_META: Record<number, { label: string; emoji: string; color: string }> = {
+  0: { label: 'En blanco', emoji: '😶', color: 'text-error' },
+  1: { label: 'Muy poco',  emoji: '😕', color: 'text-error' },
+  2: { label: 'Regular',   emoji: '😐', color: 'text-tertiary' },
+  3: { label: 'Bien',      emoji: '🙂', color: 'text-secondary' },
+  4: { label: 'Muy bien',  emoji: '😊', color: 'text-primary' },
+  5: { label: 'Perfecto',  emoji: '🤩', color: 'text-primary' },
+}
+
+function CompletedTopicCard({ topic, score }: { topic: UserTopic; score: number }) {
+  const meta = SCORE_META[score] ?? SCORE_META[3]
+  return (
+    <div className="bg-surface-container-lowest rounded-xl flex items-stretch overflow-hidden opacity-80">
+      <div className="w-1.5 bg-primary shrink-0" />
+      <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between w-full gap-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 mb-2">
+            <span
+              className="material-symbols-outlined text-primary text-xl"
+              style={{ fontVariationSettings: "'FILL' 1" }}
+            >
+              check_circle
+            </span>
+            <span className="text-xs font-black uppercase tracking-widest text-primary">Completado hoy</span>
+          </div>
+          <h4 className="text-lg font-bold font-headline text-on-surface">
+            Tema {topic.topic_number}: {topic.title}
+          </h4>
+          {topic.category && (
+            <p className="text-sm text-on-surface-variant mt-0.5">{topic.category}</p>
+          )}
+        </div>
+        <div className="shrink-0 flex items-center gap-2 bg-surface-container rounded-xl px-4 py-2.5">
+          <span className="text-xl leading-none">{meta.emoji}</span>
+          <span className={`text-sm font-bold ${meta.color}`}>{meta.label}</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function TopicPlanCard({ topic, onStudy }: { topic: UserTopic; onStudy: (t: UserTopic) => void }) {
   return (
-    <div className="bg-surface-container-lowest rounded-xl flex items-stretch overflow-hidden group transition-all hover:shadow-lg hover:shadow-primary/5">
+    <div className="bg-surface-container-lowest rounded-xl flex items-stretch overflow-hidden group transition-all hover:shadow-lg hover:shadow-primary/5 hover:-translate-y-0.5">
       <div className="w-1.5 bg-tertiary shrink-0" />
       <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between w-full gap-4">
         <div className="min-w-0">
@@ -564,23 +800,42 @@ function MainDashboard({
   examDate,
   topicsPerDraw,
   topicsToDevelop,
-  dailyGoal,
+  planTopics,
+  completedToday,
+  isAdmin,
+  canAddMore,
   onStudy,
+  onSimulate,
+  isSimulating,
+  onAddExtra,
 }: {
   topics: UserTopic[]
   examDate: string | null
   topicsPerDraw: number | null
   topicsToDevelop: number | null
-  dailyGoal: number
+  planTopics: UserTopic[]
+  completedToday: Map<number, number>
+  isAdmin: boolean
+  canAddMore: boolean
   onStudy: (topic: UserTopic) => void
+  onSimulate: () => void
+  isSimulating: boolean
+  onAddExtra: () => void
 }) {
   const mastered    = topics.filter((t) => t.status === 'mastered').length
-  const percentage  = topics.length > 0 ? Math.round((mastered / topics.length) * 100) : 0
+  const inProgress  = topics.filter((t) => t.status === 'in_progress')
+  // Weight each in-progress topic by its SM-2 interval relative to the mastery threshold (21 days),
+  // capped at 0.9 so it never counts as "done" until actually mastered.
+  const inProgressWeight = inProgress.reduce((sum, t) => sum + Math.min(t.interval_days / 21, 0.9), 0)
+  const effectiveMastered = mastered + inProgressWeight
+  const percentage  = topics.length > 0 ? Math.round((effectiveMastered / topics.length) * 100) : 0
   const daysLeft    = examDate ? calcDaysRemaining(examDate) : null
-  const planTopics  = sortedPlanTopics(topics, dailyGoal)
+
+  const pendingCount   = planTopics.filter((t) => !completedToday.has(t.topic_id)).length
+  const allCompleted   = planTopics.length > 0 && pendingCount === 0
 
   const successProb = (topicsPerDraw && topicsToDevelop)
-    ? calcSuccessProb(topics.length, mastered, topicsPerDraw, topicsToDevelop)
+    ? calcSuccessProb(topics.length, Math.round(effectiveMastered), topicsPerDraw, topicsToDevelop)
     : null
 
   return (
@@ -593,11 +848,38 @@ function MainDashboard({
         </h2>
       </section>
 
+      {/* Beta notice */}
+      <div className="mb-8 flex items-start gap-4 bg-tertiary-fixed/20 border border-tertiary/30 rounded-xl px-5 py-4 transition-colors hover:bg-tertiary-fixed/30">
+        <span
+          className="material-symbols-outlined text-tertiary text-2xl shrink-0 mt-0.5"
+          style={{ fontVariationSettings: "'FILL' 1" }}
+        >
+          science
+        </span>
+        <div className="min-w-0">
+          <p className="text-sm font-bold text-on-surface mb-0.5">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-black bg-tertiary/15 text-tertiary mr-2 uppercase tracking-wider">Beta</span>
+            Estás usando una versión en desarrollo
+          </p>
+          <p className="text-sm text-on-surface-variant">
+            Cualquier cambio, sugerencia, mejora o error puedes notificárnoslo a través de la{' '}
+            <button
+              type="button"
+              onClick={() => navigate('/help')}
+              className="text-primary font-semibold hover:underline"
+            >
+              sección de ayuda
+            </button>
+            .
+          </p>
+        </div>
+      </div>
+
       {/* Bento: progreso + días restantes */}
       <section className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
 
         {/* Progreso (2/3) */}
-        <div className="md:col-span-2 bg-surface-container-lowest p-8 rounded-xl relative overflow-hidden group">
+        <div className="md:col-span-2 bg-surface-container-lowest p-8 rounded-xl relative overflow-hidden group transition-all hover:shadow-lg hover:shadow-primary/5 hover:-translate-y-0.5">
           <div className="absolute top-0 right-0 -mt-16 -mr-16 w-64 h-64 bg-primary/5 rounded-full blur-3xl group-hover:bg-primary/10 transition-colors pointer-events-none" />
           <span className="inline-flex px-3 py-1 bg-secondary-container text-on-secondary-container text-xs font-bold rounded-full uppercase tracking-wider mb-6">
             Progreso del temario
@@ -615,12 +897,12 @@ function MainDashboard({
             />
           </div>
           <p className="text-sm text-on-surface-variant mt-3">
-            {mastered} de {topics.length} temas dominados
+            {mastered} dominados · {inProgress.length} en progreso · {topics.length} total
           </p>
         </div>
 
         {/* Días restantes (1/3) */}
-        <div className="bg-surface-container-lowest p-8 rounded-xl flex flex-col justify-center text-center">
+        <div className="bg-surface-container-lowest p-8 rounded-xl flex flex-col justify-center text-center transition-all hover:shadow-lg hover:-translate-y-0.5">
           <p className="text-on-surface-variant font-medium mb-1 uppercase tracking-widest text-xs">
             Días restantes
           </p>
@@ -650,7 +932,7 @@ function MainDashboard({
 
         {/* Probabilidad de éxito en el sorteo */}
         {successProb !== null && (
-          <div className="md:col-span-3 bg-surface-container-lowest p-8 rounded-xl relative overflow-hidden group">
+          <div className="md:col-span-3 bg-surface-container-lowest p-8 rounded-xl relative overflow-hidden group transition-all hover:shadow-lg hover:shadow-tertiary/5 hover:-translate-y-0.5">
             <div className="absolute top-0 left-0 -mt-10 -ml-10 w-48 h-48 bg-tertiary/5 rounded-full blur-3xl pointer-events-none" />
             <div className="flex flex-col sm:flex-row sm:items-center gap-6">
               <div className="flex-1">
@@ -664,7 +946,7 @@ function MainDashboard({
                   <span className="text-sm font-bold text-on-surface-variant">de sacar un tema que sabes</span>
                 </div>
                 <p className="text-xs text-on-surface-variant">
-                  {mastered} dominados · {topicsPerDraw} salen · {topicsToDevelop} a desarrollar · {topics.length} totales
+                  {mastered} dominados · {inProgress.length} en progreso · {topicsPerDraw} salen · {topicsToDevelop} a desarrollar · {topics.length} totales
                 </p>
               </div>
               <div className="flex flex-col items-center gap-1 shrink-0">
@@ -692,14 +974,43 @@ function MainDashboard({
       {/* Plan del día */}
       {planTopics.length > 0 && (
         <section>
-          <div className="flex items-baseline gap-3 mb-6">
+          <div className="flex items-center gap-3 mb-6 flex-wrap">
             <h3 className="text-2xl font-bold font-headline text-on-surface">Plan del día</h3>
-            <span className="text-sm text-on-surface-variant">{planTopics.length} de {dailyGoal} temas</span>
+            <span className="text-sm text-on-surface-variant">
+              {allCompleted ? '¡Todo completado!' : `${pendingCount} de ${planTopics.length} pendientes`}
+            </span>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={onSimulate}
+                disabled={isSimulating || allCompleted}
+                className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-secondary-container text-on-secondary-container hover:bg-secondary/20 active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <span className="material-symbols-outlined text-sm">
+                  {isSimulating ? 'hourglass_top' : 'auto_fix_high'}
+                </span>
+                {isSimulating ? 'Simulando...' : 'Simular resultados'}
+              </button>
+            )}
           </div>
           <div className="space-y-4">
-            {planTopics.map((topic) => (
-              <TopicPlanCard key={topic.id} topic={topic} onStudy={onStudy} />
-            ))}
+            {planTopics.map((topic) => {
+              const score = completedToday.get(topic.topic_id)
+              return score !== undefined
+                ? <CompletedTopicCard key={topic.id} topic={topic} score={score} />
+                : <TopicPlanCard key={topic.id} topic={topic} onStudy={onStudy} />
+            })}
+
+            {allCompleted && canAddMore && (
+              <button
+                type="button"
+                onClick={onAddExtra}
+                className="w-full flex items-center justify-center gap-2 py-4 rounded-xl border-2 border-dashed border-outline-variant text-on-surface-variant hover:border-primary hover:text-primary hover:bg-primary/5 active:scale-[0.99] transition-all"
+              >
+                <span className="material-symbols-outlined text-xl">add_circle</span>
+                <span className="text-sm font-semibold">Añadir tema extra</span>
+              </button>
+            )}
           </div>
         </section>
       )}
@@ -722,7 +1033,7 @@ function LoadingSkeleton() {
 
 // ─── Dashboard ────────────────────────────────────────────────────────────────
 
-type OnboardingStep = 'topics' | 'exam' | 'checkin' | 'done'
+type OnboardingStep = 'topics' | 'progress' | 'exam' | 'checkin' | 'done'
 
 type StudyFlow =
   | { state: 'idle' }
@@ -735,6 +1046,38 @@ export function Dashboard() {
   const { data: prefsData, isLoading: prefsLoading } = usePreferences()
   const [step, setStep] = useState<OnboardingStep | null>(null)
   const [dailyGoal, setDailyGoal] = useState(3)
+
+  const [frozenPlanIds, setFrozenPlanIds] = useState<number[] | null>(null)
+  const [optimisticCompleted, setOptimisticCompleted] = useState<Map<number, number>>(new Map())
+  const [simulating, setSimulating] = useState(false)
+
+  const { user } = useAuth()
+  const isAdmin = user?.role_name === 'admin'
+  const queryClient = useQueryClient()
+
+  const { mutate: updatePref } = useUpdatePreference()
+
+  // Fuente de verdad: today_score viene directamente en cada tema desde la BD.
+  // El overlay optimista cubre el instante entre submit y el re-fetch de temas.
+  const completedToday = useMemo(() => {
+    const map = new Map<number, number>()
+    if (topicsData) {
+      for (const t of topicsData.topics) {
+        if (t.today_score !== null && t.today_score !== undefined) {
+          map.set(t.topic_id, t.today_score)
+        }
+      }
+    }
+    optimisticCompleted.forEach((v, k) => map.set(k, v))
+    return map
+  }, [topicsData, optimisticCompleted])
+
+  // Plan congelado derivado: busca los temas actuales por ID (datos frescos de la API)
+  const frozenPlan: UserTopic[] | null = (frozenPlanIds && topicsData)
+    ? frozenPlanIds
+        .map((id) => topicsData.topics.find((t) => t.topic_id === id))
+        .filter((t): t is UserTopic => t !== undefined)
+    : null
 
   const { activeSession, setActiveSession, clearActiveSession } = useAppStore()
   const [studyFlow, setStudyFlow] = useState<StudyFlow>({ state: 'idle' })
@@ -753,7 +1096,11 @@ export function Dashboard() {
     if (topicsData.total === 0) {
       setStep('topics')
     } else if (examsData.total === 0) {
-      setStep('exam')
+      if (prefsData.initial_progress_done === '1') {
+        setStep('exam')
+      } else {
+        setStep('progress')
+      }
     } else {
       const today = new Date().toISOString().slice(0, 10)
       if (prefsData.daily_checkin_date !== today) {
@@ -762,9 +1109,72 @@ export function Dashboard() {
         const saved = parseInt(prefsData.daily_topics_goal ?? '3', 10)
         setDailyGoal(isNaN(saved) || saved < 1 ? 3 : saved)
         setStep('done')
+        // Restaurar plan congelado desde preferencias si es de hoy
+        if (prefsData.daily_plan_date === today && prefsData.daily_plan_ids) {
+          try {
+            setFrozenPlanIds(JSON.parse(prefsData.daily_plan_ids) as number[])
+          } catch {
+            // datos corruptos → se recalculará en el siguiente efecto
+          }
+        }
       }
     }
   }, [topicsData, examsData, prefsData, topicsError, examsError, step])
+
+  // Si no hay plan para hoy en prefs, calcula y guarda uno nuevo
+  useEffect(() => {
+    if (step === 'done' && topicsData && frozenPlanIds === null) {
+      const ids = sortedPlanTopics(topicsData.topics, dailyGoal).map((t) => t.topic_id)
+      setFrozenPlanIds(ids)
+      updatePref({ key: 'daily_plan_date', value: new Date().toISOString().slice(0, 10) })
+      updatePref({ key: 'daily_plan_ids', value: JSON.stringify(ids) })
+    }
+  }, [step, topicsData, dailyGoal, frozenPlanIds, updatePref])
+
+  function handleProgressDone() {
+    updatePref({ key: 'initial_progress_done', value: '1' })
+    setStep('exam')
+  }
+
+  function handleAddExtraTopic() {
+    if (!frozenPlanIds || !topicsData) return
+    const planSet = new Set(frozenPlanIds)
+    const today = new Date().toISOString().slice(0, 10)
+    const available = [...topicsData.topics]
+      .filter((t) => !planSet.has(t.topic_id))
+      .sort((a, b) => {
+        const aDue = !a.next_review_at || a.next_review_at.slice(0, 10) <= today
+        const bDue = !b.next_review_at || b.next_review_at.slice(0, 10) <= today
+        if (aDue && !bDue) return -1
+        if (!aDue && bDue) return 1
+        return a.topic_number - b.topic_number
+      })
+    if (available.length === 0) return
+    const newIds = [...frozenPlanIds, available[0].topic_id]
+    setFrozenPlanIds(newIds)
+    updatePref({ key: 'daily_plan_ids', value: JSON.stringify(newIds) })
+  }
+
+  async function handleSimulateResults() {
+    if (!frozenPlan) return
+    const pending = frozenPlan.filter((t) => !completedToday.has(t.topic_id))
+    if (pending.length === 0) return
+
+    setSimulating(true)
+    for (const topic of pending) {
+      const rand = Math.random()
+      const score = rand < 0.15 ? 3 : rand < 0.55 ? 4 : 5
+      try {
+        const { session } = await startSessionApi({ topic_id: topic.topic_id, pomodoro_enabled: false })
+        await createReviewApi({ topic_id: topic.topic_id, session_id: session.id, performance_score: score })
+        setOptimisticCompleted((prev) => new Map(prev).set(topic.topic_id, score))
+      } catch {
+        // topic skipped
+      }
+    }
+    setSimulating(false)
+    void queryClient.invalidateQueries({ queryKey: ['topics'] })
+  }
 
   function handleStudy(topic: UserTopic) {
     setStudyFlow({ state: 'confirming', topic })
@@ -785,6 +1195,7 @@ export function Dashboard() {
             topicNumber:     topic.topic_number,
             startedAt:       session.started_at,
             pomodoroEnabled,
+            pomodoroOffset:  0,
           })
           setStudyFlow({ state: 'idle' })
         },
@@ -804,11 +1215,13 @@ export function Dashboard() {
 
   function handleSubmitRating(score: number, sessionId: number) {
     if (!activeSession) return
+    const topicId = activeSession.topicId
 
     createReview(
-      { topic_id: activeSession.topicId, session_id: sessionId, performance_score: score },
+      { topic_id: topicId, session_id: sessionId, performance_score: score },
       {
         onSuccess: () => {
+          setOptimisticCompleted((prev) => new Map(prev).set(topicId, score))
           clearActiveSession()
           setStudyFlow({ state: 'idle' })
         },
@@ -820,7 +1233,14 @@ export function Dashboard() {
     <>
       {(isLoading || step === null) && <LoadingSkeleton />}
       {step === 'topics' && (
-        <OnboardingSection onDone={() => setStep('exam')} />
+        <OnboardingSection onDone={() => setStep('progress')} />
+      )}
+      {step === 'progress' && topicsData && (
+        <OnboardingProgress
+          topics={topicsData.topics}
+          onDone={handleProgressDone}
+          isAdmin={isAdmin}
+        />
       )}
       {step === 'exam' && (
         <ExamInfoForm onDone={() => setStep('checkin')} />
@@ -834,8 +1254,14 @@ export function Dashboard() {
           examDate={examsData?.exams[0]?.exam_date ?? null}
           topicsPerDraw={examsData?.exams[0]?.topics_per_draw ?? null}
           topicsToDevelop={examsData?.exams[0]?.topics_to_develop ?? null}
-          dailyGoal={dailyGoal}
+          planTopics={frozenPlan ?? sortedPlanTopics(topicsData.topics, dailyGoal)}
+          completedToday={completedToday}
+          isAdmin={isAdmin}
+          canAddMore={topicsData.topics.some((t) => !frozenPlanIds?.includes(t.topic_id))}
           onStudy={handleStudy}
+          onSimulate={handleSimulateResults}
+          isSimulating={simulating}
+          onAddExtra={handleAddExtraTopic}
         />
       )}
 
@@ -853,6 +1279,7 @@ export function Dashboard() {
           session={activeSession}
           isPaused={studyFlow.state === 'rating'}
           onFinish={handleFinishStudy}
+          onDiscard={() => { clearActiveSession(); setStudyFlow({ state: 'idle' }) }}
         />
       )}
 

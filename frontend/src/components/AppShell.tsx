@@ -42,7 +42,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 key={item.path}
                 type="button"
                 onClick={() => navigate(item.path)}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors text-left ${
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all text-left active:scale-[0.97] ${
                   active
                     ? 'bg-secondary-container text-on-secondary-container'
                     : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
@@ -65,7 +65,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <button
             type="button"
             onClick={handleLogout}
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
+            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-on-surface-variant hover:bg-surface-container hover:text-on-surface active:scale-[0.97] transition-all"
           >
             <span className="material-symbols-outlined text-xl">logout</span>
             Cerrar sesión
@@ -87,7 +87,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="flex items-center px-2.5 py-1.5 rounded-lg bg-surface-container text-on-surface-variant hover:bg-surface-container-high transition-colors"
+                className="flex items-center px-2.5 py-1.5 rounded-lg bg-surface-container text-on-surface-variant hover:bg-surface-container-high active:scale-95 transition-all"
               >
                 <span className="material-symbols-outlined text-base">logout</span>
               </button>
@@ -103,19 +103,19 @@ export function AppShell({ children }: { children: ReactNode }) {
                   key={item.path}
                   type="button"
                   onClick={() => navigate(item.path)}
-                  className={`flex-1 flex items-center justify-center gap-2 py-2.5 text-sm font-semibold border-b-2 transition-colors ${
+                  title={item.label}
+                  className={`flex-1 flex items-center justify-center py-3 border-b-2 transition-all active:scale-95 ${
                     active
                       ? 'text-primary border-primary'
                       : 'text-on-surface-variant border-transparent hover:text-on-surface'
                   }`}
                 >
                   <span
-                    className="material-symbols-outlined text-lg"
+                    className="material-symbols-outlined text-[22px]"
                     style={active ? { fontVariationSettings: "'FILL' 1" } : {}}
                   >
                     {item.icon}
                   </span>
-                  {item.label}
                 </button>
               )
             })}

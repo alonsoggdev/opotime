@@ -6,3 +6,7 @@ export async function changePassword(currentPassword: string, newPassword: strin
     body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
   })
 }
+
+export async function resetAllData(): Promise<void> {
+  await apiFetch<{ message: string }>('/profile/data', { method: 'DELETE' })
+}

@@ -11,3 +11,10 @@ export async function createReview(payload: {
     body: JSON.stringify(payload),
   })
 }
+
+export async function getTodayReviews(): Promise<Record<number, number>> {
+  const data = await apiFetch<{ reviews: Record<string, number> }>('/topic-reviews/today')
+  return Object.fromEntries(
+    Object.entries(data.reviews).map(([k, v]) => [Number(k), v]),
+  )
+}

@@ -1,6 +1,6 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { startSession, endSession } from '../services/studySessions'
-import { createReview } from '../services/topicReviews'
+import { createReview, getTodayReviews } from '../services/topicReviews'
 
 export function useStartSession() {
   return useMutation({
@@ -14,6 +14,13 @@ export function useEndSession() {
   })
 }
 
+export function useTodayReviews() {
+  return useQuery({
+    queryKey: ['today-reviews'],
+    queryFn: getTodayReviews,
+  })
+}
+
 export function useCreateReview() {
   const queryClient = useQueryClient()
 
@@ -21,6 +28,7 @@ export function useCreateReview() {
     mutationFn: createReview,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['topics'] })
+      queryClient.invalidateQueries({ queryKey: ['today-reviews'] })
     },
   })
 }

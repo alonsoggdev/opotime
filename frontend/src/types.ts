@@ -55,6 +55,8 @@ export interface UserTopic {
   topic_number: number
   category: string | null
   mock_exam_count: number
+  // score del repaso de hoy (null si no se ha repasado hoy)
+  today_score: number | null
 }
 
 export interface TopicsResponse {
@@ -89,6 +91,8 @@ export interface UserPreferences {
   pomodoro_enabled?: string
   daily_checkin_date?: string
   daily_topics_goal?: string
+  daily_plan_date?: string
+  daily_plan_ids?: string
   [key: string]: string | undefined
 }
 

@@ -321,7 +321,7 @@ function ManageRow({ topic, selected, onSelect, onSaved, onDeleted }: {
               type="button"
               onClick={handleSave}
               disabled={updateMutation.isPending || !form.title.trim()}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary text-on-primary disabled:opacity-50"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary text-on-primary disabled:opacity-50 hover:bg-primary/90 active:scale-[0.97] transition-all"
             >
               {updateMutation.isPending
                 ? <span className="material-symbols-outlined text-sm animate-spin">progress_activity</span>
@@ -331,7 +331,7 @@ function ManageRow({ topic, selected, onSelect, onSaved, onDeleted }: {
             <button
               type="button"
               onClick={handleCancel}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface-container-high text-on-surface-variant"
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest active:scale-[0.97] transition-all"
             >
               Cancelar
             </button>
@@ -354,7 +354,7 @@ function ManageRow({ topic, selected, onSelect, onSaved, onDeleted }: {
                 type="button"
                 onClick={handleDeleteConfirm}
                 disabled={deleteMutation.isPending}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-error text-on-error disabled:opacity-50"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-error text-on-error disabled:opacity-50 hover:bg-error/90 active:scale-[0.97] transition-all"
               >
                 {deleteMutation.isPending
                   ? <span className="material-symbols-outlined text-sm animate-spin">progress_activity</span>
@@ -364,7 +364,7 @@ function ManageRow({ topic, selected, onSelect, onSaved, onDeleted }: {
               <button
                 type="button"
                 onClick={handleCancel}
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface-container-high text-on-surface-variant"
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest active:scale-[0.97] transition-all"
               >
                 Cancelar
               </button>
@@ -491,13 +491,13 @@ function AddTopicModal({ nextNumber, onClose, onAdded }: {
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-semibold rounded-xl bg-surface-container-high text-on-surface-variant">
+            <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-semibold rounded-xl bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest active:scale-[0.97] transition-all">
               Cancelar
             </button>
             <button
               type="submit"
               disabled={createMutation.isPending || !title.trim()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-xl bg-primary text-on-primary disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-xl bg-primary text-on-primary disabled:opacity-50 hover:bg-primary/90 active:scale-[0.97] transition-all"
             >
               {createMutation.isPending
                 ? <span className="material-symbols-outlined text-sm animate-spin">progress_activity</span>
@@ -515,7 +515,7 @@ function AddTopicModal({ nextNumber, onClose, onAdded }: {
 
 function MetricCard({ label, value, valueClass = '' }: { label: string; value: string | number; valueClass?: string }) {
   return (
-    <div className="bg-surface-container-lowest p-6 rounded-xl border border-outline-variant/5">
+    <div className="bg-surface-container-lowest p-6 rounded-xl border border-outline-variant/5 transition-all hover:shadow-md hover:-translate-y-0.5">
       <p className="text-xs font-bold text-on-surface-variant uppercase tracking-wider mb-1">{label}</p>
       <p className={`text-3xl font-headline font-extrabold ${valueClass}`}>{value}</p>
     </div>
@@ -621,9 +621,9 @@ export function Topics() {
           <button
             type="button"
             onClick={toggleManageMode}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors ${
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all active:scale-[0.97] ${
               manageMode
-                ? 'bg-primary text-on-primary'
+                ? 'bg-primary text-on-primary hover:bg-primary/90'
                 : 'bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest'
             }`}
           >
@@ -656,7 +656,7 @@ export function Topics() {
               <button
                 type="button"
                 onClick={() => setShowAddModal(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold bg-primary text-on-primary"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold bg-primary text-on-primary hover:bg-primary/90 active:scale-[0.97] transition-all"
               >
                 <span className="material-symbols-outlined text-lg">add</span>
                 Añadir tema
@@ -669,7 +669,7 @@ export function Topics() {
                   type="button"
                   onClick={handleDeleteSelected}
                   disabled={deleteBatch.isPending}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold bg-error-container text-on-error-container disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold bg-error-container text-on-error-container disabled:opacity-50 hover:bg-error-container/70 active:scale-[0.97] transition-all"
                 >
                   {deleteBatch.isPending
                     ? <span className="material-symbols-outlined text-lg animate-spin">progress_activity</span>
@@ -685,7 +685,7 @@ export function Topics() {
                     type="button"
                     onClick={handleDeleteAll}
                     disabled={deleteAll.isPending}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-sm font-semibold bg-error text-on-error disabled:opacity-50"
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-sm font-semibold bg-error text-on-error disabled:opacity-50 hover:bg-error/90 active:scale-[0.97] transition-all"
                   >
                     {deleteAll.isPending
                       ? <span className="material-symbols-outlined text-sm animate-spin">progress_activity</span>
@@ -695,7 +695,7 @@ export function Topics() {
                   <button
                     type="button"
                     onClick={() => setConfirmDeleteAll(false)}
-                    className="px-3 py-2 rounded-xl text-sm font-semibold bg-surface-container-high text-on-surface-variant"
+                    className="px-3 py-2 rounded-xl text-sm font-semibold bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest active:scale-[0.97] transition-all"
                   >
                     Cancelar
                   </button>
@@ -704,7 +704,7 @@ export function Topics() {
                 <button
                   type="button"
                   onClick={() => setConfirmDeleteAll(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold bg-surface-container-high text-error hover:bg-error/10 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold bg-surface-container-high text-error hover:bg-error/10 active:scale-[0.97] transition-all"
                 >
                   <span className="material-symbols-outlined text-lg">delete_sweep</span>
                   Eliminar todos
@@ -731,7 +731,7 @@ export function Topics() {
                     key={opt.key}
                     type="button"
                     onClick={() => setSortKey(opt.key)}
-                    className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all active:scale-[0.97] ${
                       sortKey === opt.key
                         ? 'bg-primary text-on-primary'
                         : 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high'
@@ -753,7 +753,7 @@ export function Topics() {
             <button
               type="button"
               onClick={() => setShowAddModal(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-primary text-on-primary"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-primary text-on-primary hover:bg-primary/90 active:scale-[0.97] transition-all"
             >
               <span className="material-symbols-outlined text-lg">add</span>
               Añadir primer tema

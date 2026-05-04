@@ -65,7 +65,7 @@ export function StudyModal({ topic, onStart, onClose, isStarting }: Props) {
           </p>
 
           {/* Pomodoro switch */}
-          <div className="flex items-center justify-between bg-surface-container-low rounded-xl px-4 py-3.5 mb-8">
+          <div className="flex items-center justify-between bg-surface-container-low rounded-xl px-4 py-3.5 mb-8 hover:bg-surface-container transition-colors cursor-default">
             <div className="flex items-center gap-3">
               <span className="text-xl">🍅</span>
               <div>
@@ -97,7 +97,7 @@ export function StudyModal({ topic, onStart, onClose, isStarting }: Props) {
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 py-3 rounded-xl font-bold text-on-surface-variant border border-outline-variant hover:bg-surface-container transition-colors"
+              className="flex-1 py-3 rounded-xl font-bold text-on-surface-variant border border-outline-variant hover:bg-surface-container active:scale-[0.97] transition-all"
             >
               Cancelar
             </button>

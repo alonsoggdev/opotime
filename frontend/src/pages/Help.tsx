@@ -1,6 +1,13 @@
 import { useState, useEffect } from 'react'
 import { getFaqs, sendSupportMessage } from '../services/help'
 import type { Faq } from '../types'
+import changelog from '../data/changelog.json'
+
+interface ChangelogEntry {
+  version: string
+  date: string
+  description: string
+}
 
 function FaqItem({ faq }: { faq: Faq }) {
   const [open, setOpen] = useState(false)
@@ -10,7 +17,7 @@ function FaqItem({ faq }: { faq: Faq }) {
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left bg-surface-container-lowest hover:bg-surface-container transition-colors"
+        className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left bg-surface-container-lowest hover:bg-surface-container active:bg-surface-container-high transition-colors"
       >
         <span className="text-sm font-semibold text-on-surface">{faq.question}</span>
         <span
@@ -181,7 +188,7 @@ export function Help() {
               <button
                 type="submit"
                 disabled={formState === 'sending'}
-                className="flex items-center gap-2 px-6 py-2.5 rounded-xl font-bold text-sm bg-primary text-on-primary hover:bg-primary/90 disabled:opacity-60 transition-colors active:scale-95"
+                className="flex items-center gap-2 px-6 py-2.5 rounded-xl font-bold text-sm bg-primary text-on-primary hover:bg-primary/90 disabled:opacity-60 transition-all active:scale-95"
               >
                 <span className="material-symbols-outlined text-base">send</span>
                 {formState === 'sending' ? 'Enviando...' : 'Enviar mensaje'}
@@ -193,6 +200,32 @@ export function Help() {
             </p>
           </form>
         )}
+      </section>
+
+      {/* Historial de versiones */}
+      <section>
+        <h2 className="font-headline font-semibold text-base text-on-surface mb-4 flex items-center gap-2">
+          <span className="material-symbols-outlined text-primary text-xl" style={{ fontVariationSettings: "'FILL' 1" }}>
+            history
+          </span>
+          Historial de versiones
+        </h2>
+        <div className="space-y-3">
+          {(changelog as ChangelogEntry[]).map((entry) => (
+            <div
+              key={entry.version}
+              className="bg-surface-container-lowest border border-outline-variant/50 rounded-2xl px-5 py-4 flex items-start gap-4 transition-all hover:border-outline-variant hover:shadow-sm"
+            >
+              <span className="shrink-0 mt-0.5 inline-flex items-center px-2.5 py-1 rounded-full text-xs font-black bg-primary/10 text-primary tracking-wide">
+                v{entry.version}
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs text-on-surface-variant mb-1">{entry.date}</p>
+                <p className="text-sm text-on-surface leading-relaxed">{entry.description}</p>
+              </div>
+            </div>
+          ))}
+        </div>
       </section>
 
     </div>

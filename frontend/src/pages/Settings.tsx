@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { changePassword } from '../services/profile'
+import { changePassword, resetAllData } from '../services/profile'
 import { ApiError } from '../services/api'
 
 export function Settings() {
@@ -13,6 +13,24 @@ export function Settings() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
+
+  const [showResetModal, setShowResetModal] = useState(false)
+  const [resetLoading, setResetLoading] = useState(false)
+  const [resetError, setResetError] = useState<string | null>(null)
+
+  async function handleResetData() {
+    setResetLoading(true)
+    setResetError(null)
+    try {
+      await resetAllData()
+      setShowResetModal(false)
+      window.location.href = '/dashboard'
+    } catch (err) {
+      setResetError(err instanceof ApiError ? err.message : 'Error al borrar los datos.')
+    } finally {
+      setResetLoading(false)
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -137,13 +155,78 @@ export function Settings() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-primary text-on-primary font-semibold text-sm py-2.5 rounded-xl hover:opacity-90 active:scale-[.98] transition-all disabled:opacity-50"
+              className="w-full bg-primary text-on-primary font-semibold text-sm py-2.5 rounded-xl hover:bg-primary/90 active:scale-[.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {loading ? 'Guardando…' : 'Cambiar contraseña'}
             </button>
           </form>
         )}
       </div>
+      {/* Borrar datos */}
+      <div className="bg-surface-container-lowest border border-error/30 rounded-2xl p-5 mt-6">
+        <h2 className="text-sm font-semibold text-on-surface-variant uppercase tracking-wide mb-1">Borrar datos</h2>
+        <p className="text-xs text-on-surface-variant mb-4">
+          Elimina todos tus temas, progreso, sesiones de estudio, repasos y simulacros para empezar de cero.
+        </p>
+        <button
+          type="button"
+          onClick={() => setShowResetModal(true)}
+          className="flex items-center gap-2 bg-error/10 text-error border border-error/30 font-semibold text-sm px-4 py-2.5 rounded-xl hover:bg-error/20 active:scale-[.98] transition-all"
+        >
+          <span className="material-symbols-outlined text-base">delete_forever</span>
+          Borrar todos mis datos
+        </button>
+      </div>
+
+      {showResetModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="bg-surface rounded-2xl shadow-xl w-full max-w-sm p-6">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-full bg-error/15 flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-error text-xl">warning</span>
+              </div>
+              <h2 className="font-headline font-bold text-lg text-on-surface">¿Borrar todos los datos?</h2>
+            </div>
+            <p className="text-sm text-on-surface-variant mb-2">
+              Esta acción eliminará permanentemente:
+            </p>
+            <ul className="text-sm text-on-surface-variant mb-4 space-y-1 pl-4 list-disc">
+              <li>Todos tus temas y su progreso</li>
+              <li>Todas las sesiones de estudio</li>
+              <li>Todos los repasos registrados</li>
+              <li>Todos los simulacros realizados</li>
+              <li>Tu configuración de oposición</li>
+            </ul>
+            <p className="text-sm font-semibold text-error mb-5">Esta acción no se puede deshacer.</p>
+
+            {resetError && (
+              <div className="flex items-center gap-2 text-sm text-error bg-error/10 border border-error/20 rounded-xl px-4 py-3 mb-4">
+                <span className="material-symbols-outlined text-base shrink-0">error</span>
+                {resetError}
+              </div>
+            )}
+
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => { setShowResetModal(false); setResetError(null) }}
+                disabled={resetLoading}
+                className="flex-1 bg-surface-container text-on-surface font-semibold text-sm py-2.5 rounded-xl hover:bg-surface-container-high active:scale-[.98] transition-all disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleResetData}
+                disabled={resetLoading}
+                className="flex-1 bg-error text-on-error font-semibold text-sm py-2.5 rounded-xl hover:bg-error/90 active:scale-[.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {resetLoading ? 'Borrando…' : 'Sí, borrar todo'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

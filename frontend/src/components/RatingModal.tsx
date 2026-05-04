@@ -102,7 +102,9 @@ export function RatingModal({ topicTitle, topicNumber, sessionId, onSubmit, isSu
                   type="button"
                   onClick={() => setSelected(r.score)}
                   className={`flex flex-col items-center gap-1.5 p-4 rounded-xl border-2 transition-all active:scale-95 ${
-                    isSelected ? r.selectedClass : `bg-surface-container border-outline-variant/40 hover:border-outline ${r.colorClass}`
+                    isSelected
+                      ? r.selectedClass
+                      : `bg-surface-container border-outline-variant/40 hover:border-outline hover:bg-surface-container-high hover:scale-105 ${r.colorClass}`
                   }`}
                 >
                   <span className="text-2xl leading-none">{r.emoji}</span>

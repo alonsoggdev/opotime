@@ -235,7 +235,7 @@ function ConfigStep({
               key={opt.value}
               type="button"
               onClick={() => { setDuration(opt.value); setCustomDuration('') }}
-              className={`px-4 py-2 rounded-xl text-sm font-semibold transition-colors ${
+              className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all active:scale-[0.97] ${
                 duration === opt.value && customDuration === ''
                   ? 'signature-gradient text-on-primary'
                   : 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high'
@@ -274,7 +274,7 @@ function ConfigStep({
           {topics.map((t) => (
             <label
               key={t.id}
-              className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-surface-container-low transition-colors"
+              className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-surface-container-low active:bg-surface-container transition-colors select-none"
             >
               <input
                 type="checkbox"
@@ -430,7 +430,7 @@ function ResultsStep({ mock, onDone }: { mock: MockExam; onDone: () => void }) {
           return (
             <div key={t.id} className="bg-surface-container-lowest rounded-xl overflow-hidden">
               {/* Cabecera del tema */}
-              <label className="flex items-center gap-4 px-5 py-4 cursor-pointer">
+              <label className="flex items-center gap-4 px-5 py-4 cursor-pointer hover:bg-surface-container-low/50 active:bg-surface-container-low transition-colors select-none">
                 <input
                   type="checkbox"
                   checked={r?.was_developed ?? false}
@@ -503,7 +503,7 @@ function MockExamCard({ mock }: { mock: MockExam }) {
     : null
 
   return (
-    <div className="bg-surface-container-lowest rounded-xl px-5 py-4">
+    <div className="bg-surface-container-lowest rounded-xl px-5 py-4 transition-all hover:shadow-md hover:-translate-y-0.5">
       <div className="flex items-start justify-between gap-4 mb-3">
         <div>
           <p className="text-xs text-on-surface-variant">{mock.created_at ? formatDate(mock.created_at) : '—'}</p>
