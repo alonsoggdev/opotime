@@ -67,11 +67,11 @@ export function StudyModal({ topic, onStart, onClose, isStarting }: Props) {
           {/* Pomodoro switch */}
           <div className="flex items-center justify-between bg-surface-container-low rounded-xl px-4 py-3.5 mb-8 hover:bg-surface-container transition-colors cursor-default">
             <div className="flex items-center gap-3">
-              <span className="text-xl">🍅</span>
+              <span className="text-xl">⏱️</span>
               <div>
-                <p className="text-sm font-semibold text-on-surface">Método Pomodoro</p>
+                <p className="text-sm font-semibold text-on-surface">Modo concentración</p>
                 <p className="text-xs text-on-surface-variant">
-                  {pomodoro ? '25 min trabajo · 5 min descanso' : 'Cronómetro libre'}
+                  {pomodoro ? 'Método pomodoro · 25 min trabajo · 5 min descanso' : 'Cronómetro libre'}
                 </p>
               </div>
             </div>
