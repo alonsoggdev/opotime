@@ -9,6 +9,8 @@ import { Settings } from './pages/Settings'
 import { Login } from './pages/Login'
 import { Register } from './pages/Register'
 import { Subscription } from './pages/Subscription'
+import { Onboarding } from './pages/Onboarding'
+import { OposicionSettings } from './pages/OposicionSettings'
 
 export function navigate(path: string) {
   if (window.location.pathname === path) {
@@ -44,7 +46,9 @@ function LoadingScreen() {
 
 export function AppRouter() {
   const pathname = usePathname()
-  const { token, access, loading } = useAuth()
+  const { token, user, access, loading } = useAuth()
+
+  const needsOnboarding = Boolean(token && access?.has_access && user && !user.oposicion_id)
 
   useEffect(() => {
     if (loading) {
@@ -63,10 +67,20 @@ export function AppRouter() {
       return
     }
 
-    if (access?.has_access && (pathname === '/login' || pathname === '/register' || pathname === '/subscription')) {
+    if (needsOnboarding && pathname !== '/onboarding') {
+      navigate('/onboarding')
+      return
+    }
+
+    if (!needsOnboarding && pathname === '/onboarding') {
+      navigate('/dashboard')
+      return
+    }
+
+    if (access?.has_access && !needsOnboarding && (pathname === '/login' || pathname === '/register' || pathname === '/subscription')) {
       navigate('/dashboard')
     }
-  }, [access, loading, pathname, token])
+  }, [access, loading, needsOnboarding, pathname, token])
 
   if (loading) {
     return <LoadingScreen />
@@ -84,12 +98,20 @@ export function AppRouter() {
     return <Subscription />
   }
 
+  if (needsOnboarding || pathname === '/onboarding') {
+    return <Onboarding />
+  }
+
   if (pathname === '/register') {
     return <Register />
   }
 
   if (pathname === '/subscription') {
     return <Subscription />
+  }
+
+  if (pathname === '/oposicion') {
+    return <AppShell><OposicionSettings /></AppShell>
   }
 
   if (pathname === '/topics') {

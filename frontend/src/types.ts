@@ -24,10 +24,19 @@ export interface User {
   email: string
   role_id: number
   role_name?: 'admin' | 'user' | 'vip'
+  oposicion_id: number | null
   provider: string
   provider_id: string | null
   created_at: string
   password?: string
+}
+
+export interface Oposicion {
+  id: number
+  name: string
+  user_count: number
+  created_at: string
+  updated_at: string
 }
 
 export interface AuthSession {
@@ -98,6 +107,8 @@ export interface UserPreferences {
 
 export interface Exam {
   id: number
+  // Presente cuando el resultado viene del join con user_exams (GET /api/exams)
+  exam_id?: number
   name: string
   description: string | null
   exam_date: string | null

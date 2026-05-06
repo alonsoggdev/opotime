@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { navigate, usePathname } from '../router'
+import { WhatsNewModal } from './WhatsNewModal'
 
 const NAV = [
   { label: 'Hoy',        icon: 'today',           path: '/dashboard'  },
   { label: 'Temas',      icon: 'menu_book',        path: '/topics'     },
   { label: 'Simulacros', icon: 'quiz',             path: '/mock-exams' },
+  { label: 'Oposición',  icon: 'school',           path: '/oposicion'  },
   { label: 'Ayuda',      icon: 'help',             path: '/help'       },
   { label: 'Ajustes',    icon: 'manage_accounts',  path: '/settings'   },
 ]
@@ -126,6 +128,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           {children}
         </main>
       </div>
+
+      <WhatsNewModal />
     </div>
   )
 }

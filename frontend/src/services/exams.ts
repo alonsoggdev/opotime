@@ -24,3 +24,17 @@ export async function createExam(payload: CreateExamPayload): Promise<{ exam: Ex
     body: JSON.stringify(payload),
   })
 }
+
+export interface UpdateExamPayload {
+  name?: string
+  exam_date?: string | null
+  topics_per_draw?: number | null
+  topics_to_develop?: number | null
+}
+
+export async function updateExam(id: number, payload: UpdateExamPayload): Promise<{ exam: Exam }> {
+  return apiFetch<{ exam: Exam }>(`/exams/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}

@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { fetchExams, createExam } from '../services/exams'
-import type { CreateExamPayload, ExamsResponse } from '../services/exams'
+import { fetchExams, createExam, updateExam } from '../services/exams'
+import type { CreateExamPayload, ExamsResponse, UpdateExamPayload } from '../services/exams'
 import type { Exam } from '../types'
 
 export function useExams() {
@@ -15,6 +15,17 @@ export function useCreateExam() {
 
   return useMutation<{ exam: Exam }, Error, CreateExamPayload>({
     mutationFn: (payload) => createExam(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['exams'] })
+    },
+  })
+}
+
+export function useUpdateExam() {
+  const queryClient = useQueryClient()
+
+  return useMutation<{ exam: Exam }, Error, { id: number; payload: UpdateExamPayload }>({
+    mutationFn: ({ id, payload }) => updateExam(id, payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['exams'] })
     },

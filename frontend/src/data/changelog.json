@@ -1,5 +1,10 @@
 [
   {
+    "version": "1.0.1",
+    "date": "Mayo 2025",
+    "description": "Ahora puedes añadir y modificar los detalles de tu oposición en cualquier momento desde el panel de control, en la pestaña \"Oposición\"."
+  },
+  {
     "version": "1.0",
     "date": "Mayo 2025",
     "description": "Creación y gestión de temas, simulacros de examen, método pomodoro y comunicación con desarrolladores para mejoras."
