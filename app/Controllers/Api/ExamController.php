@@ -77,6 +77,51 @@ class ExamController extends BaseController
         return $this->respondCreated(['exam' => $examModel->find($examId)]);
     }
 
+    // PUT /api/exams/:id — actualiza los campos del examen
+    public function update(int $id): ResponseInterface
+    {
+        $userId = (int) $this->request->user['id'];
+        $data   = $this->payload();
+
+        $link = (new UserExamModel())->findByUserAndExam($userId, $id);
+        if ($link === null) {
+            return $this->failNotFound('Examen no encontrado');
+        }
+
+        if (! $this->validateData($data, [
+            'name'              => 'permit_empty|max_length[255]',
+            'exam_date'         => 'permit_empty|valid_date[Y-m-d]',
+            'topics_per_draw'   => 'permit_empty|integer|greater_than[0]',
+            'topics_to_develop' => 'permit_empty|integer|greater_than[0]',
+        ])) {
+            return $this->failValidationErrors($this->validator->getErrors());
+        }
+
+        $examModel = new ExamModel();
+        $update    = ['updated_at' => date('Y-m-d H:i:s')];
+
+        if (! empty($data['name'])) {
+            $update['name'] = trim((string) $data['name']);
+        }
+        if (array_key_exists('exam_date', $data)) {
+            $update['exam_date'] = ($data['exam_date'] ?? '') ?: null;
+        }
+        if (array_key_exists('topics_per_draw', $data)) {
+            $update['topics_per_draw'] = ($data['topics_per_draw'] !== null && $data['topics_per_draw'] !== '')
+                ? (int) $data['topics_per_draw']
+                : null;
+        }
+        if (array_key_exists('topics_to_develop', $data)) {
+            $update['topics_to_develop'] = ($data['topics_to_develop'] !== null && $data['topics_to_develop'] !== '')
+                ? (int) $data['topics_to_develop']
+                : null;
+        }
+
+        $examModel->update($id, $update);
+
+        return $this->respond(['exam' => $examModel->find($id)]);
+    }
+
     private function payload(): array
     {
         $json = $this->request->getJSON(true);

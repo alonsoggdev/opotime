@@ -62,6 +62,7 @@ $routes->group('api', static function ($routes) {
     // Exámenes
     $routes->get('exams', 'Api\ExamController::index', ['filter' => ['auth', 'access']]);
     $routes->post('exams', 'Api\ExamController::create', ['filter' => ['auth', 'access']]);
+    $routes->put('exams/(:num)', 'Api\ExamController::update/$1', ['filter' => ['auth', 'access']]);
 
     // Sesiones de estudio
     $routes->post('study-sessions', 'Api\StudySessionController::start', ['filter' => ['auth', 'access']]);
@@ -83,7 +84,14 @@ $routes->group('api', static function ($routes) {
     // FAQs
     $routes->get('faqs', 'Api\FaqController::index', ['filter' => 'auth']);
 
+    // Oposiciones (catálogo compartido — solo auth, sin access, para usarse en onboarding)
+    $routes->get('oposiciones', 'Api\OposicionController::index', ['filter' => 'auth']);
+    $routes->get('oposiciones/search', 'Api\OposicionController::search', ['filter' => 'auth']);
+    $routes->post('oposiciones', 'Api\OposicionController::create', ['filter' => 'auth']);
+    $routes->get('oposiciones/(:num)/suggested-topics', 'Api\OposicionController::suggestedTopics/$1', ['filter' => 'auth']);
+
     // Perfil
+    $routes->patch('profile/oposicion', 'Api\ProfileController::updateOposicion', ['filter' => 'auth']);
     $routes->post('profile/password', 'Api\ProfileController::changePassword', ['filter' => 'auth']);
     $routes->delete('profile/data', 'Api\ProfileController::resetData', ['filter' => ['auth', 'access']]);
 

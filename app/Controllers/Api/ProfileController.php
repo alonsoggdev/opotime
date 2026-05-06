@@ -15,6 +15,31 @@ class ProfileController extends BaseController
 
     protected $format = 'json';
 
+    public function updateOposicion(): ResponseInterface
+    {
+        $user    = $this->request->user;
+        $payload = $this->payload();
+
+        $oposicionId = array_key_exists('oposicion_id', $payload)
+            ? ($payload['oposicion_id'] !== null ? (int) $payload['oposicion_id'] : null)
+            : false;
+
+        if ($oposicionId === false) {
+            return $this->failValidationErrors(['oposicion_id' => 'El campo oposicion_id es obligatorio.']);
+        }
+
+        if ($oposicionId !== null) {
+            $exists = db_connect()->query('SELECT id FROM oposiciones WHERE id = ?', [$oposicionId])->getRowArray();
+            if ($exists === null) {
+                return $this->failNotFound('Oposición no encontrada');
+            }
+        }
+
+        (new \App\Models\UserModel())->update((int) $user['id'], ['oposicion_id' => $oposicionId]);
+
+        return $this->respond(['message' => 'Oposición actualizada']);
+    }
+
     public function changePassword(): ResponseInterface
     {
         $user = $this->request->user;
@@ -95,6 +120,9 @@ class ProfileController extends BaseController
             $placeholders = implode(',', array_fill(0, count($examIds), '?'));
             $db->query("DELETE FROM exams WHERE id IN ($placeholders)", $examIds);
         }
+
+        $db->query('DELETE FROM user_preferences WHERE user_id = ?', [$userId]);
+        (new \App\Models\UserModel())->update($userId, ['oposicion_id' => null]);
 
         return $this->respond(['message' => 'Datos eliminados correctamente.']);
     }

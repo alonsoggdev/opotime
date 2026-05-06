@@ -16,6 +16,7 @@ class UserModel extends Model
         'email',
         'password',
         'role_id',
+        'oposicion_id',
         'provider',
         'provider_id',
         'created_at',
