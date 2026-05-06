@@ -54,8 +54,9 @@ class UserTopicModel extends Model
             . " AND tr.reviewed_at <= '{$today} 23:59:59'"
             . " ORDER BY tr.reviewed_at DESC LIMIT 1) AS today_score";
 
-        return $this->select("user_topics.*, topics.title, topics.description, topics.topic_number, topics.category, {$mockCount}, {$todayScore}")
+        return $this->select("user_topics.*, topics.title, topics.description, topics.topic_number, topics.category_id, COALESCE(tc.name, topics.category) AS category, {$mockCount}, {$todayScore}")
             ->join('topics', 'topics.id = user_topics.topic_id', 'left')
+            ->join('topic_categories tc', 'tc.id = topics.category_id', 'left')
             ->where('user_topics.user_id', $userId)
             ->where('topics.is_active', 1)
             ->orderBy('topics.topic_number', 'ASC')
@@ -65,8 +66,9 @@ class UserTopicModel extends Model
     // Temas pendientes de repaso (next_review_at <= ahora)
     public function findDueForReview(int $userId): array
     {
-        return $this->select('user_topics.*, topics.title, topics.topic_number, topics.category')
+        return $this->select('user_topics.*, topics.title, topics.topic_number, topics.category_id, COALESCE(tc.name, topics.category) AS category')
             ->join('topics', 'topics.id = user_topics.topic_id', 'left')
+            ->join('topic_categories tc', 'tc.id = topics.category_id', 'left')
             ->where('user_topics.user_id', $userId)
             ->where('topics.is_active', 1)
             ->where('user_topics.next_review_at <=', date('Y-m-d H:i:s'))

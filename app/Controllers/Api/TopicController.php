@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers\Api;
 
 use App\Controllers\BaseController;
+use App\Models\TopicCategoryModel;
 use App\Models\TopicModel;
 use App\Models\UserTopicModel;
 use CodeIgniter\API\ResponseTrait;
@@ -92,22 +93,39 @@ class TopicController extends BaseController
 
     private function insertTopic(int $userId, array $data): int
     {
-        $topicModel  = new TopicModel();
-        $userTopics  = (new UserTopicModel())->findForUser($userId);
-        $nextNumber  = (int) ($data['topic_number'] ?? count($userTopics) + 1);
-        $now         = date('Y-m-d H:i:s');
+        $topicModel = new TopicModel();
+        $userTopics = (new UserTopicModel())->findForUser($userId);
+        $nextNumber = (int) ($data['topic_number'] ?? count($userTopics) + 1);
+        $now        = date('Y-m-d H:i:s');
+
+        $categoryId = $this->resolveCategoryId($data);
 
         $topicModel->insert([
             'title'        => $this->cleanTitle((string) $data['title']),
             'description'  => $data['description'] ?? null,
             'topic_number' => $nextNumber,
-            'category'     => $data['category'] ?? null,
+            'category'     => null,
+            'category_id'  => $categoryId,
             'is_active'    => 1,
             'created_at'   => $now,
             'updated_at'   => $now,
         ]);
 
         return (int) $topicModel->getInsertID();
+    }
+
+    private function resolveCategoryId(array $data): ?int
+    {
+        if (isset($data['category_id']) && is_numeric($data['category_id'])) {
+            return (int) $data['category_id'] ?: null;
+        }
+
+        if (! empty($data['category']) && is_string($data['category'])) {
+            $cat = (new TopicCategoryModel())->findOrCreateByName($data['category']);
+            return (int) $cat['id'];
+        }
+
+        return null;
     }
 
     // PUT /api/topics/:id — actualizar título, número y categoría de un tema
@@ -129,6 +147,7 @@ class TopicController extends BaseController
             'title'        => 'permit_empty|max_length[255]',
             'topic_number' => 'permit_empty|integer|greater_than[0]',
             'category'     => 'permit_empty|max_length[100]',
+            'category_id'  => 'permit_empty|integer',
         ];
 
         if (! $this->validateData($payload, $rules)) {
@@ -138,8 +157,13 @@ class TopicController extends BaseController
         $update = array_filter([
             'title'        => isset($payload['title']) ? $this->cleanTitle((string) $payload['title']) : null,
             'topic_number' => isset($payload['topic_number']) ? (int) $payload['topic_number'] : null,
-            'category'     => array_key_exists('category', $payload) ? ($payload['category'] ?: null) : null,
         ], static fn($v) => $v !== null);
+
+        // category_id takes precedence; fall back to resolving from category string
+        if (array_key_exists('category_id', $payload) || array_key_exists('category', $payload)) {
+            $update['category_id'] = $this->resolveCategoryId($payload);
+            $update['category']    = null;
+        }
 
         if (! empty($update)) {
             $update['updated_at'] = date('Y-m-d H:i:s');

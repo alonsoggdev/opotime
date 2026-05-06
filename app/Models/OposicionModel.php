@@ -112,8 +112,9 @@ class OposicionModel extends Model
         }
 
         return $db->query(
-            'SELECT t.title, t.topic_number, t.category
+            'SELECT t.title, t.topic_number, t.category_id, COALESCE(tc.name, t.category) AS category
              FROM topics t
+             LEFT JOIN topic_categories tc ON tc.id = t.category_id
              JOIN user_topics ut ON ut.topic_id = t.id
              WHERE ut.user_id = ? AND t.is_active = 1
              ORDER BY t.topic_number ASC',

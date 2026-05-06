@@ -77,6 +77,10 @@ $routes->group('api', static function ($routes) {
     $routes->post('mock-exams', 'Api\MockExamController::create', ['filter' => ['auth', 'access']]);
     $routes->post('mock-exams/(:num)/complete', 'Api\MockExamController::complete/$1', ['filter' => ['auth', 'access']]);
 
+    // Bloques (categorías de temas)
+    $routes->get('topic-categories', 'Api\TopicCategoryController::index', ['filter' => ['auth', 'access']]);
+    $routes->post('topic-categories', 'Api\TopicCategoryController::create', ['filter' => ['auth', 'access']]);
+
     // Preferencias de usuario
     $routes->get('preferences', 'Api\PreferenceController::index', ['filter' => 'auth']);
     $routes->put('preferences/(:segment)', 'Api\PreferenceController::update/$1', ['filter' => 'auth']);

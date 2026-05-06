@@ -47,6 +47,8 @@ class AuthFilter implements FilterInterface
             $request->authToken = $token;
         }
 
+        $this->logDailyActivity((int) $user['id']);
+
         return null;
     }
 
@@ -67,6 +69,22 @@ class AuthFilter implements FilterInterface
         }
 
         return trim($matches[1]);
+    }
+
+    private function logDailyActivity(int $userId): void
+    {
+        try {
+            $db  = \Config\Database::connect();
+            $now = date('Y-m-d H:i:s');
+            $db->query(
+                "INSERT INTO user_activity_logs (user_id, date, request_count, last_seen)
+                 VALUES (?, CURDATE(), 1, ?)
+                 ON DUPLICATE KEY UPDATE request_count = request_count + 1, last_seen = ?",
+                [$userId, $now, $now]
+            );
+        } catch (\Throwable) {
+            // Table may not exist yet — ignore silently
+        }
     }
 
     private function unauthorized()

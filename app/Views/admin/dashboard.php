@@ -42,7 +42,6 @@
 
     <!-- KPI Row 2 — Ingresos -->
     <div class="grid grid-cols-2 xl:grid-cols-4 gap-3 md:gap-4 mb-6 md:mb-8">
-        <!-- MRR destacado -->
         <div class="bg-indigo-600 rounded-2xl p-6 shadow-lg shadow-indigo-500/20">
             <div class="flex items-center gap-2 mb-4">
                 <span class="material-symbols-outlined text-indigo-200 text-xl" style="font-variation-settings:'FILL' 1">payments</span>
@@ -86,7 +85,7 @@
         </div>
     </div>
 
-    <!-- Row 3 — Plans + New users -->
+    <!-- Row 3 — Plans + Status donut -->
     <div class="grid grid-cols-1 xl:grid-cols-3 gap-4 md:gap-6 mb-4 md:mb-6">
 
         <!-- Desglose por plan -->
@@ -157,124 +156,437 @@
             <?php endif ?>
         </div>
 
-        <!-- Nuevos usuarios -->
-        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
-            <h2 class="font-headline font-bold text-slate-900 mb-6">Crecimiento</h2>
-            <div class="space-y-7">
+        <!-- Donut — distribución de usuarios -->
+        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 flex flex-col">
+            <h2 class="font-headline font-bold text-slate-900 mb-4">Distribución de usuarios</h2>
+            <div class="flex-1 flex items-center justify-center min-h-0">
+                <div class="relative w-full" style="max-height:220px">
+                    <canvas id="chartStatus"></canvas>
+                </div>
+            </div>
+            <div class="mt-4 space-y-1.5">
                 <?php
-                $growthItems = [
-                    ['label' => 'Esta semana', 'value' => $newUsersWeek,  'color' => 'bg-indigo-500'],
-                    ['label' => 'Este mes',    'value' => $newUsersMonth, 'color' => 'bg-indigo-300'],
+                $statusDots = [
+                    ['color' => 'bg-indigo-500',  'label' => 'De pago',        'value' => $payingSubs],
+                    ['color' => 'bg-violet-400',  'label' => 'Beta gratuito',  'value' => $freeActiveSubs],
+                    ['color' => 'bg-violet-600',  'label' => 'VIP',            'value' => $vipUsers],
+                    ['color' => 'bg-amber-400',   'label' => 'En trial',       'value' => $trialUsers],
+                    ['color' => 'bg-red-400',     'label' => 'Trial expirado', 'value' => $expiredTrials],
                 ];
-                foreach ($growthItems as $g):
-                    $pct = $totalUsers > 0 ? min(100, round(($g['value'] / $totalUsers) * 100)) : 0;
+                foreach ($statusDots as $dot):
                 ?>
-                <div>
-                    <div class="flex justify-between items-baseline mb-2">
-                        <span class="text-sm text-slate-500"><?= $g['label'] ?></span>
-                        <span class="font-headline font-black text-3xl text-slate-900"><?= number_format((int)$g['value']) ?></span>
+                <div class="flex items-center justify-between text-xs">
+                    <div class="flex items-center gap-2">
+                        <div class="w-2.5 h-2.5 rounded-full <?= $dot['color'] ?>"></div>
+                        <span class="text-slate-500"><?= $dot['label'] ?></span>
                     </div>
-                    <div class="h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                        <div class="h-full <?= $g['color'] ?> rounded-full transition-all duration-700" style="width:<?= $pct ?>%"></div>
-                    </div>
-                    <p class="text-xs text-slate-400 mt-1"><?= $pct ?>% del total de usuarios</p>
+                    <span class="font-bold text-slate-700"><?= number_format((int)$dot['value']) ?></span>
                 </div>
                 <?php endforeach ?>
-                <div class="pt-4 border-t border-slate-100 space-y-2">
-                    <?php
-                    $totals = [
-                        ['label' => 'Total registrados', 'value' => $totalUsers,                           'color' => 'font-bold text-slate-900'],
-                        ['label' => 'De pago',           'value' => $payingSubs,                           'color' => 'text-indigo-600 font-semibold'],
-                        ['label' => 'VIP / Beta gratis', 'value' => $vipUsers + $freeActiveSubs,           'color' => 'text-violet-600 font-semibold'],
-                        ['label' => 'En trial',          'value' => $trialUsers,                           'color' => 'text-amber-600'],
-                        ['label' => 'Sin acceso',        'value' => $expiredTrials,                        'color' => 'text-red-500'],
-                    ];
-                    foreach ($totals as $t):
-                    ?>
-                    <div class="flex justify-between text-sm">
-                        <span class="text-slate-500"><?= $t['label'] ?></span>
-                        <span class="<?= $t['color'] ?>"><?= number_format((int)$t['value']) ?></span>
-                    </div>
-                    <?php endforeach ?>
-                </div>
             </div>
         </div>
     </div>
 
-    <!-- Usuarios recientes -->
-    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden min-w-0">
-        <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-            <h2 class="font-headline font-bold text-slate-900">Usuarios recientes</h2>
-            <span class="text-xs text-slate-400">Últimos 15 registros</span>
-        </div>
-        <?php if (empty($recentUsers)): ?>
-        <div class="flex flex-col items-center py-14 text-slate-400">
-            <span class="material-symbols-outlined text-5xl mb-2 opacity-30">group</span>
-            <p class="text-sm font-medium">Aún no hay usuarios registrados</p>
-        </div>
-        <?php else: ?>
-        <div class="overflow-x-auto">
-            <table class="w-full text-sm">
-                <thead>
-                    <tr class="bg-slate-50 border-b border-slate-100">
-                        <th class="text-left px-6 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider">Email</th>
-                        <th class="text-left px-6 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider">Estado</th>
-                        <th class="text-left px-6 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider">Plan</th>
-                        <th class="text-left px-6 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider">Registro</th>
-                        <th class="text-left px-6 py-3 text-xs font-bold text-slate-500 uppercase tracking-wider">Trial expira</th>
-                        <th class="px-6 py-3"></th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-50">
-                    <?php foreach ($recentUsers as $user):
-                        $regDate  = new DateTime($user['created_at']);
-                        $trialEnd = (clone $regDate)->modify('+7 days');
-                        $now      = new DateTime();
-                        $isVip    = $user['role_name'] === 'vip';
-                        $isBeta   = $user['sub_status'] === 'active' && (float)($user['plan_price'] ?? 0) == 0;
-                        $isPaying = $user['sub_status'] === 'active' && (float)($user['plan_price'] ?? 0) > 0;
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <!-- SECCIÓN: ACTIVIDAD DE USUARIOS                                         -->
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
 
-                        if ($isVip) {
-                            $badge = ['bg-violet-50 text-violet-700', 'VIP'];
-                        } elseif ($isPaying) {
-                            $badge = ['bg-indigo-50 text-indigo-700', 'Suscrito'];
-                        } elseif ($isBeta) {
-                            $badge = ['bg-slate-100 text-slate-600', 'Beta'];
-                        } elseif ($now < $trialEnd) {
-                            $daysLeft = (int) $now->diff($trialEnd)->days;
-                            $badge = ['bg-amber-50 text-amber-700', "Trial · {$daysLeft}d"];
-                        } else {
-                            $badge = ['bg-red-50 text-red-600', 'Expirado'];
-                        }
-                    ?>
-                    <tr class="hover:bg-slate-50/70 transition-colors">
-                        <td class="px-6 py-3.5">
-                            <div class="flex items-center gap-2">
-                                <?php if ($isVip): ?>
-                                <span class="material-symbols-outlined text-violet-400 text-base shrink-0" style="font-variation-settings:'FILL' 1">diamond</span>
-                                <?php endif ?>
-                                <span class="font-medium text-slate-900"><?= esc($user['email']) ?></span>
-                            </div>
-                        </td>
-                        <td class="px-6 py-3.5">
-                            <span class="inline-flex px-2.5 py-1 rounded-full text-xs font-bold <?= $badge[0] ?>"><?= $badge[1] ?></span>
-                        </td>
-                        <td class="px-6 py-3.5 text-slate-500 capitalize"><?= $user['plan_name'] ? esc($user['plan_name']) : '—' ?></td>
-                        <td class="px-6 py-3.5 text-slate-500 font-mono text-xs"><?= $regDate->format('d/m/Y H:i') ?></td>
-                        <td class="px-6 py-3.5 text-slate-500 font-mono text-xs"><?= $trialEnd->format('d/m/Y') ?></td>
-                        <td class="px-6 py-3.5 text-right">
-                            <a href="/admin/users/<?= $user['id'] ?>/edit" class="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition-colors">
-                                <span class="material-symbols-outlined text-[15px]">edit</span>Editar
-                            </a>
-                        </td>
-                    </tr>
-                    <?php endforeach ?>
-                </tbody>
-            </table>
+    <div class="flex items-center gap-3 mb-4 mt-2">
+        <span class="material-symbols-outlined text-indigo-500" style="font-variation-settings:'FILL' 1">monitoring</span>
+        <h2 class="font-headline font-extrabold text-slate-800 text-lg">Actividad de usuarios</h2>
+        <span class="text-xs text-slate-400 bg-slate-100 rounded-full px-2.5 py-1">Últimos 30 días</span>
+    </div>
+
+    <!-- Activity KPIs -->
+    <div class="grid grid-cols-2 xl:grid-cols-6 gap-3 md:gap-4 mb-6">
+        <?php
+        $actKpis = [
+            ['icon' => 'person_check', 'fill' => true,  'color' => 'text-indigo-500', 'valColor' => 'text-indigo-700', 'label' => 'Activos hoy',       'value' => $dauToday,               'sub' => 'usuarios únicos (DAU)'],
+            ['icon' => 'groups',       'fill' => true,  'color' => 'text-indigo-400', 'valColor' => 'text-indigo-600', 'label' => 'Activos 30 días',    'value' => $mauMonth,               'sub' => 'usuarios únicos (MAU)'],
+            ['icon' => 'menu_book',    'fill' => true,  'color' => 'text-emerald-500','valColor' => 'text-emerald-700','label' => 'Sesiones hoy',       'value' => $sessionsToday,          'sub' => 'sesiones de estudio'],
+            ['icon' => 'rate_review',  'fill' => true,  'color' => 'text-violet-500', 'valColor' => 'text-violet-700', 'label' => 'Reviews hoy',        'value' => $reviewsToday,           'sub' => 'repasos completados'],
+            ['icon' => 'avg_pace',     'fill' => false, 'color' => 'text-cyan-500',   'valColor' => 'text-cyan-700',   'label' => 'Duración media',     'value' => $avgSessionDuration . 'min', 'sub' => 'por sesión (histórico)', 'raw' => true],
+            ['icon' => 'schedule',     'fill' => true,  'color' => 'text-amber-500',  'valColor' => 'text-amber-700',  'label' => 'Min estudio / mes',  'value' => number_format((int)$totalStudyMinutesMonth), 'sub' => 'minutos este mes', 'raw' => true],
+        ];
+        foreach ($actKpis as $k):
+        ?>
+        <div class="bg-white rounded-2xl p-4 border border-slate-100 shadow-sm">
+            <div class="flex items-center gap-2 mb-2">
+                <span class="material-symbols-outlined <?= $k['color'] ?> text-lg" style="<?= $k['fill'] ? "font-variation-settings:'FILL' 1" : '' ?>"><?= $k['icon'] ?></span>
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider leading-tight"><?= $k['label'] ?></span>
+            </div>
+            <div class="font-headline font-black text-2xl <?= $k['valColor'] ?>"><?= !empty($k['raw']) ? $k['value'] : number_format((int)$k['value']) ?></div>
+            <p class="text-[10px] text-slate-400 mt-1"><?= $k['sub'] ?></p>
         </div>
-        <?php endif ?>
+        <?php endforeach ?>
+    </div>
+
+    <!-- Chart 1: DAU + Nuevos usuarios (full width) -->
+    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 mb-4">
+        <div class="flex items-center justify-between mb-6">
+            <div>
+                <h3 class="font-headline font-bold text-slate-900">Usuarios activos diarios (DAU)</h3>
+                <p class="text-xs text-slate-400 mt-0.5">Usuarios únicos que han usado la app cada día</p>
+            </div>
+            <div class="flex items-center gap-4 text-xs">
+                <div class="flex items-center gap-1.5"><div class="w-3 h-3 rounded-full bg-indigo-500"></div><span class="text-slate-500">DAU</span></div>
+                <div class="flex items-center gap-1.5"><div class="w-3 h-3 rounded-full bg-emerald-400"></div><span class="text-slate-500">Nuevos usuarios</span></div>
+            </div>
+        </div>
+        <div style="height:240px"><canvas id="chartDau"></canvas></div>
+    </div>
+
+    <!-- Charts Row: Sessions + Reviews/Mocks -->
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 md:gap-6 mb-4">
+
+        <!-- Sessions + Study time -->
+        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
+            <div class="flex items-center justify-between mb-6">
+                <div>
+                    <h3 class="font-headline font-bold text-slate-900">Sesiones de estudio</h3>
+                    <p class="text-xs text-slate-400 mt-0.5">Sesiones diarias y tiempo acumulado</p>
+                </div>
+                <div class="flex items-center gap-3 text-xs">
+                    <div class="flex items-center gap-1.5"><div class="w-3 h-3 rounded-full bg-violet-500"></div><span class="text-slate-500">Sesiones</span></div>
+                    <div class="flex items-center gap-1.5"><div class="w-3 h-3 rounded-full bg-cyan-400"></div><span class="text-slate-500">Minutos</span></div>
+                </div>
+            </div>
+            <div style="height:220px"><canvas id="chartSessions"></canvas></div>
+        </div>
+
+        <!-- Reviews + Mock exams -->
+        <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
+            <div class="flex items-center justify-between mb-6">
+                <div>
+                    <h3 class="font-headline font-bold text-slate-900">Repasos y simulacros</h3>
+                    <p class="text-xs text-slate-400 mt-0.5">Actividad de revisión diaria</p>
+                </div>
+                <div class="flex items-center gap-3 text-xs">
+                    <div class="flex items-center gap-1.5"><div class="w-3 h-3 rounded-full bg-amber-400"></div><span class="text-slate-500">Repasos</span></div>
+                    <div class="flex items-center gap-1.5"><div class="w-3 h-3 rounded-full bg-rose-400"></div><span class="text-slate-500">Simulacros</span></div>
+                </div>
+            </div>
+            <div style="height:220px"><canvas id="chartReviews"></canvas></div>
+        </div>
+    </div>
+
+    <!-- Chart: Activity by hour of day -->
+    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 mb-4">
+        <div class="flex items-center justify-between mb-6">
+            <div>
+                <h3 class="font-headline font-bold text-slate-900">Actividad por hora del día</h3>
+                <p class="text-xs text-slate-400 mt-0.5">Distribución de peticiones según la hora (últimos 30 días)</p>
+            </div>
+            <div class="flex items-center gap-1.5 text-xs">
+                <div class="w-3 h-3 rounded-full bg-indigo-500"></div>
+                <span class="text-slate-500">Peticiones</span>
+            </div>
+        </div>
+        <div style="height:200px"><canvas id="chartHours"></canvas></div>
+    </div>
+
+    <!-- Crecimiento de usuarios (últimos 30 días) -->
+    <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 mb-4">
+        <div class="flex items-center justify-between mb-6">
+            <div>
+                <h3 class="font-headline font-bold text-slate-900">Crecimiento de usuarios</h3>
+                <p class="text-xs text-slate-400 mt-0.5">Nuevos registros diarios</p>
+            </div>
+            <div class="flex items-center gap-3">
+                <div class="text-right">
+                    <div class="text-xs text-slate-400">Esta semana</div>
+                    <div class="font-headline font-black text-xl text-emerald-600"><?= number_format((int)$newUsersWeek) ?></div>
+                </div>
+                <div class="text-right">
+                    <div class="text-xs text-slate-400">Este mes</div>
+                    <div class="font-headline font-black text-xl text-emerald-500"><?= number_format((int)$newUsersMonth) ?></div>
+                </div>
+            </div>
+        </div>
+        <div style="height:180px"><canvas id="chartGrowth"></canvas></div>
     </div>
 
 </div><!-- /flex-1 -->
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+(function() {
+    const labels      = <?= $chartLabels ?>;
+    const dau         = <?= $chartDau ?>;
+    const newUsers    = <?= $chartNewUsers ?>;
+    const sessions    = <?= $chartSessions ?>;
+    const minutes     = <?= $chartMinutes ?>;
+    const reviews     = <?= $chartReviews ?>;
+    const mockExams   = <?= $chartMockExams ?>;
+    const hourLabels  = <?= $chartHourLabels ?>;
+    const hourData    = <?= $chartHourData ?>;
+    const statusLabels = <?= $chartStatusLabels ?>;
+    const statusData   = <?= $chartStatusData ?>;
+
+    // Shared options
+    const baseFont = { family: 'Inter, system-ui, sans-serif', size: 11 };
+    const gridColor = 'rgba(148,163,184,0.12)';
+    const tickColor = '#94a3b8';
+
+    function baseScales(yLabel) {
+        return {
+            x: {
+                grid: { color: gridColor },
+                ticks: { color: tickColor, font: baseFont, maxTicksLimit: 10 }
+            },
+            y: {
+                grid: { color: gridColor },
+                ticks: { color: tickColor, font: baseFont },
+                beginAtZero: true,
+                title: yLabel ? { display: true, text: yLabel, color: tickColor, font: baseFont } : undefined,
+            }
+        };
+    }
+
+    function baseOptions(opts = {}) {
+        return {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { intersect: false, mode: 'index' },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    backgroundColor: '#1e293b',
+                    titleColor: '#e2e8f0',
+                    bodyColor: '#cbd5e1',
+                    padding: 10,
+                    cornerRadius: 8,
+                    ...opts.tooltip
+                }
+            },
+            ...opts
+        };
+    }
+
+    // ── DAU chart ─────────────────────────────────────────────────────────────
+    new Chart(document.getElementById('chartDau'), {
+        type: 'line',
+        data: {
+            labels,
+            datasets: [
+                {
+                    label: 'DAU',
+                    data: dau,
+                    borderColor: '#6366f1',
+                    backgroundColor: 'rgba(99,102,241,0.08)',
+                    borderWidth: 2.5,
+                    pointRadius: 3,
+                    pointHoverRadius: 5,
+                    fill: true,
+                    tension: 0.35,
+                },
+                {
+                    label: 'Nuevos usuarios',
+                    data: newUsers,
+                    borderColor: '#34d399',
+                    backgroundColor: 'rgba(52,211,153,0.08)',
+                    borderWidth: 2,
+                    pointRadius: 3,
+                    pointHoverRadius: 5,
+                    fill: true,
+                    tension: 0.35,
+                    borderDash: [4, 3],
+                }
+            ]
+        },
+        options: {
+            ...baseOptions(),
+            plugins: {
+                ...baseOptions().plugins,
+                legend: { display: true, position: 'top', align: 'end', labels: { color: '#64748b', font: baseFont, boxWidth: 12, usePointStyle: true } }
+            },
+            scales: baseScales()
+        }
+    });
+
+    // ── Sessions + Minutes (dual axis) ────────────────────────────────────────
+    new Chart(document.getElementById('chartSessions'), {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: [
+                {
+                    label: 'Sesiones',
+                    data: sessions,
+                    backgroundColor: 'rgba(139,92,246,0.7)',
+                    borderRadius: 4,
+                    yAxisID: 'y',
+                },
+                {
+                    label: 'Minutos',
+                    data: minutes,
+                    type: 'line',
+                    borderColor: '#22d3ee',
+                    backgroundColor: 'rgba(34,211,238,0.08)',
+                    borderWidth: 2,
+                    pointRadius: 2,
+                    pointHoverRadius: 4,
+                    fill: true,
+                    tension: 0.3,
+                    yAxisID: 'y1',
+                }
+            ]
+        },
+        options: {
+            ...baseOptions(),
+            plugins: {
+                ...baseOptions().plugins,
+                legend: { display: true, position: 'top', align: 'end', labels: { color: '#64748b', font: baseFont, boxWidth: 12, usePointStyle: true } }
+            },
+            scales: {
+                x: {
+                    grid: { color: gridColor },
+                    ticks: { color: tickColor, font: baseFont, maxTicksLimit: 8 }
+                },
+                y: {
+                    grid: { color: gridColor },
+                    ticks: { color: tickColor, font: baseFont },
+                    beginAtZero: true,
+                    title: { display: true, text: 'Sesiones', color: tickColor, font: baseFont }
+                },
+                y1: {
+                    position: 'right',
+                    grid: { drawOnChartArea: false },
+                    ticks: { color: '#22d3ee', font: baseFont },
+                    beginAtZero: true,
+                    title: { display: true, text: 'Minutos', color: '#22d3ee', font: baseFont }
+                }
+            }
+        }
+    });
+
+    // ── Reviews + Mock exams ──────────────────────────────────────────────────
+    new Chart(document.getElementById('chartReviews'), {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: [
+                {
+                    label: 'Repasos',
+                    data: reviews,
+                    backgroundColor: 'rgba(251,191,36,0.7)',
+                    borderRadius: 4,
+                },
+                {
+                    label: 'Simulacros',
+                    data: mockExams,
+                    backgroundColor: 'rgba(251,113,133,0.7)',
+                    borderRadius: 4,
+                }
+            ]
+        },
+        options: {
+            ...baseOptions(),
+            plugins: {
+                ...baseOptions().plugins,
+                legend: { display: true, position: 'top', align: 'end', labels: { color: '#64748b', font: baseFont, boxWidth: 12, usePointStyle: true } }
+            },
+            scales: {
+                x: {
+                    grid: { color: gridColor },
+                    ticks: { color: tickColor, font: baseFont, maxTicksLimit: 8 },
+                    stacked: false
+                },
+                y: {
+                    grid: { color: gridColor },
+                    ticks: { color: tickColor, font: baseFont },
+                    beginAtZero: true,
+                    stacked: false
+                }
+            }
+        }
+    });
+
+    // ── Activity by hour ──────────────────────────────────────────────────────
+    const maxHour = Math.max(...hourData);
+    const hourBg = hourData.map(v => {
+        const alpha = maxHour > 0 ? 0.3 + 0.6 * (v / maxHour) : 0.3;
+        return `rgba(99,102,241,${alpha.toFixed(2)})`;
+    });
+
+    new Chart(document.getElementById('chartHours'), {
+        type: 'bar',
+        data: {
+            labels: hourLabels,
+            datasets: [{
+                label: 'Peticiones',
+                data: hourData,
+                backgroundColor: hourBg,
+                borderRadius: 4,
+            }]
+        },
+        options: {
+            ...baseOptions(),
+            scales: {
+                x: {
+                    grid: { color: gridColor },
+                    ticks: { color: tickColor, font: { ...baseFont, size: 10 } }
+                },
+                y: {
+                    grid: { color: gridColor },
+                    ticks: { color: tickColor, font: baseFont },
+                    beginAtZero: true,
+                }
+            }
+        }
+    });
+
+    // ── Growth ────────────────────────────────────────────────────────────────
+    new Chart(document.getElementById('chartGrowth'), {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: [{
+                label: 'Nuevos usuarios',
+                data: newUsers,
+                backgroundColor: 'rgba(52,211,153,0.65)',
+                borderColor: '#10b981',
+                borderWidth: 1,
+                borderRadius: 4,
+            }]
+        },
+        options: {
+            ...baseOptions(),
+            scales: baseScales('Usuarios')
+        }
+    });
+
+    // ── Status donut ──────────────────────────────────────────────────────────
+    new Chart(document.getElementById('chartStatus'), {
+        type: 'doughnut',
+        data: {
+            labels: statusLabels,
+            datasets: [{
+                data: statusData,
+                backgroundColor: ['#6366f1','#a78bfa','#7c3aed','#fbbf24','#f87171'],
+                borderColor: '#fff',
+                borderWidth: 3,
+                hoverOffset: 6,
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '68%',
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    backgroundColor: '#1e293b',
+                    titleColor: '#e2e8f0',
+                    bodyColor: '#cbd5e1',
+                    padding: 10,
+                    cornerRadius: 8,
+                }
+            }
+        }
+    });
+})();
+</script>
 
 <?php include __DIR__ . '/_foot.php'; ?>

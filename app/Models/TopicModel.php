@@ -22,6 +22,7 @@ class TopicModel extends Model
         'description',
         'topic_number',
         'category',
+        'category_id',
         'is_active',
         'created_at',
         'updated_at',
