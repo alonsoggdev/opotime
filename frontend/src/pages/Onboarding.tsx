@@ -10,6 +10,8 @@ import {
 } from '../services/oposiciones'
 import { createTopicsBatch } from '../services/topics'
 import { parseTopicList } from '../utils/parseTopicList'
+import { BlockSelect } from '../components/BlockSelect'
+import { buildDemoTopics } from '../data/demoTopics'
 import type { Oposicion } from '../types'
 import type { SuggestedTopic } from '../services/oposiciones'
 
@@ -18,7 +20,8 @@ import type { SuggestedTopic } from '../services/oposiciones'
 interface EditableTopic {
   localId: string
   title: string
-  category: string
+  category_id: number | null
+  category_name: string
 }
 
 type Step = 'pick' | 'topics'
@@ -236,15 +239,17 @@ function TopicsEditor({
   onConfirm,
   onSkip,
   saving,
+  isAdmin,
 }: {
   suggested: SuggestedTopic[]
   onConfirm: (topics: EditableTopic[]) => void
   onSkip: () => void
   saving: boolean
+  isAdmin: boolean
 }) {
   const [mode, setMode] = useState<'edit' | 'paste'>(suggested.length > 0 ? 'edit' : 'paste')
   const [topics, setTopics] = useState<EditableTopic[]>(() =>
-    suggested.map((t) => ({ localId: uid(), title: t.title, category: t.category ?? '' })),
+    suggested.map((t) => ({ localId: uid(), title: t.title, category_id: t.category_id ?? null, category_name: t.category ?? '' })),
   )
 
   // ── Paste mode state ──────────────────────────────────────────────────────
@@ -265,7 +270,7 @@ function TopicsEditor({
 
   function handleImportParsed() {
     if (!parsed) return
-    setTopics(parsed.map((t) => ({ localId: uid(), title: t.title, category: '' })))
+    setTopics(parsed.map((t) => ({ localId: uid(), title: t.title, category_id: null, category_name: '' })))
     setParsed(null)
     setPasteText('')
     setParseError(null)
@@ -273,8 +278,12 @@ function TopicsEditor({
   }
 
   // ── Edit mode state ───────────────────────────────────────────────────────
-  function update(localId: string, field: 'title' | 'category', value: string) {
-    setTopics((prev) => prev.map((t) => (t.localId === localId ? { ...t, [field]: value } : t)))
+  function updateTitle(localId: string, value: string) {
+    setTopics((prev) => prev.map((t) => (t.localId === localId ? { ...t, title: value } : t)))
+  }
+
+  function updateBlock(localId: string, id: number | null, name: string | null) {
+    setTopics((prev) => prev.map((t) => (t.localId === localId ? { ...t, category_id: id, category_name: name ?? '' } : t)))
   }
 
   function remove(localId: string) {
@@ -282,7 +291,7 @@ function TopicsEditor({
   }
 
   function addBlank() {
-    setTopics((prev) => [...prev, { localId: uid(), title: '', category: '' }])
+    setTopics((prev) => [...prev, { localId: uid(), title: '', category_id: null, category_name: '' }])
   }
 
   const valid = topics.filter((t) => t.title.trim() !== '')
@@ -391,15 +400,14 @@ function TopicsEditor({
                       type="text"
                       placeholder="Título del tema"
                       value={topic.title}
-                      onChange={(e) => update(topic.localId, 'title', e.target.value)}
+                      onChange={(e) => updateTitle(topic.localId, e.target.value)}
                       className="w-full px-3 py-2 rounded-lg border border-surface-container-highest bg-surface-container-low focus:border-primary focus:outline-none text-sm text-on-surface placeholder:text-outline-variant transition-colors"
                     />
-                    <input
-                      type="text"
-                      placeholder="Categoría (opcional)"
-                      value={topic.category}
-                      onChange={(e) => update(topic.localId, 'category', e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg border border-surface-container-highest bg-surface-container-low focus:border-primary focus:outline-none text-xs text-on-surface-variant placeholder:text-outline-variant transition-colors"
+                    <BlockSelect
+                      value={topic.category_id}
+                      onChange={(id, name) => updateBlock(topic.localId, id, name)}
+                      placeholder="Bloque (opcional)"
+                      size="sm"
                     />
                   </div>
                   <button
@@ -423,6 +431,30 @@ function TopicsEditor({
             Añadir tema
           </button>
         </>
+      )}
+
+      {/* Botón de generación rápida — solo admin */}
+      {isAdmin && (
+        <div className="flex items-center gap-3 px-4 py-3 rounded-xl bg-secondary-container/40 border border-secondary/20">
+          <span className="material-symbols-outlined text-secondary text-xl shrink-0">auto_fix_high</span>
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-bold text-secondary uppercase tracking-wider">Admin</p>
+            <p className="text-xs text-on-surface-variant">Genera los 74 temas del temario con bloques aleatorios</p>
+          </div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => {
+              const demo = buildDemoTopics()
+              setTopics(demo.map((t) => ({ localId: uid(), title: t.title, category_id: null, category_name: t.category })))
+              setMode('edit')
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-secondary-container text-on-secondary-container hover:bg-secondary/20 active:scale-[0.97] transition-all disabled:opacity-50 shrink-0"
+          >
+            <span className="material-symbols-outlined text-sm">bolt</span>
+            Generar
+          </button>
+        </div>
       )}
 
       {/* ── Actions ────────────────────────────────────────────────────── */}
@@ -451,7 +483,8 @@ function TopicsEditor({
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 export function Onboarding() {
-  const { refreshSession } = useAuth()
+  const { refreshSession, user } = useAuth()
+  const isAdmin = user?.role_name === 'admin'
   const [step, setStep] = useState<Step>('pick')
   const [chosenOposicion, setChosenOposicion] = useState<Oposicion | null>(null)
   const [suggested, setSuggested] = useState<SuggestedTopic[]>([])
@@ -496,7 +529,9 @@ export function Onboarding() {
           topics: topicsToCreate.map((t, i) => ({
             title: t.title,
             topic_number: i + 1,
-            category: t.category || undefined,
+            category_id: t.category_id ?? undefined,
+            // si no hay category_id pero sí nombre (p.ej. generados por admin), el backend crea el bloque
+            category: !t.category_id && t.category_name ? t.category_name : undefined,
           })),
         })
       }
@@ -582,6 +617,7 @@ export function Onboarding() {
                 <TopicsEditor
                   suggested={suggested}
                   saving={saving}
+                  isAdmin={isAdmin}
                   onConfirm={(topics) => finish(topics)}
                   onSkip={() => finish([])}
                 />

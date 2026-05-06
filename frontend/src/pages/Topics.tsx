@@ -1,5 +1,6 @@
-import { useState, useMemo, useRef, useEffect } from 'react'
+import React, { useState, useMemo, useRef, useEffect } from 'react'
 import { useTopics, useUpdateTopic, useDeleteTopic, useDeleteTopicsBatch, useDeleteAllTopics, useCreateTopic } from '../hooks/useTopics'
+import { BlockSelect } from '../components/BlockSelect'
 import type { UserTopic } from '../types'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -145,14 +146,12 @@ function TopicRow({ topic, expanded, onToggle }: {
               <p className="font-headline font-bold text-on-surface truncate">
                 Tema {topic.topic_number}: {topic.title}
               </p>
-              {overdue ? (
+              {overdue && (
                 <span className="text-[10px] font-bold text-error flex items-center gap-1 mt-0.5">
                   <span className="material-symbols-outlined text-[12px]">warning</span>
                   Pendiente de repaso
                 </span>
-              ) : topic.category ? (
-                <span className="text-[10px] font-bold text-on-surface-variant/50 mt-0.5 block">{topic.category}</span>
-              ) : null}
+              )}
             </div>
           </div>
         </td>
@@ -221,7 +220,7 @@ function TopicRow({ topic, expanded, onToggle }: {
 
 // ─── Fila compacta en modo gestión ───────────────────────────────────────────
 
-interface EditState { title: string; topic_number: string; category: string }
+interface EditState { title: string; topic_number: string; category_id: number | null }
 
 function ManageRow({ topic, selected, onSelect, onSaved, onDeleted }: {
   topic: UserTopic
@@ -234,7 +233,7 @@ function ManageRow({ topic, selected, onSelect, onSaved, onDeleted }: {
   const [form, setForm] = useState<EditState>({
     title: topic.title,
     topic_number: String(topic.topic_number),
-    category: topic.category ?? '',
+    category_id: topic.category_id,
   })
   const [confirmDelete, setConfirmDelete] = useState(false)
   const titleRef = useRef<HTMLInputElement>(null)
@@ -247,7 +246,7 @@ function ManageRow({ topic, selected, onSelect, onSaved, onDeleted }: {
   }, [editing])
 
   function handleEdit() {
-    setForm({ title: topic.title, topic_number: String(topic.topic_number), category: topic.category ?? '' })
+    setForm({ title: topic.title, topic_number: String(topic.topic_number), category_id: topic.category_id })
     setEditing(true)
   }
 
@@ -264,7 +263,7 @@ function ManageRow({ topic, selected, onSelect, onSaved, onDeleted }: {
         payload: {
           title: form.title.trim(),
           topic_number: parseInt(form.topic_number, 10) || topic.topic_number,
-          category: form.category.trim() || null,
+          category_id: form.category_id,
         },
       },
       {
@@ -287,7 +286,6 @@ function ManageRow({ topic, selected, onSelect, onSaved, onDeleted }: {
       <tr className="bg-primary/5 border-l-2 border-primary">
         <td className="pl-4 pr-2 py-3">
           <input
-            ref={titleRef}
             type="number"
             min="1"
             value={form.topic_number}
@@ -306,13 +304,11 @@ function ManageRow({ topic, selected, onSelect, onSaved, onDeleted }: {
           />
         </td>
         <td className="px-2 py-3 hidden sm:table-cell">
-          <input
-            type="text"
-            value={form.category}
-            onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
-            onKeyDown={(e) => { if (e.key === 'Enter') handleSave(); if (e.key === 'Escape') handleCancel() }}
-            placeholder="Categoría (opcional)"
-            className="w-full px-3 py-1.5 text-sm bg-surface-container border border-outline-variant rounded-lg"
+          <BlockSelect
+            value={form.category_id}
+            onChange={(id) => setForm((f) => ({ ...f, category_id: id }))}
+            placeholder="Bloque (opcional)"
+            size="sm"
           />
         </td>
         <td className="px-3 py-3 text-right whitespace-nowrap">
@@ -394,8 +390,13 @@ function ManageRow({ topic, selected, onSelect, onSaved, onDeleted }: {
       </td>
       <td className="px-2 py-3 hidden sm:table-cell">
         {topic.category
-          ? <span className="text-xs text-on-surface-variant">{topic.category}</span>
-          : <span className="text-xs text-on-surface-variant/40 italic">Sin categoría</span>}
+          ? (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold">
+              <span className="material-symbols-outlined text-[11px]" style={{ fontVariationSettings: "'FILL' 1" }}>layers</span>
+              {topic.category}
+            </span>
+          )
+          : <span className="text-xs text-on-surface-variant/40 italic">Sin bloque</span>}
       </td>
       <td className="px-3 py-3 text-right">
         <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -430,7 +431,7 @@ function AddTopicModal({ nextNumber, onClose, onAdded }: {
 }) {
   const [title, setTitle] = useState('')
   const [number, setNumber] = useState(String(nextNumber))
-  const [category, setCategory] = useState('')
+  const [categoryId, setCategoryId] = useState<number | null>(null)
   const createMutation = useCreateTopic()
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -443,7 +444,7 @@ function AddTopicModal({ nextNumber, onClose, onAdded }: {
       {
         title: title.trim(),
         topic_number: parseInt(number, 10) || nextNumber,
-        category: category.trim() || undefined,
+        category_id: categoryId,
       },
       { onSuccess: () => { onAdded(); onClose() } }
     )
@@ -481,13 +482,11 @@ function AddTopicModal({ nextNumber, onClose, onAdded }: {
             </div>
           </div>
           <div>
-            <label className="text-xs font-semibold text-on-surface-variant mb-1 block">Categoría (opcional)</label>
-            <input
-              type="text"
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              placeholder="Ej: Derecho Constitucional"
-              className="w-full px-3 py-2 text-sm bg-surface-container border border-outline-variant rounded-xl"
+            <label className="text-xs font-semibold text-on-surface-variant mb-1 block">Bloque (opcional)</label>
+            <BlockSelect
+              value={categoryId}
+              onChange={(id) => setCategoryId(id)}
+              placeholder="Selecciona o crea un bloque"
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
@@ -522,6 +521,34 @@ function MetricCard({ label, value, valueClass = '' }: { label: string; value: s
   )
 }
 
+// ─── Cabecera de bloque ───────────────────────────────────────────────────────
+
+function BlockHeader({ name, count, mastered }: { name: string | null; count: number; mastered: number }) {
+  return (
+    <thead>
+      <tr>
+        <th colSpan={4} className="px-6 pt-5 pb-2">
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-primary text-base" style={{ fontVariationSettings: "'FILL' 1" }}>layers</span>
+            <span className="text-sm font-bold text-on-surface">
+              {name ?? 'Sin bloque'}
+            </span>
+            <span className="text-xs text-on-surface-variant ml-1">
+              {mastered}/{count} dominados
+            </span>
+            <div className="flex-1 h-1 bg-surface-container-high rounded-full ml-2 overflow-hidden">
+              <div
+                className="h-full bg-primary/40 rounded-full"
+                style={{ width: count > 0 ? `${Math.round((mastered / count) * 100)}%` : '0%' }}
+              />
+            </div>
+          </div>
+        </th>
+      </tr>
+    </thead>
+  )
+}
+
 // ─── Página ───────────────────────────────────────────────────────────────────
 
 const SORT_OPTIONS: { key: SortKey; label: string }[] = [
@@ -539,6 +566,7 @@ export function Topics() {
 
   const [sortKey, setSortKey]       = useState<SortKey>('number')
   const [search, setSearch]         = useState('')
+  const [filterBlock, setFilterBlock] = useState<string | null | 'all'>('all')
   const [expandedId, setExpandedId] = useState<number | null>(null)
   const [manageMode, setManageMode] = useState(false)
   const [selected, setSelected]     = useState<Set<number>>(new Set())
@@ -551,13 +579,53 @@ export function Topics() {
   const atRisk   = topics.filter((t) => isDue(t.next_review_at) && t.status !== 'not_started').length
   const progress = topics.length > 0 ? Math.round((mastered / topics.length) * 100) : 0
 
+  // Distinct blocks
+  const blocks = useMemo(() => {
+    const seen = new Set<string>()
+    const result: Array<{ key: string | null; label: string }> = []
+    for (const t of topics) {
+      const key = t.category ?? null
+      const strKey = key ?? '__none__'
+      if (!seen.has(strKey)) {
+        seen.add(strKey)
+        result.push({ key, label: key ?? 'Sin bloque' })
+      }
+    }
+    return result.sort((a, b) => (a.key ?? '').localeCompare(b.key ?? ''))
+  }, [topics])
+
+  const hasBlocks = blocks.some((b) => b.key !== null)
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
-    const base = q
+    let base = q
       ? topics.filter((t) => t.title.toLowerCase().includes(q) || String(t.topic_number).includes(q))
       : topics
+    if (filterBlock !== 'all') {
+      base = base.filter((t) => (t.category ?? null) === filterBlock)
+    }
     return sortTopics(base, sortKey)
-  }, [topics, sortKey, search])
+  }, [topics, sortKey, search, filterBlock])
+
+  // Group filtered topics by block when not searching and not filtering by specific block
+  const showGrouped = sortKey === 'number' && !search && filterBlock === 'all' && hasBlocks && !manageMode
+
+  const groupedTopics = useMemo(() => {
+    if (!showGrouped) return null
+    const groups = new Map<string | null, UserTopic[]>()
+    for (const t of filtered) {
+      const key = t.category ?? null
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key)!.push(t)
+    }
+    // Sort groups: named blocks first (alphabetically), then null
+    return [...groups.entries()].sort(([a], [b]) => {
+      if (a === null && b === null) return 0
+      if (a === null) return 1
+      if (b === null) return -1
+      return a.localeCompare(b)
+    })
+  }, [filtered, showGrouped])
 
   function toggleManageMode() {
     setManageMode((v) => !v)
@@ -713,35 +781,70 @@ export function Topics() {
             </div>
           ) : (
             /* Toolbar modo normal */
-            <>
-              <div className="relative">
-                <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant/50 text-sm">search</span>
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Buscar temas..."
-                  className="pl-9 pr-4 py-2 bg-surface-container-low border-none rounded-full text-sm w-56 focus:ring-2 focus:ring-primary/20 outline-none"
-                />
+            <div className="flex flex-col gap-3 w-full">
+              <div className="flex items-center gap-3 flex-wrap">
+                <div className="relative">
+                  <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant/50 text-sm">search</span>
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Buscar temas..."
+                    className="pl-9 pr-4 py-2 bg-surface-container-low border-none rounded-full text-sm w-56 focus:ring-2 focus:ring-primary/20 outline-none"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-xs text-on-surface-variant mr-1">Ordenar:</span>
+                  {SORT_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setSortKey(opt.key)}
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all active:scale-[0.97] ${
+                        sortKey === opt.key
+                          ? 'bg-primary text-on-primary'
+                          : 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-xs text-on-surface-variant mr-1">Ordenar:</span>
-                {SORT_OPTIONS.map((opt) => (
+
+              {/* Filtro por bloque */}
+              {hasBlocks && (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-xs text-on-surface-variant mr-1">Bloque:</span>
                   <button
-                    key={opt.key}
                     type="button"
-                    onClick={() => setSortKey(opt.key)}
+                    onClick={() => setFilterBlock('all')}
                     className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all active:scale-[0.97] ${
-                      sortKey === opt.key
+                      filterBlock === 'all'
                         ? 'bg-primary text-on-primary'
                         : 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high'
                     }`}
                   >
-                    {opt.label}
+                    Todos
                   </button>
-                ))}
-              </div>
-            </>
+                  {blocks.map((b) => (
+                    <button
+                      key={b.key ?? '__none__'}
+                      type="button"
+                      onClick={() => setFilterBlock(b.key)}
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold transition-all active:scale-[0.97] ${
+                        filterBlock === b.key
+                          ? 'bg-primary text-on-primary'
+                          : 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high'
+                      }`}
+                    >
+                      {b.key && <span className="material-symbols-outlined text-[11px]" style={{ fontVariationSettings: "'FILL' 1" }}>layers</span>}
+                      {b.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </div>
 
@@ -778,7 +881,7 @@ export function Topics() {
                       </div>
                     </th>
                     <th className="px-2 py-3 text-xs font-bold text-on-surface-variant uppercase tracking-widest">Título</th>
-                    <th className="px-2 py-3 text-xs font-bold text-on-surface-variant uppercase tracking-widest hidden sm:table-cell">Categoría</th>
+                    <th className="px-2 py-3 text-xs font-bold text-on-surface-variant uppercase tracking-widest hidden sm:table-cell">Bloque</th>
                     <th className="px-3 py-3" />
                   </tr>
                 </thead>
@@ -808,28 +911,49 @@ export function Topics() {
           <>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-surface-container-low/50">
-                    <th className="px-6 py-4 text-xs font-bold text-on-surface-variant uppercase tracking-widest">Nombre del tema</th>
-                    <th className="px-5 py-4 text-xs font-bold text-on-surface-variant uppercase tracking-widest hidden md:table-cell">Nivel de dominio</th>
-                    <th className="px-5 py-4 text-xs font-bold text-on-surface-variant uppercase tracking-widest hidden lg:table-cell">Último estudio</th>
-                    <th className="px-6 py-4" />
-                  </tr>
-                </thead>
-                {filtered.map((topic) => (
-                  <TopicRow
-                    key={topic.id}
-                    topic={topic}
-                    expanded={expandedId === topic.id}
-                    onToggle={() => setExpandedId(expandedId === topic.id ? null : topic.id)}
-                  />
-                ))}
+                {showGrouped && groupedTopics ? (
+                  groupedTopics.map(([blockName, blockTopics]) => {
+                    const blockMastered = blockTopics.filter((t) => t.status === 'mastered').length
+                    return (
+                      <React.Fragment key={blockName ?? '__none__'}>
+                        <BlockHeader name={blockName} count={blockTopics.length} mastered={blockMastered} />
+                        {blockTopics.map((topic) => (
+                          <TopicRow
+                            key={topic.id}
+                            topic={topic}
+                            expanded={expandedId === topic.id}
+                            onToggle={() => setExpandedId(expandedId === topic.id ? null : topic.id)}
+                          />
+                        ))}
+                      </React.Fragment>
+                    )
+                  })
+                ) : (
+                  <>
+                    <thead>
+                      <tr className="bg-surface-container-low/50">
+                        <th className="px-6 py-4 text-xs font-bold text-on-surface-variant uppercase tracking-widest">Nombre del tema</th>
+                        <th className="px-5 py-4 text-xs font-bold text-on-surface-variant uppercase tracking-widest hidden md:table-cell">Nivel de dominio</th>
+                        <th className="px-5 py-4 text-xs font-bold text-on-surface-variant uppercase tracking-widest hidden lg:table-cell">Último estudio</th>
+                        <th className="px-6 py-4" />
+                      </tr>
+                    </thead>
+                    {filtered.map((topic) => (
+                      <TopicRow
+                        key={topic.id}
+                        topic={topic}
+                        expanded={expandedId === topic.id}
+                        onToggle={() => setExpandedId(expandedId === topic.id ? null : topic.id)}
+                      />
+                    ))}
+                  </>
+                )}
               </table>
             </div>
 
             <div className="px-6 py-3 bg-surface-container-low/30 border-t border-outline-variant/10">
               <span className="text-xs text-on-surface-variant">
-                {search ? `${filtered.length} de ${topics.length} temas` : `${topics.length} temas en total`}
+                {search || filterBlock !== 'all' ? `${filtered.length} de ${topics.length} temas` : `${topics.length} temas en total`}
                 {atRisk > 0 && (
                   <span className="ml-3 text-error font-semibold">· {atRisk} pendientes de repaso</span>
                 )}

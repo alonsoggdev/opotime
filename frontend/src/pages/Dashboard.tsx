@@ -17,6 +17,8 @@ import type { UserTopic } from '../types'
 import { navigate } from '../router'
 import { startSession as startSessionApi } from '../services/studySessions'
 import { createReview as createReviewApi } from '../services/topicReviews'
+import { buildDemoTopics } from '../data/demoTopics'
+import { sortedPlanTopics } from '../utils/planUtils'
 
 // ─── Formulario de un tema a la vez ──────────────────────────────────────────
 
@@ -51,7 +53,6 @@ function SingleTopicForm({ onDone }: { onDone: () => void }) {
 
   return (
     <div className="space-y-6">
-      {/* Input + botón + */}
       <div className="flex items-center gap-3">
         <input
           ref={inputRef}
@@ -74,7 +75,6 @@ function SingleTopicForm({ onDone }: { onDone: () => void }) {
         </button>
       </div>
 
-      {/* Lista de temas ya añadidos */}
       {topics.length > 0 && (
         <ul className="space-y-1.5 max-h-52 overflow-y-auto">
           {topics.map((t) => (
@@ -94,7 +94,6 @@ function SingleTopicForm({ onDone }: { onDone: () => void }) {
         </ul>
       )}
 
-      {/* He terminado */}
       {topics.length > 0 && (
         <button
           type="button"
@@ -201,8 +200,9 @@ function BulkTopicForm({ onDone }: { onDone: () => void }) {
 
 // ─── Sección de onboarding (sin temas aún) ────────────────────────────────────
 
-function OnboardingSection({ onDone }: { onDone: () => void }) {
+function OnboardingSection({ onDone, isAdmin }: { onDone: () => void; isAdmin: boolean }) {
   const [mode, setMode] = useState<'single' | 'bulk'>('bulk')
+  const { mutate: createBatch, isPending: isGenerating } = useCreateTopicsBatch()
 
   return (
     <div className="flex flex-col items-center py-16 px-4">
@@ -217,7 +217,6 @@ function OnboardingSection({ onDone }: { onDone: () => void }) {
       </p>
 
       <div className="w-full max-w-lg bg-surface-container-lowest rounded-xl editorial-shadow overflow-hidden">
-        {/* Tabs */}
         <div className="flex border-b border-outline-variant/50">
           {(['bulk', 'single'] as const).map((tab) => (
             <button
@@ -251,6 +250,30 @@ function OnboardingSection({ onDone }: { onDone: () => void }) {
             : <BulkTopicForm onDone={onDone} />}
         </div>
       </div>
+
+      {/* Botón de generación rápida — solo admin */}
+      {isAdmin && (
+        <div className="mt-6 w-full max-w-lg">
+          <div className="flex items-center gap-3 px-4 py-3 rounded-xl bg-secondary-container/40 border border-secondary/20">
+            <span className="material-symbols-outlined text-secondary text-xl shrink-0">auto_fix_high</span>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-bold text-secondary uppercase tracking-wider">Admin</p>
+              <p className="text-xs text-on-surface-variant">Genera los 74 temas del temario con bloques aleatorios</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => createBatch({ topics: buildDemoTopics() }, { onSuccess: () => onDone() })}
+              disabled={isGenerating}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-secondary-container text-on-secondary-container hover:bg-secondary/20 active:scale-[0.97] transition-all disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+            >
+              {isGenerating
+                ? <span className="material-symbols-outlined text-sm animate-spin">progress_activity</span>
+                : <span className="material-symbols-outlined text-sm">bolt</span>}
+              {isGenerating ? 'Generando...' : 'Generar temas'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -322,7 +345,6 @@ function OnboardingProgress({
 
   return (
     <div className="flex flex-col items-center py-16 px-4">
-      {/* Step indicator */}
       <div className="flex items-center gap-2 mb-10">
         <div className="flex items-center gap-1.5">
           <span className="w-7 h-7 rounded-full bg-primary/20 text-primary text-xs font-bold flex items-center justify-center">
@@ -353,7 +375,6 @@ function OnboardingProgress({
       </p>
 
       <div className="w-full max-w-2xl bg-surface-container-lowest rounded-xl editorial-shadow overflow-hidden">
-        {/* Toolbar */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-outline-variant/50">
           <p className="text-sm text-on-surface-variant">
             {scoredCount > 0
@@ -372,7 +393,6 @@ function OnboardingProgress({
           )}
         </div>
 
-        {/* Scale legend */}
         <div className="flex items-center gap-4 px-6 py-2.5 bg-surface-container-low border-b border-outline-variant/30 overflow-x-auto">
           <span className="text-xs text-on-surface-variant shrink-0">Escala:</span>
           {RATINGS_COMPACT.map((r) => (
@@ -383,7 +403,6 @@ function OnboardingProgress({
           ))}
         </div>
 
-        {/* Topics list */}
         <ul className="divide-y divide-outline-variant/30 max-h-[420px] overflow-y-auto">
           {topics.map((topic) => {
             const selected = scores.get(topic.topic_id)
@@ -415,7 +434,6 @@ function OnboardingProgress({
           })}
         </ul>
 
-        {/* Actions */}
         <div className="flex items-center gap-3 px-6 py-5 border-t border-outline-variant/50">
           <button
             type="button"
@@ -464,22 +482,20 @@ function ExamInfoForm({ onDone }: { onDone: () => void }) {
 
   return (
     <div className="flex flex-col items-center py-16 px-4">
-      {/* Indicador de paso */}
       <div className="flex items-center gap-2 mb-10">
-        <div className="flex items-center gap-1.5">
-          <span className="w-7 h-7 rounded-full bg-primary/20 text-primary text-xs font-bold flex items-center justify-center">1</span>
-          <span className="text-xs text-on-surface-variant font-medium">Temas</span>
-        </div>
-        <div className="w-8 h-px bg-outline-variant" />
-        <div className="flex items-center gap-1.5">
-          <span className="w-7 h-7 rounded-full bg-primary/20 text-primary text-xs font-bold flex items-center justify-center">2</span>
-          <span className="text-xs text-on-surface-variant font-medium">Progreso</span>
-        </div>
-        <div className="w-8 h-px bg-outline-variant" />
-        <div className="flex items-center gap-1.5">
-          <span className="w-7 h-7 rounded-full signature-gradient text-on-primary text-xs font-bold flex items-center justify-center">3</span>
-          <span className="text-xs text-on-surface font-semibold">Examen</span>
-        </div>
+        {[
+          { n: 1, label: 'Temas', done: true },
+          { n: 2, label: 'Progreso', done: true },
+          { n: 3, label: 'Examen', active: true },
+        ].map((s, i, arr) => (
+          <div key={s.n} className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className={`w-7 h-7 rounded-full ${s.active ? 'signature-gradient text-on-primary' : 'bg-primary/20 text-primary'} text-xs font-bold flex items-center justify-center`}>{s.n}</span>
+              <span className={`text-xs font-${s.active ? 'semibold' : 'medium'} ${s.active ? 'text-on-surface' : 'text-on-surface-variant'}`}>{s.label}</span>
+            </div>
+            {i < arr.length - 1 && <div className="w-8 h-px bg-outline-variant" />}
+          </div>
+        ))}
       </div>
 
       <span
@@ -570,12 +586,116 @@ function ExamInfoForm({ onDone }: { onDone: () => void }) {
             disabled={!name.trim() || isPending}
             className="signature-gradient w-full py-3 px-6 rounded-xl text-on-primary font-bold tracking-wide transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none flex items-center justify-center gap-2"
           >
-            {isPending ? 'Guardando...' : 'Guardar y empezar'}
+            {isPending ? 'Guardando...' : 'Continuar'}
             {!isPending && (
               <span className="material-symbols-outlined text-base">arrow_forward</span>
             )}
           </button>
         </form>
+      </div>
+    </div>
+  )
+}
+
+// ─── Preferencia: estudiar por bloques ───────────────────────────────────────
+
+function BlockPreferenceScreen({ onDone }: { onDone: () => void }) {
+  const { mutate, isPending } = useUpdatePreference()
+  const [chosen, setChosen] = useState<'1' | '0' | null>(null)
+
+  function handleConfirm() {
+    if (!chosen) return
+    mutate({ key: 'study_by_blocks', value: chosen }, { onSuccess: onDone })
+  }
+
+  return (
+    <div className="flex flex-col items-center py-16 px-4">
+      <div className="flex items-center gap-2 mb-10">
+        {[
+          { n: 1, label: 'Temas' },
+          { n: 2, label: 'Progreso' },
+          { n: 3, label: 'Examen' },
+          { n: 4, label: 'Método', active: true },
+        ].map((s, i, arr) => (
+          <div key={s.n} className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className={`w-7 h-7 rounded-full ${s.active ? 'signature-gradient text-on-primary' : 'bg-primary/20 text-primary'} text-xs font-bold flex items-center justify-center`}>{s.n}</span>
+              <span className={`text-xs font-${s.active ? 'semibold' : 'medium'} ${s.active ? 'text-on-surface' : 'text-on-surface-variant'} hidden sm:inline`}>{s.label}</span>
+            </div>
+            {i < arr.length - 1 && <div className="w-6 h-px bg-outline-variant" />}
+          </div>
+        ))}
+      </div>
+
+      <span
+        className="material-symbols-outlined text-7xl text-primary/20 mb-6"
+        style={{ fontVariationSettings: "'FILL' 1" }}
+      >
+        layers
+      </span>
+      <h2 className="font-headline text-2xl font-extrabold text-on-surface mb-2 text-center">
+        ¿Cómo prefieres estudiar?
+      </h2>
+      <p className="text-on-surface-variant text-center max-w-sm mb-10">
+        Puedes cambiar esto en cualquier momento desde ajustes.
+      </p>
+
+      <div className="w-full max-w-lg space-y-4">
+        <button
+          type="button"
+          onClick={() => setChosen('1')}
+          className={`w-full flex items-start gap-4 p-6 rounded-2xl border-2 transition-all text-left ${
+            chosen === '1'
+              ? 'border-primary bg-primary/5 shadow-lg shadow-primary/10'
+              : 'border-outline-variant hover:border-primary/40 hover:bg-surface-container-low'
+          }`}
+        >
+          <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${chosen === '1' ? 'signature-gradient' : 'bg-surface-container-high'}`}>
+            <span className={`material-symbols-outlined text-xl ${chosen === '1' ? 'text-on-primary' : 'text-on-surface-variant'}`} style={{ fontVariationSettings: "'FILL' 1" }}>layers</span>
+          </div>
+          <div>
+            <p className="font-bold text-on-surface mb-1">Modo bloques</p>
+            <p className="text-sm text-on-surface-variant leading-relaxed">
+              Prioriza completar un bloque temático antes de pasar al siguiente. Dentro de cada bloque sigue siendo inteligente: elige los temas más urgentes primero.
+            </p>
+          </div>
+          {chosen === '1' && (
+            <span className="material-symbols-outlined text-primary text-xl shrink-0 mt-0.5">check_circle</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setChosen('0')}
+          className={`w-full flex items-start gap-4 p-6 rounded-2xl border-2 transition-all text-left ${
+            chosen === '0'
+              ? 'border-primary bg-primary/5 shadow-lg shadow-primary/10'
+              : 'border-outline-variant hover:border-primary/40 hover:bg-surface-container-low'
+          }`}
+        >
+          <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${chosen === '0' ? 'signature-gradient' : 'bg-surface-container-high'}`}>
+            <span className={`material-symbols-outlined text-xl ${chosen === '0' ? 'text-on-primary' : 'text-on-surface-variant'}`} style={{ fontVariationSettings: "'FILL' 1" }}>psychology</span>
+          </div>
+          <div>
+            <p className="font-bold text-on-surface mb-1">Modo inteligente</p>
+            <p className="text-sm text-on-surface-variant leading-relaxed">
+              El sistema elige cada día los temas más urgentes de todo el temario sin tener en cuenta los bloques.
+            </p>
+          </div>
+          {chosen === '0' && (
+            <span className="material-symbols-outlined text-primary text-xl shrink-0 mt-0.5">check_circle</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={handleConfirm}
+          disabled={!chosen || isPending}
+          className="signature-gradient w-full py-3.5 px-6 rounded-xl text-on-primary font-bold tracking-wide transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:transform-none flex items-center justify-center gap-2"
+        >
+          {isPending ? 'Guardando...' : 'Empezar a estudiar'}
+          {!isPending && <span className="material-symbols-outlined text-base">arrow_forward</span>}
+        </button>
       </div>
     </div>
   )
@@ -630,7 +750,6 @@ function DailyCheckinScreen({ onDone }: { onDone: (goal: number) => void }) {
       </p>
 
       <div className="w-full max-w-lg bg-surface-container-lowest rounded-xl editorial-shadow p-8 space-y-8">
-        {/* Opciones rápidas */}
         <div className="grid grid-cols-3 gap-3">
           {QUICK_OPTIONS.map((n) => (
             <button
@@ -648,7 +767,6 @@ function DailyCheckinScreen({ onDone }: { onDone: (goal: number) => void }) {
           ))}
         </div>
 
-        {/* Input personalizado */}
         <div className="space-y-1.5">
           <label className="block text-sm font-semibold text-on-surface-variant">
             O escribe un número personalizado
@@ -706,6 +824,267 @@ function formatExamDate(examDateStr: string): string {
   }).format(new Date(y, m - 1, d))
 }
 
+// sortedPlanTopics importado de src/utils/planUtils.ts
+
+// ─── Modal para elegir temas del día ─────────────────────────────────────────
+
+function ChooseTopicsModal({
+  topics,
+  currentIds,
+  completedIds,
+  studyByBlocks,
+  onConfirm,
+  onClose,
+}: {
+  topics: UserTopic[]
+  currentIds: number[]
+  completedIds: Set<number>
+  studyByBlocks: boolean
+  onConfirm: (ids: number[]) => void
+  onClose: () => void
+}) {
+  const [selected, setSelected] = useState<Set<number>>(new Set(currentIds))
+  const [search, setSearch] = useState('')
+  const [filterBlock, setFilterBlock] = useState<string | null | 'all'>('all')
+  const [viewMode, setViewMode] = useState<'number' | 'blocks'>('number')
+
+  const todayStr = new Date().toISOString().slice(0, 10)
+
+  // Distinct blocks
+  const blocks = useMemo(() => {
+    const seen = new Set<string>()
+    const result: Array<{ key: string | null; label: string }> = []
+    for (const t of topics) {
+      const key = t.category ?? null
+      const strKey = key ?? '__none__'
+      if (!seen.has(strKey)) {
+        seen.add(strKey)
+        result.push({ key, label: key ?? 'Sin bloque' })
+      }
+    }
+    return result.sort((a, b) => (a.key ?? '').localeCompare(b.key ?? ''))
+  }, [topics])
+
+  const hasBlocks = blocks.some((b) => b.key !== null)
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return topics
+      .filter((t) => {
+        const matchSearch = !q || t.title.toLowerCase().includes(q) || String(t.topic_number).includes(q)
+        const matchBlock = filterBlock === 'all' || (t.category ?? null) === filterBlock
+        return matchSearch && matchBlock
+      })
+      .sort((a, b) => a.topic_number - b.topic_number)
+  }, [topics, search, filterBlock])
+
+  function toggle(id: number) {
+    if (completedIds.has(id)) return // can't remove completed topics
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id); else next.add(id)
+      return next
+    })
+  }
+
+  const isDue = (t: UserTopic) => !t.next_review_at || t.next_review_at.slice(0, 10) <= todayStr
+
+  // Group by block when applicable
+  const showGrouped = hasBlocks && !search && filterBlock === 'all' && viewMode === 'blocks'
+  const groupedFiltered = useMemo(() => {
+    if (!showGrouped) return null
+    const groups = new Map<string | null, UserTopic[]>()
+    for (const t of filtered) {
+      const key = t.category ?? null
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key)!.push(t)
+    }
+    return [...groups.entries()].sort(([a], [b]) => {
+      if (a === null && b === null) return 0
+      if (a === null) return 1
+      if (b === null) return -1
+      return a.localeCompare(b)
+    })
+  }, [filtered, showGrouped])
+
+  function TopicItem({ t }: { t: UserTopic }) {
+    const isSelected = selected.has(t.topic_id)
+    const isCompleted = completedIds.has(t.topic_id)
+    const due = isDue(t)
+
+    return (
+      <button
+        type="button"
+        onClick={() => toggle(t.topic_id)}
+        disabled={isCompleted}
+        className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-all ${
+          isCompleted
+            ? 'opacity-60 cursor-default'
+            : 'hover:bg-surface-container-low active:bg-surface-container cursor-pointer'
+        } ${isSelected && !isCompleted ? 'bg-primary/5' : ''}`}
+      >
+        <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all ${
+          isCompleted
+            ? 'bg-primary border-primary'
+            : isSelected
+              ? 'bg-primary border-primary'
+              : 'border-outline-variant'
+        }`}>
+          {(isSelected || isCompleted) && (
+            <span className="material-symbols-outlined text-[14px] text-on-primary">check</span>
+          )}
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold text-primary shrink-0">{t.topic_number}.</span>
+            <span className="text-sm text-on-surface truncate">{t.title}</span>
+          </div>
+          {t.category && (
+            <span className="text-[11px] text-on-surface-variant">{t.category}</span>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {isCompleted && (
+            <span className="text-[10px] font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-full">Completado</span>
+          )}
+          {!isCompleted && due && t.status !== 'not_started' && (
+            <span className="text-[10px] font-bold text-error bg-error/10 px-2 py-0.5 rounded-full">Pendiente</span>
+          )}
+          {!isCompleted && studyByBlocks && currentIds.includes(t.topic_id) && (
+            <span className="text-[10px] font-bold text-tertiary bg-tertiary/10 px-2 py-0.5 rounded-full">Recomendado</span>
+          )}
+        </div>
+      </button>
+    )
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50 backdrop-blur-sm" onClick={onClose}>
+      <div
+        className="bg-surface w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[90vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-outline-variant/20 shrink-0">
+          <div>
+            <h3 className="text-lg font-headline font-bold text-on-surface">Elige los temas de hoy</h3>
+            <p className="text-xs text-on-surface-variant mt-0.5">{selected.size} temas seleccionados</p>
+          </div>
+          <div className="flex items-center gap-2">
+            {hasBlocks && (
+              <div className="flex items-center rounded-lg overflow-hidden border border-outline-variant/50">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('number')}
+                  title="Ordenar por número"
+                  className={`px-2.5 py-1.5 text-xs font-semibold transition-colors flex items-center gap-1 ${viewMode === 'number' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:bg-surface-container-low'}`}
+                >
+                  <span className="material-symbols-outlined text-sm">format_list_numbered</span>
+                  <span className="hidden sm:inline">Número</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('blocks')}
+                  title="Agrupar por bloques"
+                  className={`px-2.5 py-1.5 text-xs font-semibold transition-colors flex items-center gap-1 ${viewMode === 'blocks' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:bg-surface-container-low'}`}
+                >
+                  <span className="material-symbols-outlined text-sm" style={{ fontVariationSettings: "'FILL' 1" }}>layers</span>
+                  <span className="hidden sm:inline">Bloques</span>
+                </button>
+              </div>
+            )}
+            <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high transition-colors">
+              <span className="material-symbols-outlined text-xl">close</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Search */}
+        <div className="px-4 py-3 border-b border-outline-variant/10 shrink-0">
+          <div className="relative">
+            <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant/50 text-sm">search</span>
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar temas..."
+              className="w-full pl-9 pr-4 py-2 bg-surface-container-low rounded-full text-sm outline-none"
+            />
+          </div>
+          {/* Block filter */}
+          {hasBlocks && (
+            <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setFilterBlock('all')}
+                className={`px-2.5 py-1 rounded-full text-xs font-semibold transition-all ${filterBlock === 'all' ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface-variant'}`}
+              >
+                Todos
+              </button>
+              {blocks.map((b) => (
+                <button
+                  key={b.key ?? '__none__'}
+                  type="button"
+                  onClick={() => setFilterBlock(b.key)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold transition-all ${filterBlock === b.key ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface-variant'}`}
+                >
+                  {b.key && <span className="material-symbols-outlined text-[10px]" style={{ fontVariationSettings: "'FILL' 1" }}>layers</span>}
+                  {b.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Topics list */}
+        <div className="flex-1 overflow-y-auto divide-y divide-outline-variant/10">
+          {showGrouped && groupedFiltered ? (
+            groupedFiltered.map(([blockName, blockTopics]) => (
+              <div key={blockName ?? '__none__'}>
+                <div className="flex items-center gap-2 px-4 py-2 bg-surface-container-low/50 sticky top-0">
+                  <span className="material-symbols-outlined text-primary text-[14px]" style={{ fontVariationSettings: "'FILL' 1" }}>layers</span>
+                  <span className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
+                    {blockName ?? 'Sin bloque'}
+                  </span>
+                  <span className="text-xs text-outline-variant ml-auto">
+                    {blockTopics.filter((t) => selected.has(t.topic_id)).length}/{blockTopics.length}
+                  </span>
+                </div>
+                {blockTopics.map((t) => <TopicItem key={t.topic_id} t={t} />)}
+              </div>
+            ))
+          ) : (
+            filtered.map((t) => <TopicItem key={t.topic_id} t={t} />)
+          )}
+          {filtered.length === 0 && (
+            <div className="py-12 text-center text-sm text-on-surface-variant">Sin resultados</div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-5 py-4 border-t border-outline-variant/20 flex items-center gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2.5 rounded-xl text-sm font-semibold text-on-surface-variant hover:bg-surface-container-high active:scale-[0.97] transition-all"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={() => onConfirm([...selected])}
+            disabled={selected.size === 0}
+            className="flex-1 signature-gradient py-2.5 px-6 rounded-xl text-on-primary font-bold text-sm tracking-wide transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:transform-none flex items-center justify-center gap-2"
+          >
+            <span className="material-symbols-outlined text-base">check_circle</span>
+            Confirmar {selected.size} {selected.size === 1 ? 'tema' : 'temas'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ─── Tarjeta de tema en el plan del día ───────────────────────────────────────
 
 const SCORE_META: Record<number, { label: string; emoji: string; color: string }> = {
@@ -717,8 +1096,14 @@ const SCORE_META: Record<number, { label: string; emoji: string; color: string }
   5: { label: 'Perfecto',  emoji: '🤩', color: 'text-primary' },
 }
 
-function CompletedTopicCard({ topic, score }: { topic: UserTopic; score: number }) {
+function blockLabel(topic: UserTopic, showBlocks: boolean): string | null {
+  if (!showBlocks) return null
+  return topic.category ?? 'Bloque por defecto'
+}
+
+function CompletedTopicCard({ topic, score, showBlocks }: { topic: UserTopic; score: number; showBlocks: boolean }) {
   const meta = SCORE_META[score] ?? SCORE_META[3]
+  const label = blockLabel(topic, showBlocks)
   return (
     <div className="bg-surface-container-lowest rounded-xl flex items-stretch overflow-hidden opacity-80">
       <div className="w-1.5 bg-primary shrink-0" />
@@ -736,8 +1121,8 @@ function CompletedTopicCard({ topic, score }: { topic: UserTopic; score: number 
           <h4 className="text-lg font-bold font-headline text-on-surface">
             Tema {topic.topic_number}: {topic.title}
           </h4>
-          {topic.category && (
-            <p className="text-sm text-on-surface-variant mt-0.5">{topic.category}</p>
+          {label && (
+            <p className="text-sm text-on-surface-variant mt-0.5">{label}</p>
           )}
         </div>
         <div className="shrink-0 flex items-center gap-2 bg-surface-container rounded-xl px-4 py-2.5">
@@ -749,7 +1134,8 @@ function CompletedTopicCard({ topic, score }: { topic: UserTopic; score: number 
   )
 }
 
-function TopicPlanCard({ topic, onStudy }: { topic: UserTopic; onStudy: (t: UserTopic) => void }) {
+function TopicPlanCard({ topic, onStudy, showBlocks }: { topic: UserTopic; onStudy: (t: UserTopic) => void; showBlocks: boolean }) {
+  const label = blockLabel(topic, showBlocks)
   return (
     <div className="bg-surface-container-lowest rounded-xl flex items-stretch overflow-hidden group transition-all hover:shadow-lg hover:shadow-primary/5 hover:-translate-y-0.5">
       <div className="w-1.5 bg-tertiary shrink-0" />
@@ -758,13 +1144,16 @@ function TopicPlanCard({ topic, onStudy }: { topic: UserTopic; onStudy: (t: User
           <div className="flex items-center gap-2 mb-2">
             <span className="material-symbols-outlined text-tertiary text-xl">recommend</span>
             <span className="text-xs font-black uppercase tracking-widest text-tertiary">Recomendado</span>
+            {label && (
+              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant text-[10px] font-semibold">
+                <span className="material-symbols-outlined text-[10px]" style={{ fontVariationSettings: "'FILL' 1" }}>layers</span>
+                {label}
+              </span>
+            )}
           </div>
           <h4 className="text-lg font-bold font-headline text-on-surface">
             Tema {topic.topic_number}: {topic.title}
           </h4>
-          {topic.category && (
-            <p className="text-sm text-on-surface-variant mt-0.5">{topic.category}</p>
-          )}
         </div>
         <button
           type="button"
@@ -780,21 +1169,6 @@ function TopicPlanCard({ topic, onStudy }: { topic: UserTopic; onStudy: (t: User
 
 // ─── Vista principal del dashboard ────────────────────────────────────────────
 
-function sortedPlanTopics(topics: UserTopic[], goal: number): UserTopic[] {
-  const todayStr = new Date().toISOString().slice(0, 10)
-
-  const due    = topics.filter((t) => !t.next_review_at || t.next_review_at.slice(0, 10) <= todayStr)
-  const notDue = topics.filter((t) => t.next_review_at && t.next_review_at.slice(0, 10) > todayStr)
-
-  const byNumber = (a: UserTopic, b: UserTopic) => a.topic_number - b.topic_number
-  const byDate   = (a: UserTopic, b: UserTopic) => {
-    const diff = new Date(a.next_review_at!).getTime() - new Date(b.next_review_at!).getTime()
-    return diff !== 0 ? diff : a.topic_number - b.topic_number
-  }
-
-  return [...due.sort(byNumber), ...notDue.sort(byDate)].slice(0, goal)
-}
-
 function MainDashboard({
   topics,
   examDate,
@@ -802,12 +1176,13 @@ function MainDashboard({
   topicsToDevelop,
   planTopics,
   completedToday,
+  studyByBlocks,
   isAdmin,
   canAddMore,
   onStudy,
   onSimulate,
   isSimulating,
-  onAddExtra,
+  onCustomizePlan,
 }: {
   topics: UserTopic[]
   examDate: string | null
@@ -815,17 +1190,16 @@ function MainDashboard({
   topicsToDevelop: number | null
   planTopics: UserTopic[]
   completedToday: Map<number, number>
+  studyByBlocks: boolean
   isAdmin: boolean
   canAddMore: boolean
   onStudy: (topic: UserTopic) => void
   onSimulate: () => void
   isSimulating: boolean
-  onAddExtra: () => void
+  onCustomizePlan: () => void
 }) {
   const mastered    = topics.filter((t) => t.status === 'mastered').length
   const inProgress  = topics.filter((t) => t.status === 'in_progress')
-  // Weight each in-progress topic by its SM-2 interval relative to the mastery threshold (21 days),
-  // capped at 0.9 so it never counts as "done" until actually mastered.
   const inProgressWeight = inProgress.reduce((sum, t) => sum + Math.min(t.interval_days / 21, 0.9), 0)
   const effectiveMastered = mastered + inProgressWeight
   const percentage  = topics.length > 0 ? Math.round((effectiveMastered / topics.length) * 100) : 0
@@ -833,6 +1207,9 @@ function MainDashboard({
 
   const pendingCount   = planTopics.filter((t) => !completedToday.has(t.topic_id)).length
   const allCompleted   = planTopics.length > 0 && pendingCount === 0
+  // Mostrar etiquetas de bloque en tarjetas solo si hay bloques Y el modo está activo
+  const hasBlocks      = topics.some((t) => t.category !== null)
+  const showBlocks     = studyByBlocks && hasBlocks
 
   const successProb = (topicsPerDraw && topicsToDevelop)
     ? calcSuccessProb(topics.length, Math.round(effectiveMastered), topicsPerDraw, topicsToDevelop)
@@ -878,7 +1255,6 @@ function MainDashboard({
       {/* Bento: progreso + días restantes */}
       <section className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
 
-        {/* Progreso (2/3) */}
         <div className="md:col-span-2 bg-surface-container-lowest p-8 rounded-xl relative overflow-hidden group transition-all hover:shadow-lg hover:shadow-primary/5 hover:-translate-y-0.5">
           <div className="absolute top-0 right-0 -mt-16 -mr-16 w-64 h-64 bg-primary/5 rounded-full blur-3xl group-hover:bg-primary/10 transition-colors pointer-events-none" />
           <span className="inline-flex px-3 py-1 bg-secondary-container text-on-secondary-container text-xs font-bold rounded-full uppercase tracking-wider mb-6">
@@ -901,7 +1277,6 @@ function MainDashboard({
           </p>
         </div>
 
-        {/* Días restantes (1/3) */}
         <div className="bg-surface-container-lowest p-8 rounded-xl flex flex-col justify-center text-center transition-all hover:shadow-lg hover:-translate-y-0.5">
           <p className="text-on-surface-variant font-medium mb-1 uppercase tracking-widest text-xs">
             Días restantes
@@ -930,7 +1305,6 @@ function MainDashboard({
           )}
         </div>
 
-        {/* Probabilidad de éxito en el sorteo */}
         {successProb !== null && (
           <div className="md:col-span-3 bg-surface-container-lowest p-8 rounded-xl relative overflow-hidden group transition-all hover:shadow-lg hover:shadow-tertiary/5 hover:-translate-y-0.5">
             <div className="absolute top-0 left-0 -mt-10 -ml-10 w-48 h-48 bg-tertiary/5 rounded-full blur-3xl pointer-events-none" />
@@ -975,40 +1349,61 @@ function MainDashboard({
       {planTopics.length > 0 && (
         <section>
           <div className="flex items-center gap-3 mb-6 flex-wrap">
-            <h3 className="text-2xl font-bold font-headline text-on-surface">Plan del día</h3>
+            <div className="flex items-center gap-2">
+              <h3 className="text-2xl font-bold font-headline text-on-surface">Plan del día</h3>
+              {studyByBlocks && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-bold uppercase tracking-wider">
+                  <span className="material-symbols-outlined text-[10px]" style={{ fontVariationSettings: "'FILL' 1" }}>layers</span>
+                  Modo bloques
+                </span>
+              )}
+            </div>
             <span className="text-sm text-on-surface-variant">
               {allCompleted ? '¡Todo completado!' : `${pendingCount} de ${planTopics.length} pendientes`}
             </span>
-            {isAdmin && (
+
+            <div className="ml-auto flex items-center gap-2">
+              {/* Botón personalizar plan */}
               <button
                 type="button"
-                onClick={onSimulate}
-                disabled={isSimulating || allCompleted}
-                className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-secondary-container text-on-secondary-container hover:bg-secondary/20 active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                onClick={onCustomizePlan}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest active:scale-[0.97] transition-all"
               >
-                <span className="material-symbols-outlined text-sm">
-                  {isSimulating ? 'hourglass_top' : 'auto_fix_high'}
-                </span>
-                {isSimulating ? 'Simulando...' : 'Simular resultados'}
+                <span className="material-symbols-outlined text-sm">edit_calendar</span>
+                Cambiar plan
               </button>
-            )}
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={onSimulate}
+                  disabled={isSimulating || allCompleted}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-secondary-container text-on-secondary-container hover:bg-secondary/20 active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <span className="material-symbols-outlined text-sm">
+                    {isSimulating ? 'hourglass_top' : 'auto_fix_high'}
+                  </span>
+                  {isSimulating ? 'Simulando...' : 'Simular resultados'}
+                </button>
+              )}
+            </div>
           </div>
           <div className="space-y-4">
             {planTopics.map((topic) => {
               const score = completedToday.get(topic.topic_id)
               return score !== undefined
-                ? <CompletedTopicCard key={topic.id} topic={topic} score={score} />
-                : <TopicPlanCard key={topic.id} topic={topic} onStudy={onStudy} />
+                ? <CompletedTopicCard key={topic.id} topic={topic} score={score} showBlocks={showBlocks} />
+                : <TopicPlanCard key={topic.id} topic={topic} onStudy={onStudy} showBlocks={showBlocks} />
             })}
 
             {allCompleted && canAddMore && (
               <button
                 type="button"
-                onClick={onAddExtra}
+                onClick={onCustomizePlan}
                 className="w-full flex items-center justify-center gap-2 py-4 rounded-xl border-2 border-dashed border-outline-variant text-on-surface-variant hover:border-primary hover:text-primary hover:bg-primary/5 active:scale-[0.99] transition-all"
               >
                 <span className="material-symbols-outlined text-xl">add_circle</span>
-                <span className="text-sm font-semibold">Añadir tema extra</span>
+                <span className="text-sm font-semibold">Añadir temas extra</span>
               </button>
             )}
           </div>
@@ -1033,7 +1428,7 @@ function LoadingSkeleton() {
 
 // ─── Dashboard ────────────────────────────────────────────────────────────────
 
-type OnboardingStep = 'topics' | 'progress' | 'exam' | 'checkin' | 'done'
+type OnboardingStep = 'topics' | 'progress' | 'exam' | 'blocks' | 'checkin' | 'done'
 
 type StudyFlow =
   | { state: 'idle' }
@@ -1050,6 +1445,7 @@ export function Dashboard() {
   const [frozenPlanIds, setFrozenPlanIds] = useState<number[] | null>(null)
   const [optimisticCompleted, setOptimisticCompleted] = useState<Map<number, number>>(new Map())
   const [simulating, setSimulating] = useState(false)
+  const [showChooseModal, setShowChooseModal] = useState(false)
 
   const { user } = useAuth()
   const isAdmin = user?.role_name === 'admin'
@@ -1057,8 +1453,8 @@ export function Dashboard() {
 
   const { mutate: updatePref } = useUpdatePreference()
 
-  // Fuente de verdad: today_score viene directamente en cada tema desde la BD.
-  // El overlay optimista cubre el instante entre submit y el re-fetch de temas.
+  const studyByBlocks = prefsData?.study_by_blocks === '1'
+
   const completedToday = useMemo(() => {
     const map = new Map<number, number>()
     if (topicsData) {
@@ -1072,7 +1468,6 @@ export function Dashboard() {
     return map
   }, [topicsData, optimisticCompleted])
 
-  // Plan congelado derivado: busca los temas actuales por ID (datos frescos de la API)
   const frozenPlan: UserTopic[] | null = (frozenPlanIds && topicsData)
     ? frozenPlanIds
         .map((id) => topicsData.topics.find((t) => t.topic_id === id))
@@ -1103,56 +1498,53 @@ export function Dashboard() {
       }
     } else {
       const today = new Date().toISOString().slice(0, 10)
+      const hasBlocksPref = ['0', '1'].includes(prefsData.study_by_blocks ?? '')
+      const userHasBlocks = topicsData?.topics.some((t) => t.category !== null) ?? false
       if (prefsData.daily_checkin_date !== today) {
-        setStep('checkin')
+        setStep(!hasBlocksPref && userHasBlocks ? 'blocks' : 'checkin')
       } else {
         const saved = parseInt(prefsData.daily_topics_goal ?? '3', 10)
         setDailyGoal(isNaN(saved) || saved < 1 ? 3 : saved)
         setStep('done')
-        // Restaurar plan congelado desde preferencias si es de hoy
         if (prefsData.daily_plan_date === today && prefsData.daily_plan_ids) {
           try {
             setFrozenPlanIds(JSON.parse(prefsData.daily_plan_ids) as number[])
           } catch {
-            // datos corruptos → se recalculará en el siguiente efecto
+            // datos corruptos → se recalculará
           }
         }
       }
     }
   }, [topicsData, examsData, prefsData, topicsError, examsError, step])
 
-  // Si no hay plan para hoy en prefs, calcula y guarda uno nuevo
   useEffect(() => {
     if (step === 'done' && topicsData && frozenPlanIds === null) {
-      const ids = sortedPlanTopics(topicsData.topics, dailyGoal).map((t) => t.topic_id)
+      const ids = sortedPlanTopics(topicsData.topics, dailyGoal, studyByBlocks).map((t) => t.topic_id)
       setFrozenPlanIds(ids)
       updatePref({ key: 'daily_plan_date', value: new Date().toISOString().slice(0, 10) })
       updatePref({ key: 'daily_plan_ids', value: JSON.stringify(ids) })
     }
-  }, [step, topicsData, dailyGoal, frozenPlanIds, updatePref])
+  }, [step, topicsData, dailyGoal, frozenPlanIds, updatePref, studyByBlocks])
 
   function handleProgressDone() {
     updatePref({ key: 'initial_progress_done', value: '1' })
     setStep('exam')
   }
 
-  function handleAddExtraTopic() {
-    if (!frozenPlanIds || !topicsData) return
-    const planSet = new Set(frozenPlanIds)
-    const today = new Date().toISOString().slice(0, 10)
-    const available = [...topicsData.topics]
-      .filter((t) => !planSet.has(t.topic_id))
-      .sort((a, b) => {
-        const aDue = !a.next_review_at || a.next_review_at.slice(0, 10) <= today
-        const bDue = !b.next_review_at || b.next_review_at.slice(0, 10) <= today
-        if (aDue && !bDue) return -1
-        if (!aDue && bDue) return 1
-        return a.topic_number - b.topic_number
-      })
-    if (available.length === 0) return
-    const newIds = [...frozenPlanIds, available[0].topic_id]
-    setFrozenPlanIds(newIds)
-    updatePref({ key: 'daily_plan_ids', value: JSON.stringify(newIds) })
+  function handleExamDone() {
+    const hasBlocksPref = ['0', '1'].includes(prefsData?.study_by_blocks ?? '')
+    const userHasBlocks = topicsData?.topics.some((t) => t.category !== null) ?? false
+    setStep(!hasBlocksPref && userHasBlocks ? 'blocks' : 'checkin')
+  }
+
+  function handleCustomizePlan() {
+    setShowChooseModal(true)
+  }
+
+  function handlePlanConfirmed(ids: number[]) {
+    setFrozenPlanIds(ids)
+    updatePref({ key: 'daily_plan_ids', value: JSON.stringify(ids) })
+    setShowChooseModal(false)
   }
 
   async function handleSimulateResults() {
@@ -1229,11 +1621,13 @@ export function Dashboard() {
     )
   }
 
+  const currentPlan = frozenPlan ?? (topicsData ? sortedPlanTopics(topicsData.topics, dailyGoal, studyByBlocks) : [])
+
   return (
     <>
       {(isLoading || step === null) && <LoadingSkeleton />}
       {step === 'topics' && (
-        <OnboardingSection onDone={() => setStep('progress')} />
+        <OnboardingSection onDone={() => setStep('progress')} isAdmin={isAdmin} />
       )}
       {step === 'progress' && topicsData && (
         <OnboardingProgress
@@ -1243,7 +1637,10 @@ export function Dashboard() {
         />
       )}
       {step === 'exam' && (
-        <ExamInfoForm onDone={() => setStep('checkin')} />
+        <ExamInfoForm onDone={handleExamDone} />
+      )}
+      {step === 'blocks' && (
+        <BlockPreferenceScreen onDone={() => setStep('checkin')} />
       )}
       {step === 'checkin' && (
         <DailyCheckinScreen onDone={(goal) => { setDailyGoal(goal); setStep('done') }} />
@@ -1254,14 +1651,26 @@ export function Dashboard() {
           examDate={examsData?.exams[0]?.exam_date ?? null}
           topicsPerDraw={examsData?.exams[0]?.topics_per_draw ?? null}
           topicsToDevelop={examsData?.exams[0]?.topics_to_develop ?? null}
-          planTopics={frozenPlan ?? sortedPlanTopics(topicsData.topics, dailyGoal)}
+          planTopics={currentPlan}
           completedToday={completedToday}
+          studyByBlocks={studyByBlocks}
           isAdmin={isAdmin}
           canAddMore={topicsData.topics.some((t) => !frozenPlanIds?.includes(t.topic_id))}
           onStudy={handleStudy}
           onSimulate={handleSimulateResults}
           isSimulating={simulating}
-          onAddExtra={handleAddExtraTopic}
+          onCustomizePlan={handleCustomizePlan}
+        />
+      )}
+
+      {step === 'done' && topicsData && showChooseModal && (
+        <ChooseTopicsModal
+          topics={topicsData.topics}
+          currentIds={frozenPlanIds ?? currentPlan.map((t) => t.topic_id)}
+          completedIds={new Set([...completedToday.keys()])}
+          studyByBlocks={studyByBlocks}
+          onConfirm={handlePlanConfirmed}
+          onClose={() => setShowChooseModal(false)}
         />
       )}
 

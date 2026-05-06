@@ -4,6 +4,7 @@ import type { TopicsResponse, UserTopic } from '../types'
 export interface CreateTopicPayload {
   title: string
   topic_number?: number
+  category_id?: number | null
   category?: string
   description?: string
 }
@@ -15,6 +16,7 @@ export interface CreateTopicsBatchPayload {
 export interface UpdateTopicPayload {
   title?: string
   topic_number?: number
+  category_id?: number | null
   category?: string | null
 }
 

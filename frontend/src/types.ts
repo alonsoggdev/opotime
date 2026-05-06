@@ -45,6 +45,13 @@ export interface AuthSession {
   access: AccessState
 }
 
+export interface TopicCategory {
+  id: number
+  name: string
+  created_at: string
+  updated_at: string
+}
+
 export interface UserTopic {
   // user_topics columns
   id: number
@@ -63,6 +70,7 @@ export interface UserTopic {
   description: string | null
   topic_number: number
   category: string | null
+  category_id: number | null
   mock_exam_count: number
   // score del repaso de hoy (null si no se ha repasado hoy)
   today_score: number | null
@@ -102,6 +110,8 @@ export interface UserPreferences {
   daily_topics_goal?: string
   daily_plan_date?: string
   daily_plan_ids?: string
+  study_by_blocks?: string  // '1' = sí, '0' = no
+  initial_progress_done?: string
   [key: string]: string | undefined
 }
 

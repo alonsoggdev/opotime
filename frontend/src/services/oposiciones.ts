@@ -5,6 +5,7 @@ export interface SuggestedTopic {
   title: string
   topic_number: number
   category: string | null
+  category_id: number | null
 }
 
 export async function fetchOposiciones(): Promise<Oposicion[]> {
