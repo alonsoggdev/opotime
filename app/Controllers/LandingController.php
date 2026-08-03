@@ -49,6 +49,7 @@ class LandingController extends BaseController
             'yearlyEquiv'   => $yearlyEquiv,
             'yearlySavings' => $yearlySavings,
             'appUrl'        => $appUrl,
+            'betaEndDate'   => $this->getBetaEndDate($locale),
         ]);
     }
 
@@ -67,7 +68,29 @@ class LandingController extends BaseController
             return redirect()->to('/' . self::DEFAULT . '/terms');
         }
         \Config\Services::language()->setLocale($locale);
-        return view('landing/terms', ['locale' => $locale]);
+        return view('landing/terms', [
+            'locale'      => $locale,
+            'betaEndDate' => $this->getBetaEndDate($locale),
+        ]);
+    }
+
+    private function getBetaEndDate(string $locale): string
+    {
+        $db      = \Config\Database::connect();
+        $setting = $db->table('app_settings')->where('key', 'beta_end_date')->get()->getRowArray();
+        $rawDate = $setting['value'] ?? '2026-07-01';
+
+        $pattern   = $locale === 'en' ? 'MMMM d, yyyy' : "d 'de' MMMM 'de' yyyy";
+        $formatter = new \IntlDateFormatter(
+            $locale,
+            \IntlDateFormatter::LONG,
+            \IntlDateFormatter::NONE,
+            null,
+            null,
+            $pattern
+        );
+
+        return $formatter->format(new \DateTime($rawDate));
     }
 
     private function detectLocale(): string

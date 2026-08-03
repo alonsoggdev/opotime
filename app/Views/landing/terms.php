@@ -61,7 +61,7 @@
             una suscripción de pago.
         </p>
         <p>
-            Los usuarios que se registren durante la fase beta (hasta el 1 de julio de 2026) tendrán derecho a
+            Los usuarios que se registren durante la fase beta (hasta el <?= esc($betaEndDate) ?>) tendrán derecho a
             un precio reducido permanente en los planes de suscripción, inferior al precio estándar vigente en
             el momento de la contratación.
         </p>

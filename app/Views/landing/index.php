@@ -158,7 +158,7 @@
                             <div style="width:10px;height:10px;border-radius:50%;background:#4648d4;opacity:0.45"></div>
                         </div>
                         <div style="flex:1;background:#eeeeef;border-radius:100px;padding:3px 10px;font-size:10px;color:#767586;text-align:center;font-family:'Inter',sans-serif">
-                            app.cognitivearchitect.com
+                            app.opotime.com
                         </div>
                     </div>
                     <!-- App shell -->
@@ -350,16 +350,8 @@
                     <p class="text-primary-fixed/80"><?= esc(lang('Landing.solution_c2_desc')) ?></p>
                 </div>
             </div>
-            <!-- Card 3 — stat -->
-            <div class="bg-secondary-container p-8 rounded-3xl text-on-secondary-container h-80 flex flex-col justify-between">
-                <div class="font-headline text-4xl font-black"><?= esc(lang('Landing.solution_c3_stat')) ?></div>
-                <div>
-                    <h3 class="font-headline text-xl font-bold mb-2"><?= esc(lang('Landing.solution_c3_title')) ?></h3>
-                    <p class="text-on-secondary-container/70 text-sm"><?= esc(lang('Landing.solution_c3_desc')) ?></p>
-                </div>
-            </div>
             <!-- Card 4 — automation -->
-            <div class="md:col-span-2 bg-surface-container-low p-8 rounded-3xl ghost-border h-80 flex items-center gap-12">
+            <div class="md:col-span-3 bg-surface-container-low p-8 rounded-3xl ghost-border h-80 flex items-center gap-12">
                 <div class="hidden sm:flex w-32 h-32 rounded-2xl primary-gradient shadow-lg shrink-0 items-center justify-center">
                     <span class="material-symbols-outlined text-white text-5xl">auto_awesome</span>
                 </div>
@@ -423,8 +415,8 @@
                 <div class="grid md:grid-cols-2 gap-10 items-center">
                     <div>
                         <div class="text-5xl md:text-6xl font-headline font-extrabold mb-4">0€</div>
-                        <h3 class="font-headline text-2xl font-bold mb-4"><?= esc(lang('Landing.beta_title')) ?></h3>
-                        <p class="text-primary-fixed/80 leading-relaxed mb-6"><?= esc(lang('Landing.beta_desc')) ?></p>
+                        <h3 class="font-headline text-2xl font-bold mb-4"><?= esc(lang('Landing.beta_title', [$betaEndDate])) ?></h3>
+                        <p class="text-primary-fixed/80 leading-relaxed mb-6"><?= esc(lang('Landing.beta_desc', [$betaEndDate])) ?></p>
                         <!-- Price lock callout -->
                         <div class="bg-white/15 border-2 border-white/50 rounded-2xl p-5 mb-8 flex items-start gap-4">
                             <span class="material-symbols-outlined text-3xl shrink-0 mt-0.5" style="font-variation-settings:'FILL' 1">lock</span>
@@ -448,7 +440,7 @@
                 </div>
                 <p class="mt-10 pt-6 border-t border-white/20 text-primary-fixed/60 text-xs text-center flex items-center justify-center gap-2">
                     <span class="material-symbols-outlined text-sm">schedule</span>
-                    <?= esc(lang('Landing.beta_ends')) ?>
+                    <?= esc(lang('Landing.beta_ends', [$betaEndDate])) ?>
                 </p>
             </div>
 
