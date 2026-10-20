@@ -117,6 +117,7 @@ class TopicReviewController extends BaseController
             ->where('user_id', $userId)
             ->where('reviewed_at >=', $todayStart)
             ->where('reviewed_at <=', $todayEnd)
+            ->where('source !=', 'test')
             ->orderBy('reviewed_at', 'DESC')
             ->get()
             ->getResultArray();

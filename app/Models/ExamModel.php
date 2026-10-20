@@ -18,8 +18,13 @@ class ExamModel extends Model
         'name',
         'description',
         'exam_date',
+        'exam_format',
         'topics_per_draw',
         'topics_to_develop',
+        'test_question_count',
+        'test_options_count',
+        'test_penalty',
+        'test_duration_minutes',
         'is_active',
         'created_at',
         'updated_at',
@@ -30,6 +35,7 @@ class ExamModel extends Model
         'exam_date'         => 'permit_empty|valid_date[Y-m-d]',
         'topics_per_draw'   => 'permit_empty|integer|greater_than[0]',
         'topics_to_develop' => 'permit_empty|integer|greater_than[0]',
+        'exam_format'       => 'permit_empty|in_list[desarrollo,test,ambos]',
         'is_active'         => 'permit_empty|in_list[0,1]',
     ];
 

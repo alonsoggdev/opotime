@@ -36,7 +36,9 @@ class UserTopicModel extends Model
         'status'   => 'permit_empty|in_list[not_started,in_progress,mastered]',
     ];
 
-    // Todos los temas de un usuario con info del tema
+    // Todos los temas de un usuario con info del tema.
+    // today_score/today_source ignoran los repasos de tests: un test actualiza el SM-2
+    // pero no cuenta como "tema estudiado hoy" en el plan diario.
     public function findForUser(int $userId): array
     {
         $today = date('Y-m-d');
@@ -52,6 +54,7 @@ class UserTopicModel extends Model
             . " AND tr.topic_id = topics.id"
             . " AND tr.reviewed_at >= '{$today} 00:00:00'"
             . " AND tr.reviewed_at <= '{$today} 23:59:59'"
+            . " AND tr.source <> 'test'"
             . " ORDER BY tr.reviewed_at DESC LIMIT 1) AS today_score";
 
         $todaySource = "(SELECT tr.source FROM topic_reviews tr"
@@ -59,6 +62,7 @@ class UserTopicModel extends Model
             . " AND tr.topic_id = topics.id"
             . " AND tr.reviewed_at >= '{$today} 00:00:00'"
             . " AND tr.reviewed_at <= '{$today} 23:59:59'"
+            . " AND tr.source <> 'test'"
             . " ORDER BY tr.reviewed_at DESC LIMIT 1) AS today_source";
 
         return $this->select("user_topics.*, topics.title, topics.description, topics.topic_number, topics.category_id, COALESCE(tc.name, topics.category) AS category, {$mockCount}, {$todayScore}, {$todaySource}")

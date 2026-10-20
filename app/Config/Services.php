@@ -30,6 +30,15 @@ class Services extends BaseService
         return new \App\Services\AccessService();
     }
 
+    public static function testScoring(bool $getShared = true)
+    {
+        if ($getShared) {
+            return static::getSharedInstance('testScoring');
+        }
+
+        return new \App\Services\TestScoringService();
+    }
+
     /*
      * public static function example($getShared = true)
      * {

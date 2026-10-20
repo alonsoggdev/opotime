@@ -77,6 +77,22 @@ $routes->group('api', static function ($routes) {
     $routes->post('mock-exams', 'Api\MockExamController::create', ['filter' => ['auth', 'access']]);
     $routes->post('mock-exams/(:num)/complete', 'Api\MockExamController::complete/$1', ['filter' => ['auth', 'access']]);
 
+    // Banco de preguntas tipo test
+    $routes->get('questions', 'Api\QuestionController::index', ['filter' => ['auth', 'access']]);
+    $routes->post('questions', 'Api\QuestionController::store', ['filter' => ['auth', 'access']]);
+    $routes->post('questions/import', 'Api\QuestionController::import', ['filter' => ['auth', 'access']]);
+    $routes->post('questions/assign', 'Api\QuestionController::assign', ['filter' => ['auth', 'access']]);
+    $routes->put('questions/(:num)', 'Api\QuestionController::update/$1', ['filter' => ['auth', 'access']]);
+    $routes->delete('questions/(:num)', 'Api\QuestionController::delete/$1', ['filter' => ['auth', 'access']]);
+    $routes->delete('questions', 'Api\QuestionController::deleteBatch', ['filter' => ['auth', 'access']]);
+
+    // Simulacros tipo test
+    $routes->get('tests', 'Api\TestController::index', ['filter' => ['auth', 'access']]);
+    $routes->post('tests', 'Api\TestController::create', ['filter' => ['auth', 'access']]);
+    $routes->get('tests/(:num)', 'Api\TestController::show/$1', ['filter' => ['auth', 'access']]);
+    $routes->post('tests/(:num)/complete', 'Api\TestController::complete/$1', ['filter' => ['auth', 'access']]);
+    $routes->delete('tests/(:num)', 'Api\TestController::delete/$1', ['filter' => ['auth', 'access']]);
+
     // Bloques (categorías de temas)
     $routes->get('topic-categories', 'Api\TopicCategoryController::index', ['filter' => ['auth', 'access']]);
     $routes->post('topic-categories', 'Api\TopicCategoryController::create', ['filter' => ['auth', 'access']]);
