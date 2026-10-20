@@ -701,101 +701,6 @@ function BlockPreferenceScreen({ onDone }: { onDone: () => void }) {
   )
 }
 
-// ─── Check-in diario ─────────────────────────────────────────────────────────
-
-const QUICK_OPTIONS = [1, 2, 3, 5, 8, 10]
-
-function DailyCheckinScreen({ onDone }: { onDone: (goal: number) => void }) {
-  const [selected, setSelected] = useState<number | null>(null)
-  const [custom, setCustom] = useState('')
-  const { mutate, isPending } = useUpdatePreference()
-
-  const goal = selected !== null ? selected : (custom !== '' ? parseInt(custom, 10) : null)
-
-  function handleConfirm() {
-    if (!goal || goal < 1) return
-    const today = new Date().toISOString().slice(0, 10)
-    mutate({ key: 'daily_checkin_date', value: today }, {
-      onSuccess: () => {
-        mutate({ key: 'daily_topics_goal', value: String(goal) }, {
-          onSuccess: () => onDone(goal),
-        })
-      },
-    })
-  }
-
-  function handleQuickSelect(n: number) {
-    setSelected(n)
-    setCustom('')
-  }
-
-  function handleCustomChange(e: React.ChangeEvent<HTMLInputElement>) {
-    setCustom(e.target.value)
-    setSelected(null)
-  }
-
-  return (
-    <div className="flex flex-col items-center py-16 px-4">
-      <span
-        className="material-symbols-outlined text-7xl text-primary/20 mb-6"
-        style={{ fontVariationSettings: "'FILL' 1" }}
-      >
-        today
-      </span>
-      <h2 className="font-headline text-2xl font-extrabold text-on-surface mb-2 text-center">
-        ¿Cuántos temas puedes estudiar hoy?
-      </h2>
-      <p className="text-on-surface-variant text-center max-w-sm mb-10">
-        Usaremos este número para prepararte el plan del día.
-      </p>
-
-      <div className="w-full max-w-lg bg-surface-container-lowest rounded-xl editorial-shadow p-8 space-y-8">
-        <div className="grid grid-cols-3 gap-3">
-          {QUICK_OPTIONS.map((n) => (
-            <button
-              key={n}
-              type="button"
-              onClick={() => handleQuickSelect(n)}
-              className={`py-4 rounded-xl text-2xl font-black font-headline transition-all active:scale-95 ${
-                selected === n
-                  ? 'signature-gradient text-on-primary shadow-lg shadow-primary/20 scale-105'
-                  : 'bg-surface-container text-on-surface hover:bg-surface-container-high'
-              }`}
-            >
-              {n}
-            </button>
-          ))}
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="block text-sm font-semibold text-on-surface-variant">
-            O escribe un número personalizado
-          </label>
-          <input
-            type="number"
-            value={custom}
-            onChange={handleCustomChange}
-            min="1"
-            max="99"
-            placeholder="Ej. 4"
-            className="w-full bg-transparent border-0 border-b-2 border-surface-container-highest focus:border-primary pb-2 pt-1 transition-all text-on-surface placeholder:text-outline-variant outline-none focus:outline-none focus:ring-0"
-          />
-        </div>
-
-        <button
-          type="button"
-          onClick={handleConfirm}
-          disabled={!goal || goal < 1 || isPending}
-          className="signature-gradient w-full py-3 px-6 rounded-xl text-on-primary font-bold tracking-wide transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none flex items-center justify-center gap-2"
-        >
-          {isPending ? 'Guardando...' : 'Empezar el día'}
-          {!isPending && <span className="material-symbols-outlined text-base">arrow_forward</span>}
-        </button>
-      </div>
-    </div>
-  )
-}
-
 // ─── Helpers de fecha ─────────────────────────────────────────────────────────
 
 function formatToday(): string {
@@ -1085,6 +990,128 @@ function ChooseTopicsModal({
   )
 }
 
+// ─── Modal para registrar temas vistos en la academia ────────────────────────
+
+function AcademiaModal({
+  topics,
+  alreadyMarkedIds,
+  onConfirm,
+  onClose,
+  isSubmitting,
+}: {
+  topics: UserTopic[]
+  alreadyMarkedIds: Set<number>
+  onConfirm: (ids: number[]) => void
+  onClose: () => void
+  isSubmitting: boolean
+}) {
+  const [selected, setSelected] = useState<Set<number>>(new Set())
+  const [search, setSearch] = useState('')
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return topics
+      .filter((t) => !q || t.title.toLowerCase().includes(q) || String(t.topic_number).includes(q))
+      .sort((a, b) => a.topic_number - b.topic_number)
+  }, [topics, search])
+
+  function toggle(id: number) {
+    if (alreadyMarkedIds.has(id)) return
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id); else next.add(id)
+      return next
+    })
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50 backdrop-blur-sm" onClick={onClose}>
+      <div
+        className="bg-surface w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[90vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-outline-variant/20 shrink-0">
+          <div>
+            <h3 className="text-lg font-headline font-bold text-on-surface">Vistos en la academia</h3>
+            <p className="text-xs text-on-surface-variant mt-0.5">
+              {selected.size} temas seleccionados · se marcan rápido, sin autoevaluación
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="text-outline hover:text-error transition-colors">
+            <span className="material-symbols-outlined text-xl">close</span>
+          </button>
+        </div>
+
+        <div className="px-5 pt-4 pb-2 shrink-0">
+          <div className="relative">
+            <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline text-lg pointer-events-none">
+              search
+            </span>
+            <input
+              type="text"
+              placeholder="Buscar tema..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full pl-9 pr-4 py-2 rounded-xl border border-surface-container-highest bg-surface-container-low text-on-surface placeholder:text-outline-variant text-sm focus:outline-none focus:border-primary transition-colors"
+            />
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto divide-y divide-outline-variant/20">
+          {filtered.map((t) => {
+            const isSelected = selected.has(t.topic_id)
+            const isMarked = alreadyMarkedIds.has(t.topic_id)
+            return (
+              <button
+                key={t.topic_id}
+                type="button"
+                onClick={() => toggle(t.topic_id)}
+                disabled={isMarked}
+                className={`w-full flex items-center gap-3 px-5 py-3 text-left transition-all ${
+                  isMarked ? 'opacity-60 cursor-default' : 'hover:bg-surface-container-low active:bg-surface-container cursor-pointer'
+                } ${isSelected && !isMarked ? 'bg-secondary/5' : ''}`}
+              >
+                <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all ${
+                  isMarked || isSelected ? 'bg-secondary border-secondary' : 'border-outline-variant'
+                }`}>
+                  {(isSelected || isMarked) && (
+                    <span className="material-symbols-outlined text-[14px] text-on-secondary">check</span>
+                  )}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-secondary shrink-0">{t.topic_number}.</span>
+                    <span className="text-sm text-on-surface truncate">{t.title}</span>
+                  </div>
+                </div>
+                {isMarked && (
+                  <span className="text-[10px] font-bold text-secondary bg-secondary/10 px-2 py-0.5 rounded-full shrink-0">
+                    Ya marcado
+                  </span>
+                )}
+              </button>
+            )
+          })}
+          {filtered.length === 0 && (
+            <p className="py-8 text-center text-sm text-on-surface-variant">Sin resultados</p>
+          )}
+        </div>
+
+        <div className="p-5 border-t border-outline-variant/20 shrink-0">
+          <button
+            type="button"
+            disabled={selected.size === 0 || isSubmitting}
+            onClick={() => onConfirm([...selected])}
+            className="w-full signature-gradient text-on-primary font-bold py-3 rounded-xl transition-all hover:scale-[1.01] active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed text-sm"
+          >
+            {isSubmitting ? 'Guardando...' : `Marcar ${selected.size} ${selected.size === 1 ? 'tema' : 'temas'} como vistos`}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ─── Tarjeta de tema en el plan del día ───────────────────────────────────────
 
 const SCORE_META: Record<number, { label: string; emoji: string; color: string }> = {
@@ -1101,22 +1128,24 @@ function blockLabel(topic: UserTopic, showBlocks: boolean): string | null {
   return topic.category ?? 'Bloque por defecto'
 }
 
-function CompletedTopicCard({ topic, score, showBlocks }: { topic: UserTopic; score: number; showBlocks: boolean }) {
+function CompletedTopicCard({ topic, score, showBlocks, isAcademia }: { topic: UserTopic; score: number; showBlocks: boolean; isAcademia?: boolean }) {
   const meta = SCORE_META[score] ?? SCORE_META[3]
   const label = blockLabel(topic, showBlocks)
   return (
     <div className="bg-surface-container-lowest rounded-xl flex items-stretch overflow-hidden opacity-80">
-      <div className="w-1.5 bg-primary shrink-0" />
+      <div className={`w-1.5 shrink-0 ${isAcademia ? 'bg-secondary' : 'bg-primary'}`} />
       <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between w-full gap-4">
         <div className="min-w-0">
           <div className="flex items-center gap-2 mb-2">
             <span
-              className="material-symbols-outlined text-primary text-xl"
+              className={`material-symbols-outlined text-xl ${isAcademia ? 'text-secondary' : 'text-primary'}`}
               style={{ fontVariationSettings: "'FILL' 1" }}
             >
-              check_circle
+              {isAcademia ? 'school' : 'check_circle'}
             </span>
-            <span className="text-xs font-black uppercase tracking-widest text-primary">Completado hoy</span>
+            <span className={`text-xs font-black uppercase tracking-widest ${isAcademia ? 'text-secondary' : 'text-primary'}`}>
+              {isAcademia ? 'Visto en la academia' : 'Completado hoy'}
+            </span>
           </div>
           <h4 className="text-lg font-bold font-headline text-on-surface">
             Tema {topic.topic_number}: {topic.title}
@@ -1125,10 +1154,12 @@ function CompletedTopicCard({ topic, score, showBlocks }: { topic: UserTopic; sc
             <p className="text-sm text-on-surface-variant mt-0.5">{label}</p>
           )}
         </div>
-        <div className="shrink-0 flex items-center gap-2 bg-surface-container rounded-xl px-4 py-2.5">
-          <span className="text-xl leading-none">{meta.emoji}</span>
-          <span className={`text-sm font-bold ${meta.color}`}>{meta.label}</span>
-        </div>
+        {!isAcademia && (
+          <div className="shrink-0 flex items-center gap-2 bg-surface-container rounded-xl px-4 py-2.5">
+            <span className="text-xl leading-none">{meta.emoji}</span>
+            <span className={`text-sm font-bold ${meta.color}`}>{meta.label}</span>
+          </div>
+        )}
       </div>
     </div>
   )
@@ -1176,6 +1207,7 @@ function MainDashboard({
   topicsToDevelop,
   planTopics,
   completedToday,
+  academiaToday,
   studyByBlocks,
   isAdmin,
   canAddMore,
@@ -1183,6 +1215,7 @@ function MainDashboard({
   onSimulate,
   isSimulating,
   onCustomizePlan,
+  onOpenAcademia,
 }: {
   topics: UserTopic[]
   examDate: string | null
@@ -1190,6 +1223,7 @@ function MainDashboard({
   topicsToDevelop: number | null
   planTopics: UserTopic[]
   completedToday: Map<number, number>
+  academiaToday: Set<number>
   studyByBlocks: boolean
   isAdmin: boolean
   canAddMore: boolean
@@ -1197,6 +1231,7 @@ function MainDashboard({
   onSimulate: () => void
   isSimulating: boolean
   onCustomizePlan: () => void
+  onOpenAcademia: () => void
 }) {
   const mastered    = topics.filter((t) => t.status === 'mastered').length
   const inProgress  = topics.filter((t) => t.status === 'in_progress')
@@ -1207,6 +1242,8 @@ function MainDashboard({
 
   const pendingCount   = planTopics.filter((t) => !completedToday.has(t.topic_id)).length
   const allCompleted   = planTopics.length > 0 && pendingCount === 0
+  const planIds        = new Set(planTopics.map((t) => t.topic_id))
+  const academiaExtra  = topics.filter((t) => academiaToday.has(t.topic_id) && !planIds.has(t.topic_id))
   // Mostrar etiquetas de bloque en tarjetas solo si hay bloques Y el modo está activo
   const hasBlocks      = topics.some((t) => t.category !== null)
   const showBlocks     = studyByBlocks && hasBlocks
@@ -1373,6 +1410,16 @@ function MainDashboard({
                 Cambiar plan
               </button>
 
+              {/* Botón vistos en la academia */}
+              <button
+                type="button"
+                onClick={onOpenAcademia}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-secondary-container text-on-secondary-container hover:bg-secondary/20 active:scale-[0.97] transition-all"
+              >
+                <span className="material-symbols-outlined text-sm">school</span>
+                Vistos en la academia
+              </button>
+
               {isAdmin && (
                 <button
                   type="button"
@@ -1392,7 +1439,7 @@ function MainDashboard({
             {planTopics.map((topic) => {
               const score = completedToday.get(topic.topic_id)
               return score !== undefined
-                ? <CompletedTopicCard key={topic.id} topic={topic} score={score} showBlocks={showBlocks} />
+                ? <CompletedTopicCard key={topic.id} topic={topic} score={score} showBlocks={showBlocks} isAcademia={academiaToday.has(topic.topic_id)} />
                 : <TopicPlanCard key={topic.id} topic={topic} onStudy={onStudy} showBlocks={showBlocks} />
             })}
 
@@ -1407,6 +1454,23 @@ function MainDashboard({
               </button>
             )}
           </div>
+
+          {academiaExtra.length > 0 && (
+            <div className="mt-6 space-y-4">
+              <p className="text-xs font-black uppercase tracking-widest text-on-surface-variant">
+                También marcados hoy como vistos en la academia
+              </p>
+              {academiaExtra.map((topic) => (
+                <CompletedTopicCard
+                  key={topic.id}
+                  topic={topic}
+                  score={completedToday.get(topic.topic_id) ?? 3}
+                  showBlocks={showBlocks}
+                  isAcademia
+                />
+              ))}
+            </div>
+          )}
         </section>
       )}
 
@@ -1428,7 +1492,7 @@ function LoadingSkeleton() {
 
 // ─── Dashboard ────────────────────────────────────────────────────────────────
 
-type OnboardingStep = 'topics' | 'progress' | 'exam' | 'blocks' | 'checkin' | 'done'
+type OnboardingStep = 'topics' | 'progress' | 'exam' | 'blocks' | 'done'
 
 type StudyFlow =
   | { state: 'idle' }
@@ -1446,6 +1510,7 @@ export function Dashboard() {
   const [optimisticCompleted, setOptimisticCompleted] = useState<Map<number, number>>(new Map())
   const [simulating, setSimulating] = useState(false)
   const [showChooseModal, setShowChooseModal] = useState(false)
+  const [showAcademiaModal, setShowAcademiaModal] = useState(false)
 
   const { user } = useAuth()
   const isAdmin = user?.role_name === 'admin'
@@ -1468,6 +1533,16 @@ export function Dashboard() {
     return map
   }, [topicsData, optimisticCompleted])
 
+  const academiaToday = useMemo(() => {
+    const set = new Set<number>()
+    if (topicsData) {
+      for (const t of topicsData.topics) {
+        if (t.today_source === 'academia') set.add(t.topic_id)
+      }
+    }
+    return set
+  }, [topicsData])
+
   const frozenPlan: UserTopic[] | null = (frozenPlanIds && topicsData)
     ? frozenPlanIds
         .map((id) => topicsData.topics.find((t) => t.topic_id === id))
@@ -1479,6 +1554,7 @@ export function Dashboard() {
 
   const { mutate: startSession, isPending: isStarting } = useStartSession()
   const { mutate: createReview, isPending: isSubmitting } = useCreateReview()
+  const { mutateAsync: logAcademiaReview, isPending: isLoggingAcademia } = useCreateReview()
 
   const isLoading = topicsLoading || examsLoading || prefsLoading
 
@@ -1500,8 +1576,8 @@ export function Dashboard() {
       const today = new Date().toISOString().slice(0, 10)
       const hasBlocksPref = ['0', '1'].includes(prefsData.study_by_blocks ?? '')
       const userHasBlocks = topicsData?.topics.some((t) => t.category !== null) ?? false
-      if (prefsData.daily_checkin_date !== today) {
-        setStep(!hasBlocksPref && userHasBlocks ? 'blocks' : 'checkin')
+      if (!hasBlocksPref && userHasBlocks) {
+        setStep('blocks')
       } else {
         const saved = parseInt(prefsData.daily_topics_goal ?? '3', 10)
         setDailyGoal(isNaN(saved) || saved < 1 ? 3 : saved)
@@ -1531,10 +1607,20 @@ export function Dashboard() {
     setStep('exam')
   }
 
+  function goToDone() {
+    const saved = parseInt(prefsData?.daily_topics_goal ?? '3', 10)
+    setDailyGoal(isNaN(saved) || saved < 1 ? 3 : saved)
+    setStep('done')
+  }
+
   function handleExamDone() {
     const hasBlocksPref = ['0', '1'].includes(prefsData?.study_by_blocks ?? '')
     const userHasBlocks = topicsData?.topics.some((t) => t.category !== null) ?? false
-    setStep(!hasBlocksPref && userHasBlocks ? 'blocks' : 'checkin')
+    if (!hasBlocksPref && userHasBlocks) {
+      setStep('blocks')
+    } else {
+      goToDone()
+    }
   }
 
   function handleCustomizePlan() {
@@ -1545,6 +1631,13 @@ export function Dashboard() {
     setFrozenPlanIds(ids)
     updatePref({ key: 'daily_plan_ids', value: JSON.stringify(ids) })
     setShowChooseModal(false)
+  }
+
+  async function handleAcademiaConfirm(ids: number[]) {
+    await Promise.all(
+      ids.map((topic_id) => logAcademiaReview({ topic_id, performance_score: 3, source: 'academia' })),
+    )
+    setShowAcademiaModal(false)
   }
 
   async function handleSimulateResults() {
@@ -1640,10 +1733,7 @@ export function Dashboard() {
         <ExamInfoForm onDone={handleExamDone} />
       )}
       {step === 'blocks' && (
-        <BlockPreferenceScreen onDone={() => setStep('checkin')} />
-      )}
-      {step === 'checkin' && (
-        <DailyCheckinScreen onDone={(goal) => { setDailyGoal(goal); setStep('done') }} />
+        <BlockPreferenceScreen onDone={goToDone} />
       )}
       {step === 'done' && topicsData && (
         <MainDashboard
@@ -1653,6 +1743,7 @@ export function Dashboard() {
           topicsToDevelop={examsData?.exams[0]?.topics_to_develop ?? null}
           planTopics={currentPlan}
           completedToday={completedToday}
+          academiaToday={academiaToday}
           studyByBlocks={studyByBlocks}
           isAdmin={isAdmin}
           canAddMore={topicsData.topics.some((t) => !frozenPlanIds?.includes(t.topic_id))}
@@ -1660,6 +1751,7 @@ export function Dashboard() {
           onSimulate={handleSimulateResults}
           isSimulating={simulating}
           onCustomizePlan={handleCustomizePlan}
+          onOpenAcademia={() => setShowAcademiaModal(true)}
         />
       )}
 
@@ -1671,6 +1763,16 @@ export function Dashboard() {
           studyByBlocks={studyByBlocks}
           onConfirm={handlePlanConfirmed}
           onClose={() => setShowChooseModal(false)}
+        />
+      )}
+
+      {step === 'done' && topicsData && showAcademiaModal && (
+        <AcademiaModal
+          topics={topicsData.topics}
+          alreadyMarkedIds={academiaToday}
+          onConfirm={handleAcademiaConfirm}
+          onClose={() => setShowAcademiaModal(false)}
+          isSubmitting={isLoggingAcademia}
         />
       )}
 

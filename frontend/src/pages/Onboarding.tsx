@@ -26,6 +26,15 @@ interface EditableTopic {
 
 type Step = 'pick' | 'topics'
 
+function buildPlaceholderTopics(count: number): EditableTopic[] {
+  return Array.from({ length: count }, (_, i) => ({
+    localId: uid(),
+    title: `Tema ${i + 1}`,
+    category_id: null,
+    category_name: '',
+  }))
+}
+
 function uid() {
   return Math.random().toString(36).slice(2)
 }
@@ -247,7 +256,7 @@ function TopicsEditor({
   saving: boolean
   isAdmin: boolean
 }) {
-  const [mode, setMode] = useState<'edit' | 'paste'>(suggested.length > 0 ? 'edit' : 'paste')
+  const [mode, setMode] = useState<'edit' | 'paste' | 'quick'>(suggested.length > 0 ? 'edit' : 'quick')
   const [topics, setTopics] = useState<EditableTopic[]>(() =>
     suggested.map((t) => ({ localId: uid(), title: t.title, category_id: t.category_id ?? null, category_name: t.category ?? '' })),
   )
@@ -256,6 +265,15 @@ function TopicsEditor({
   const [pasteText, setPasteText] = useState('')
   const [parsed, setParsed] = useState<{ title: string; topic_number: number }[] | null>(null)
   const [parseError, setParseError] = useState<string | null>(null)
+
+  // ── Quick mode state ──────────────────────────────────────────────────────
+  const [quickCount, setQuickCount] = useState('')
+
+  function handleQuickConfirm() {
+    const n = parseInt(quickCount, 10)
+    if (isNaN(n) || n < 1) return
+    onConfirm(buildPlaceholderTopics(n))
+  }
 
   function handleAnalyze() {
     const result = parseTopicList(pasteText)
@@ -301,6 +319,7 @@ function TopicsEditor({
       {/* Tabs */}
       <div className="flex rounded-xl overflow-hidden border border-surface-container-highest">
         {([
+          { key: 'quick' as const, label: 'Solo cantidad', icon: 'bolt' },
           { key: 'edit' as const, label: 'Editar', icon: 'edit' },
           { key: 'paste' as const, label: 'Pegar listado', icon: 'content_paste' },
         ]).map((tab) => (
@@ -319,6 +338,35 @@ function TopicsEditor({
           </button>
         ))}
       </div>
+
+      {/* ── Quick mode ─────────────────────────────────────────────────── */}
+      {mode === 'quick' && (
+        <div className="space-y-3">
+          <p className="text-sm text-on-surface-variant leading-relaxed">
+            Dinos solo cuántos temas tiene tu temario y empieza a estudiar ya. Podrás renombrarlos
+            luego, uno a uno, desde la pantalla de Temas.
+          </p>
+
+          <input
+            type="number"
+            min={1}
+            autoFocus
+            placeholder="Nº de temas, ej: 30"
+            value={quickCount}
+            onChange={(e) => setQuickCount(e.target.value)}
+            className="w-full px-4 py-3 rounded-xl border border-surface-container-highest bg-surface-container-low text-on-surface placeholder:text-outline-variant text-sm focus:outline-none focus:border-primary transition-colors"
+          />
+
+          <button
+            type="button"
+            disabled={saving || !quickCount.trim() || parseInt(quickCount, 10) < 1}
+            onClick={handleQuickConfirm}
+            className="signature-gradient w-full py-3 rounded-xl text-on-primary font-bold text-sm transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:transform-none"
+          >
+            {saving ? 'Guardando...' : 'Empezar a estudiar'}
+          </button>
+        </div>
+      )}
 
       {/* ── Paste mode ─────────────────────────────────────────────────── */}
       {mode === 'paste' && (
@@ -434,7 +482,7 @@ function TopicsEditor({
       )}
 
       {/* Botón de generación rápida — solo admin */}
-      {isAdmin && (
+      {isAdmin && mode !== 'quick' && (
         <div className="flex items-center gap-3 px-4 py-3 rounded-xl bg-secondary-container/40 border border-secondary/20">
           <span className="material-symbols-outlined text-secondary text-xl shrink-0">auto_fix_high</span>
           <div className="flex-1 min-w-0">
@@ -458,24 +506,26 @@ function TopicsEditor({
       )}
 
       {/* ── Actions ────────────────────────────────────────────────────── */}
-      <div className="flex gap-3 pt-1">
-        <button
-          type="button"
-          onClick={onSkip}
-          disabled={saving}
-          className="flex-1 py-3 rounded-xl border border-surface-container-highest text-sm font-semibold text-on-surface-variant hover:bg-surface-container-low transition-colors disabled:opacity-50"
-        >
-          Empezar sin temas
-        </button>
-        <button
-          type="button"
-          disabled={saving || valid.length === 0}
-          onClick={() => onConfirm(valid)}
-          className="flex-1 signature-gradient text-on-primary font-bold py-3 rounded-xl shadow-lg shadow-primary/20 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed disabled:transform-none text-sm"
-        >
-          {saving ? 'Guardando...' : `Confirmar ${valid.length} ${valid.length === 1 ? 'tema' : 'temas'}`}
-        </button>
-      </div>
+      {mode !== 'quick' && (
+        <div className="flex gap-3 pt-1">
+          <button
+            type="button"
+            onClick={onSkip}
+            disabled={saving}
+            className="flex-1 py-3 rounded-xl border border-surface-container-highest text-sm font-semibold text-on-surface-variant hover:bg-surface-container-low transition-colors disabled:opacity-50"
+          >
+            Empezar sin temas
+          </button>
+          <button
+            type="button"
+            disabled={saving || valid.length === 0}
+            onClick={() => onConfirm(valid)}
+            className="flex-1 signature-gradient text-on-primary font-bold py-3 rounded-xl shadow-lg shadow-primary/20 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed disabled:transform-none text-sm"
+          >
+            {saving ? 'Guardando...' : `Confirmar ${valid.length} ${valid.length === 1 ? 'tema' : 'temas'}`}
+          </button>
+        </div>
+      )}
     </div>
   )
 }

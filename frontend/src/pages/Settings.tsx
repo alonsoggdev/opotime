@@ -6,6 +6,8 @@ import { useTopics } from '../hooks/useTopics'
 import { sortedPlanTopics } from '../utils/planUtils'
 import { ApiError } from '../services/api'
 
+const QUICK_GOAL_OPTIONS = [1, 2, 3, 5, 8, 10]
+
 export function Settings() {
   const { user } = useAuth()
   const isGoogleUser = user?.provider === 'google'
@@ -41,6 +43,25 @@ export function Settings() {
         updatePref({ key: 'daily_plan_ids', value: JSON.stringify(newIds) })
       },
     })
+  }
+
+  const emailDigestEnabled = prefs?.email_daily_digest !== '0'
+  const dailyGoal = parseInt(prefs?.daily_topics_goal ?? '3', 10) || 3
+  const [customGoal, setCustomGoal] = useState('')
+
+  function applyDailyGoal(goal: number) {
+    if (!goal || goal < 1) return
+    updatePref({ key: 'daily_topics_goal', value: String(goal) }, {
+      onSuccess: () => {
+        if (!topicsData) return
+        const today = new Date().toISOString().slice(0, 10)
+        // Solo recalcular si el plan es de hoy
+        if (prefs?.daily_plan_date !== today) return
+        const newIds = sortedPlanTopics(topicsData.topics, goal, studyByBlocks).map((t) => t.topic_id)
+        updatePref({ key: 'daily_plan_ids', value: JSON.stringify(newIds) })
+      },
+    })
+    setCustomGoal('')
   }
 
   const [currentPassword, setCurrentPassword] = useState('')
@@ -198,6 +219,80 @@ export function Settings() {
           </form>
         )}
       </div>
+      {/* Temas por día */}
+      <div className="bg-surface-container-lowest border border-outline-variant/50 rounded-2xl p-5 mt-6">
+        <h2 className="text-sm font-semibold text-on-surface-variant uppercase tracking-wide mb-1">Temas por día</h2>
+        <p className="text-xs text-on-surface-variant mb-4">
+          Cada día se te preparará automáticamente un plan con este número de temas, sin tener que elegirlo a diario.
+          Podrás añadir o quitar temas puntualmente desde el panel principal.
+        </p>
+        <div className="grid grid-cols-3 gap-2 mb-3">
+          {QUICK_GOAL_OPTIONS.map((n) => (
+            <button
+              key={n}
+              type="button"
+              onClick={() => applyDailyGoal(n)}
+              className={`py-3 rounded-xl text-lg font-black font-headline transition-all active:scale-95 ${
+                dailyGoal === n
+                  ? 'signature-gradient text-on-primary shadow-lg shadow-primary/20'
+                  : 'bg-surface-container text-on-surface hover:bg-surface-container-high'
+              }`}
+            >
+              {n}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2">
+          <input
+            type="number"
+            min={1}
+            max={99}
+            placeholder="Personalizado"
+            value={customGoal}
+            onChange={(e) => setCustomGoal(e.target.value)}
+            className="flex-1 bg-surface border border-outline-variant rounded-xl px-4 py-2 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-colors"
+          />
+          <button
+            type="button"
+            disabled={!customGoal.trim() || parseInt(customGoal, 10) < 1}
+            onClick={() => applyDailyGoal(parseInt(customGoal, 10))}
+            className="bg-surface-container text-on-surface font-semibold text-sm px-4 py-2 rounded-xl hover:bg-surface-container-high active:scale-[.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Aplicar
+          </button>
+        </div>
+        <p className="text-xs text-on-surface-variant mt-3">
+          Activo ahora: <strong>{dailyGoal} {dailyGoal === 1 ? 'tema' : 'temas'}/día</strong>
+        </p>
+      </div>
+
+      {/* Email diario */}
+      <div className="bg-surface-container-lowest border border-outline-variant/50 rounded-2xl p-5 mt-6">
+        <div className="flex items-center gap-4">
+          <div className="flex-1 min-w-0">
+            <h2 className="text-sm font-semibold text-on-surface-variant uppercase tracking-wide mb-1">Email diario</h2>
+            <p className="text-xs text-on-surface-variant">
+              Recibe cada día un resumen con tu plan, el estado de tu prueba/suscripción y tu racha de estudio.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={emailDigestEnabled}
+            onClick={() => updatePref({ key: 'email_daily_digest', value: emailDigestEnabled ? '0' : '1' })}
+            className={`relative shrink-0 w-12 h-7 rounded-full transition-colors ${
+              emailDigestEnabled ? 'bg-primary' : 'bg-surface-container-highest'
+            }`}
+          >
+            <span
+              className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-surface-container-lowest shadow transition-transform ${
+                emailDigestEnabled ? 'translate-x-5' : ''
+              }`}
+            />
+          </button>
+        </div>
+      </div>
+
       {/* Método de estudio — solo visible si hay bloques definidos */}
       {hasBlocks && (
       <div className="bg-surface-container-lowest border border-outline-variant/50 rounded-2xl p-5 mt-6">

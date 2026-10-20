@@ -5,6 +5,7 @@ export async function createReview(payload: {
   topic_id: number
   session_id?: number
   performance_score: number
+  source?: 'self' | 'academia'
 }): Promise<{ review: TopicReview; user_topic: UserTopic }> {
   return apiFetch<{ review: TopicReview; user_topic: UserTopic }>('/topic-reviews', {
     method: 'POST',

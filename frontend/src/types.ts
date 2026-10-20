@@ -74,6 +74,8 @@ export interface UserTopic {
   mock_exam_count: number
   // score del repaso de hoy (null si no se ha repasado hoy)
   today_score: number | null
+  // origen del repaso de hoy (null si no se ha repasado hoy)
+  today_source: 'self' | 'academia' | null
 }
 
 export interface TopicsResponse {
@@ -99,6 +101,7 @@ export interface TopicReview {
   topic_id: number
   reviewed_at: string
   performance_score: number
+  source: 'self' | 'academia'
   new_interval_days: number
   new_ease_factor: string
   created_at: string
@@ -106,11 +109,11 @@ export interface TopicReview {
 
 export interface UserPreferences {
   pomodoro_enabled?: string
-  daily_checkin_date?: string
   daily_topics_goal?: string
   daily_plan_date?: string
   daily_plan_ids?: string
   study_by_blocks?: string  // '1' = sí, '0' = no
+  email_daily_digest?: string  // '0' = desactivado (activado por defecto si no existe)
   initial_progress_done?: string
   [key: string]: string | undefined
 }
