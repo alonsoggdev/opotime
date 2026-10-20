@@ -32,7 +32,7 @@ class TopicReviewModel extends Model
         'user_id'           => 'required|integer',
         'topic_id'          => 'required|integer',
         'performance_score' => 'required|integer|greater_than_equal_to[0]|less_than_equal_to[5]',
-        'source'            => 'permit_empty|in_list[self,academia]',
+        'source'            => 'permit_empty|in_list[self,academia,test]',
         'new_interval_days' => 'required|integer|greater_than[0]',
         'new_ease_factor'   => 'required|decimal',
     ];

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers\Api;
 
 use App\Controllers\BaseController;
+use App\Models\QuestionModel;
 use App\Models\TopicCategoryModel;
 use App\Models\TopicModel;
 use App\Models\UserTopicModel;
@@ -192,6 +193,9 @@ class TopicController extends BaseController
 
         (new TopicModel())->update($id, ['is_active' => 0, 'updated_at' => date('Y-m-d H:i:s')]);
 
+        // Las preguntas del banco vinculadas al tema pasan a quedar sin tema
+        (new QuestionModel())->unlinkTopics((int) $user['id'], [$id]);
+
         return $this->respondDeleted(['deleted' => true]);
     }
 
@@ -223,6 +227,8 @@ class TopicController extends BaseController
             $topicModel->set(['is_active' => 0, 'updated_at' => $now])
                 ->whereIn('id', $ids)
                 ->update();
+
+            (new QuestionModel())->unlinkTopics($userId, $ids);
         }
 
         return $this->respondDeleted(['deleted' => count($ids)]);

@@ -1,0 +1,160 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Models\TopicReviewModel;
+use App\Models\UserTopicModel;
+
+// Corrección de simulacros tipo test y su efecto en el SM-2.
+//
+// - Una pregunta es correcta solo si se marcan exactamente todas sus opciones correctas
+//   (sirve igual para preguntas de respuesta única o múltiple). Sin marcar = en blanco.
+// - Nota sobre 10: (aciertos - fallos × penalización) / total × 10, mínimo 0.
+// - SM-2: solo las preguntas con tema asignado afectan al algoritmo, una actualización
+//   por tema y test, y solo si el tema tiene al menos MIN_QUESTIONS_PER_TOPIC preguntas
+//   en el test. Las preguntas sin tema (o solo con bloque) cuentan únicamente para la nota.
+class TestScoringService
+{
+    public const MIN_QUESTIONS_PER_TOPIC = 3;
+
+    // Resultado de una pregunta: 'correct' | 'wrong' | 'blank'
+    public function gradeQuestion(array $correctOptionIds, array $selectedOptionIds): string
+    {
+        if ($selectedOptionIds === []) {
+            return 'blank';
+        }
+
+        $correct  = array_map('intval', $correctOptionIds);
+        $selected = array_values(array_unique(array_map('intval', $selectedOptionIds)));
+        sort($correct);
+        sort($selected);
+
+        return $correct === $selected ? 'correct' : 'wrong';
+    }
+
+    // Nota sobre 10 con penalización por fallo
+    public function score(int $correct, int $wrong, int $total, float $penalty): float
+    {
+        if ($total <= 0) {
+            return 0.0;
+        }
+
+        $net = $correct - $wrong * $penalty;
+
+        return round(max(0.0, $net / $total * 10), 2);
+    }
+
+    // Convierte el % de aciertos de un tema en una puntuación SM-2 (0–5).
+    // Las preguntas en blanco cuentan como no acertadas.
+    public function sm2ScoreFromAccuracy(float $accuracy): int
+    {
+        return match (true) {
+            $accuracy >= 0.9  => 5,
+            $accuracy >= 0.75 => 4,
+            $accuracy >= 0.6  => 3,
+            $accuracy >= 0.4  => 2,
+            $accuracy >= 0.2  => 1,
+            default           => 0,
+        };
+    }
+
+    // Agrupa resultados por tema: [topic_id => ['total' => n, 'correct' => n]]
+    // $graded: lista de ['topic_id' => ?int, 'result' => string]
+    public function groupByTopic(array $graded): array
+    {
+        $byTopic = [];
+
+        foreach ($graded as $row) {
+            if (empty($row['topic_id'])) {
+                continue;
+            }
+
+            $topicId = (int) $row['topic_id'];
+            $byTopic[$topicId] ??= ['total' => 0, 'correct' => 0];
+            $byTopic[$topicId]['total']++;
+
+            if ($row['result'] === 'correct') {
+                $byTopic[$topicId]['correct']++;
+            }
+        }
+
+        return $byTopic;
+    }
+
+    // Aplica el SM-2 a los temas con suficientes preguntas. Devuelve el resumen por tema
+    // (incluidos los que no llegan al mínimo, con applied = false).
+    public function applyToTopics(int $userId, array $byTopic, string $now): array
+    {
+        $userTopicModel = new UserTopicModel();
+        $reviewModel    = new TopicReviewModel();
+        $sm2            = new SM2Service();
+        $summary        = [];
+
+        foreach ($byTopic as $topicId => $counts) {
+            $accuracy = $counts['correct'] / $counts['total'];
+            $entry    = [
+                'topic_id' => $topicId,
+                'total'    => $counts['total'],
+                'correct'  => $counts['correct'],
+                'sm2_score' => null,
+                'applied'  => false,
+            ];
+
+            if ($counts['total'] < self::MIN_QUESTIONS_PER_TOPIC) {
+                $summary[] = $entry;
+                continue;
+            }
+
+            // Solo temas del propio usuario
+            $userTopic = $userTopicModel->findByUserAndTopic($userId, $topicId);
+            if ($userTopic === null) {
+                $summary[] = $entry;
+                continue;
+            }
+
+            $score = $this->sm2ScoreFromAccuracy($accuracy);
+            $calc  = $sm2->calculate(
+                (float) $userTopic['ease_factor'],
+                (int)   $userTopic['interval_days'],
+                $score,
+                (int)   $userTopic['study_count'],
+            );
+
+            $nextReviewAt = date('Y-m-d H:i:s', strtotime("{$now} +{$calc['new_interval_days']} days"));
+            $newStatus    = match (true) {
+                $calc['new_interval_days'] >= 21 => 'mastered',
+                $calc['new_study_count'] > 0     => 'in_progress',
+                default                          => 'not_started',
+            };
+
+            $reviewModel->insert([
+                'user_id'           => $userId,
+                'topic_id'          => $topicId,
+                'reviewed_at'       => $now,
+                'performance_score' => $score,
+                'source'            => 'test',
+                'new_interval_days' => $calc['new_interval_days'],
+                'new_ease_factor'   => $calc['new_ease_factor'],
+                'created_at'        => $now,
+            ]);
+
+            $userTopicModel->update($userTopic['id'], [
+                'status'          => $newStatus,
+                'study_count'     => $calc['new_study_count'],
+                'last_studied_at' => $now,
+                'next_review_at'  => $nextReviewAt,
+                'ease_factor'     => $calc['new_ease_factor'],
+                'interval_days'   => $calc['new_interval_days'],
+                'updated_at'      => $now,
+            ]);
+
+            $entry['sm2_score'] = $score;
+            $entry['applied']   = true;
+            $summary[]          = $entry;
+        }
+
+        return $summary;
+    }
+}

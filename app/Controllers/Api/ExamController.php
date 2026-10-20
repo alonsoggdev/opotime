@@ -16,6 +16,15 @@ class ExamController extends BaseController
 
     protected $format = 'json';
 
+    // Validación del formato del examen y de la configuración del ejercicio tipo test
+    private const FORMAT_RULES = [
+        'exam_format'           => 'permit_empty|in_list[desarrollo,test,ambos]',
+        'test_question_count'   => 'permit_empty|integer|greater_than[0]|less_than_equal_to[500]',
+        'test_options_count'    => 'permit_empty|integer|greater_than_equal_to[2]|less_than_equal_to[10]',
+        'test_penalty'          => 'permit_empty|decimal|greater_than_equal_to[0]|less_than_equal_to[1]',
+        'test_duration_minutes' => 'permit_empty|integer|greater_than[0]',
+    ];
+
     // GET /api/exams — exámenes del usuario autenticado
     public function index(): ResponseInterface
     {
@@ -40,6 +49,7 @@ class ExamController extends BaseController
             'exam_date'         => 'permit_empty|valid_date[Y-m-d]',
             'topics_per_draw'   => 'permit_empty|integer|greater_than[0]',
             'topics_to_develop' => 'permit_empty|integer|greater_than[0]',
+            ...self::FORMAT_RULES,
         ])) {
             return $this->failValidationErrors($this->validator->getErrors());
         }
@@ -53,6 +63,8 @@ class ExamController extends BaseController
             'exam_date'         => ($data['exam_date'] ?? '') ?: null,
             'topics_per_draw'   => ($data['topics_per_draw'] ?? '') !== '' ? (int) $data['topics_per_draw'] : null,
             'topics_to_develop' => ($data['topics_to_develop'] ?? '') !== '' ? (int) $data['topics_to_develop'] : null,
+            'exam_format'       => ($data['exam_format'] ?? '') ?: 'desarrollo',
+            ...$this->testFields($data),
             'is_active'         => 1,
             'created_at'        => $now,
             'updated_at'        => $now,
@@ -93,6 +105,7 @@ class ExamController extends BaseController
             'exam_date'         => 'permit_empty|valid_date[Y-m-d]',
             'topics_per_draw'   => 'permit_empty|integer|greater_than[0]',
             'topics_to_develop' => 'permit_empty|integer|greater_than[0]',
+            ...self::FORMAT_RULES,
         ])) {
             return $this->failValidationErrors($this->validator->getErrors());
         }
@@ -117,9 +130,37 @@ class ExamController extends BaseController
                 : null;
         }
 
+        if (! empty($data['exam_format'])) {
+            $update['exam_format'] = $data['exam_format'];
+        }
+        $update = [...$update, ...$this->testFields($data, true)];
+
         $examModel->update($id, $update);
 
         return $this->respond(['exam' => $examModel->find($id)]);
+    }
+
+    // Extrae los campos del test presentes en el payload. Con $onlyPresent, omite las claves
+    // ausentes (actualización parcial); si no, las ausentes se guardan como null.
+    private function testFields(array $data, bool $onlyPresent = false): array
+    {
+        $fields = [];
+
+        foreach (['test_question_count', 'test_options_count', 'test_duration_minutes', 'test_penalty'] as $key) {
+            if ($onlyPresent && ! array_key_exists($key, $data)) {
+                continue;
+            }
+
+            $value = $data[$key] ?? null;
+
+            if ($value === null || $value === '') {
+                $fields[$key] = null;
+            } else {
+                $fields[$key] = $key === 'test_penalty' ? round((float) $value, 4) : (int) $value;
+            }
+        }
+
+        return $fields;
     }
 
     private function payload(): array

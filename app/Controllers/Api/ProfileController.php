@@ -105,6 +105,10 @@ class ProfileController extends BaseController
         }
 
         $db->query('DELETE FROM mock_exams WHERE user_id = ?', [$userId]);
+        $db->query('DELETE taa FROM test_attempt_answers taa JOIN test_attempts ta ON ta.id = taa.test_attempt_id WHERE ta.user_id = ?', [$userId]);
+        $db->query('DELETE FROM test_attempts WHERE user_id = ?', [$userId]);
+        $db->query('DELETE qo FROM question_options qo JOIN questions q ON q.id = qo.question_id WHERE q.user_id = ?', [$userId]);
+        $db->query('DELETE FROM questions WHERE user_id = ?', [$userId]);
         $db->query('DELETE FROM topic_reviews WHERE user_id = ?', [$userId]);
         $db->query('DELETE FROM study_sessions WHERE user_id = ?', [$userId]);
         $db->query('DELETE FROM user_topics WHERE user_id = ?', [$userId]);

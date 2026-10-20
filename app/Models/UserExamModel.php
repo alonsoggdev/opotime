@@ -30,7 +30,7 @@ class UserExamModel extends Model
     // Todos los exámenes de un usuario con info del examen
     public function findForUser(int $userId): array
     {
-        return $this->select('user_exams.*, exams.name, exams.description, exams.exam_date, exams.topics_per_draw, exams.topics_to_develop')
+        return $this->select('user_exams.*, exams.name, exams.description, exams.exam_date, exams.exam_format, exams.topics_per_draw, exams.topics_to_develop, exams.test_question_count, exams.test_options_count, exams.test_penalty, exams.test_duration_minutes')
             ->join('exams', 'exams.id = user_exams.exam_id', 'left')
             ->where('user_exams.user_id', $userId)
             ->where('exams.is_active', 1)
