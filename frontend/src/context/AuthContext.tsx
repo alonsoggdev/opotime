@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
+import { clearStoredToken, getStoredToken, storeToken } from '../services/api'
 import { googleAuth as googleAuthRequest, login as loginRequest, logout as logoutRequest, me as meRequest, register as registerRequest } from '../services/auth'
+import type { LoginCredentials } from '../services/auth'
 import type { AccessState, User } from '../types'
 
 interface AuthContextValue {
@@ -8,8 +10,8 @@ interface AuthContextValue {
   user: User | null
   access: AccessState | null
   loading: boolean
-  login: (credentials: { email: string; password: string }) => Promise<AccessState>
-  loginWithGoogle: (credential: string) => Promise<AccessState>
+  login: (credentials: LoginCredentials) => Promise<AccessState>
+  loginWithGoogle: (credential: string, remember?: boolean) => Promise<AccessState>
   register: (credentials: { email: string; password: string }) => Promise<void>
   logout: () => Promise<void>
   refreshSession: () => Promise<void>
@@ -18,13 +20,13 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('auth_token'))
+  const [token, setToken] = useState<string | null>(() => getStoredToken())
   const [user, setUser] = useState<User | null>(null)
   const [access, setAccess] = useState<AccessState | null>(null)
   const [loading, setLoading] = useState(true)
 
   async function refreshSession() {
-    const storedToken = localStorage.getItem('auth_token')
+    const storedToken = getStoredToken()
 
     if (!storedToken) {
       setToken(null)
@@ -40,7 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(response.user)
       setAccess(response.access)
     } catch {
-      localStorage.removeItem('auth_token')
+      clearStoredToken()
       setToken(null)
       setUser(null)
       setAccess(null)
@@ -53,18 +55,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refreshSession()
   }, [])
 
-  async function login(credentials: { email: string; password: string }) {
+  async function login(credentials: LoginCredentials) {
     const session = await loginRequest(credentials)
-    localStorage.setItem('auth_token', session.token)
+    storeToken(session.token, credentials.remember)
     setToken(session.token)
     setUser(session.user)
     setAccess(session.access)
     return session.access
   }
 
-  async function loginWithGoogle(credential: string) {
-    const session = await googleAuthRequest(credential)
-    localStorage.setItem('auth_token', session.token)
+  async function loginWithGoogle(credential: string, remember = false) {
+    const session = await googleAuthRequest(credential, remember)
+    storeToken(session.token, remember)
     setToken(session.token)
     setUser(session.user)
     setAccess(session.access)
@@ -79,7 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await logoutRequest()
     } finally {
-      localStorage.removeItem('auth_token')
+      clearStoredToken()
       setToken(null)
       setUser(null)
       setAccess(null)

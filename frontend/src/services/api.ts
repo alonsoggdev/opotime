@@ -11,8 +11,25 @@ export class ApiError extends Error {
   }
 }
 
+const TOKEN_KEY = 'auth_token'
+
+// "Remember me" sessions live in localStorage; otherwise in sessionStorage, cleared when the browser closes.
+export function getStoredToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY) ?? sessionStorage.getItem(TOKEN_KEY)
+}
+
+export function storeToken(value: string, remember: boolean) {
+  clearStoredToken()
+  ;(remember ? localStorage : sessionStorage).setItem(TOKEN_KEY, value)
+}
+
+export function clearStoredToken() {
+  localStorage.removeItem(TOKEN_KEY)
+  sessionStorage.removeItem(TOKEN_KEY)
+}
+
 function token(): string | null {
-  return localStorage.getItem('auth_token')
+  return getStoredToken()
 }
 
 function extractMessage(payload: unknown): string {

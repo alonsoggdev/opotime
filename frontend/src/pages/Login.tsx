@@ -9,6 +9,7 @@ export function Login() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [remember, setRemember] = useState(false)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -18,7 +19,7 @@ export function Login() {
     setError('')
 
     try {
-      await login({ email, password })
+      await login({ email, password, remember })
       navigate('/dashboard')
     } catch (exception) {
       setError(exception instanceof Error ? exception.message : 'No se pudo iniciar sesión')
@@ -30,7 +31,7 @@ export function Login() {
   async function handleGoogleCredential(credential: string) {
     setError('')
     try {
-      await loginWithGoogle(credential)
+      await loginWithGoogle(credential, remember)
       navigate('/dashboard')
     } catch (exception) {
       setError(exception instanceof Error ? exception.message : 'No se pudo iniciar sesión con Google')
@@ -163,6 +164,18 @@ export function Login() {
                   </button>
                 </div>
               </div>
+
+              {/* Recordarme */}
+              <label className="flex items-center gap-2.5 text-sm text-on-surface-variant font-medium cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  name="remember"
+                  checked={remember}
+                  onChange={(e) => setRemember(e.target.checked)}
+                  className="h-4 w-4 rounded accent-primary cursor-pointer"
+                />
+                Recordarme
+              </label>
 
               {/* Error */}
               {error && (
