@@ -4,11 +4,14 @@ $userId      = $isEdit ? $user['id'] : null;
 $actionUrl   = $isEdit ? '/admin/users/' . $userId : '/admin/users';
 $old         = $old ?? [];
 $trialCutoff = date('Y-m-d H:i:s', strtotime('-7 days'));
+$isAdmin     = $isEdit && $user['role_name'] === 'admin';
 
 // Access state for edit
 $accessState = null;
 if ($isEdit) {
-    if ($user['role_name'] === 'vip') {
+    if ($isAdmin) {
+        $accessState = 'admin';
+    } elseif ($user['role_name'] === 'vip') {
         $accessState = 'vip';
     } elseif ($subscription) {
         $accessState = 'subscribed';
@@ -85,12 +88,17 @@ if ($isEdit) {
 
                     <div>
                         <label class="block text-xs font-semibold text-slate-600 mb-1.5">Rol</label>
+                        <?php if ($isAdmin): ?>
+                        <div class="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm bg-slate-50 text-slate-500">Administrador</div>
+                        <p class="text-[11px] text-slate-400 mt-1.5">El rol de un administrador no se puede cambiar desde el panel.</p>
+                        <?php else: ?>
                         <select name="role" class="w-full border border-slate-200 rounded-xl px-4 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-300">
                             <?php $selectedRole = $old['role'] ?? ($user['role_name'] ?? 'user') ?>
                             <option value="user"  <?= $selectedRole === 'user' ? 'selected' : '' ?>>Usuario</option>
                             <option value="vip"   <?= $selectedRole === 'vip'  ? 'selected' : '' ?>>VIP (acceso gratuito permanente)</option>
                         </select>
                         <p class="text-[11px] text-slate-400 mt-1.5">El rol VIP solo puede asignarse desde el panel de administración.</p>
+                        <?php endif ?>
                     </div>
 
                     <div class="flex items-center justify-between pt-2">
@@ -100,7 +108,7 @@ if ($isEdit) {
                             <?= $isEdit ? 'Guardar cambios' : 'Crear usuario' ?>
                         </button>
 
-                        <?php if ($isEdit): ?>
+                        <?php if ($isEdit && ! $isAdmin): ?>
                         <button type="submit" form="delete-form"
                                 onclick="return confirm('¿Eliminar este usuario y todos sus datos? Esta acción no se puede deshacer.')"
                                 class="inline-flex items-center gap-1.5 text-xs text-rose-500 hover:text-rose-700 font-semibold transition-colors">
@@ -125,6 +133,7 @@ if ($isEdit) {
                         'trial'      => ['bg-amber-100 text-amber-700', 'En trial'],
                         'vip'        => ['bg-violet-100 text-violet-700', 'VIP'],
                         'expired'    => ['bg-rose-100 text-rose-700', 'Expirado'],
+                        'admin'      => ['bg-slate-800 text-white', 'Admin · acceso total'],
                     ];
                     [$cls, $lbl] = $stateBadges[$accessState] ?? ['bg-slate-100 text-slate-500', '—'];
                     ?>
@@ -269,6 +278,7 @@ if ($isEdit) {
 
                 <!-- VIP toggle -->
                 <?php $isVip = ($user['role_name'] === 'vip') ?>
+                <?php if (! $isAdmin): ?>
                 <div class="px-5 pt-5">
                     <div class="rounded-xl border-2 <?= $isVip ? 'border-violet-300 bg-violet-50' : 'border-dashed border-slate-200 bg-slate-50' ?> p-4 flex items-center justify-between gap-4">
                         <div class="flex items-center gap-3">
@@ -292,6 +302,7 @@ if ($isEdit) {
                         </form>
                     </div>
                 </div>
+                <?php endif ?>
 
                 <div class="p-5 space-y-3 text-sm">
                     <div class="flex justify-between">
@@ -368,7 +379,7 @@ if ($isEdit) {
     </div>
 </main>
 
-<?php if ($isEdit): ?>
+<?php if ($isEdit && ! $isAdmin): ?>
 <form id="delete-form" action="/admin/users/<?= $userId ?>/delete" method="post" class="hidden">
     <?= csrf_field() ?>
 </form>

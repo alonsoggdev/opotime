@@ -43,15 +43,15 @@ class UsersController extends BaseController
         $page         = max(1, (int) ($this->request->getGet('page') ?? 1));
         $perPage      = 25;
 
-        if (! in_array($roleFilter, ['user', 'vip', ''], true)) {
+        if (! in_array($roleFilter, ['user', 'vip', 'admin', ''], true)) {
             $roleFilter = '';
         }
         if (! in_array($statusFilter, ['trial', 'subscribed', 'vip', 'expired', ''], true)) {
             $statusFilter = '';
         }
 
-        $params     = [$adminRoleId];
-        $conditions = 'r.id != ?';
+        $params     = [];
+        $conditions = '1 = 1';
 
         if ($roleFilter !== '') {
             $conditions .= ' AND r.name = ?';
@@ -67,11 +67,11 @@ class UsersController extends BaseController
         if ($statusFilter === 'vip') {
             $statusCond = " AND r.name = 'vip'";
         } elseif ($statusFilter === 'subscribed') {
-            $statusCond = " AND us.id IS NOT NULL AND r.name != 'vip'";
+            $statusCond = " AND us.id IS NOT NULL AND r.name NOT IN ('vip', 'admin')";
         } elseif ($statusFilter === 'trial') {
-            $statusCond = " AND us.id IS NULL AND r.name != 'vip' AND u.created_at > DATE_SUB(NOW(), INTERVAL 7 DAY)";
+            $statusCond = " AND us.id IS NULL AND r.name NOT IN ('vip', 'admin') AND u.created_at > DATE_SUB(NOW(), INTERVAL 7 DAY)";
         } elseif ($statusFilter === 'expired') {
-            $statusCond = " AND us.id IS NULL AND r.name != 'vip' AND u.created_at <= DATE_SUB(NOW(), INTERVAL 7 DAY)";
+            $statusCond = " AND us.id IS NULL AND r.name NOT IN ('vip', 'admin') AND u.created_at <= DATE_SUB(NOW(), INTERVAL 7 DAY)";
         }
 
         $joinSub = "LEFT JOIN user_subscriptions us
@@ -107,7 +107,9 @@ class UsersController extends BaseController
         $trialCutoff = date('Y-m-d H:i:s', strtotime('-7 days'));
         foreach ($users as &$u) {
             $u['trial_ends_at'] = date('Y-m-d H:i:s', strtotime($u['created_at'] . ' +7 days'));
-            if ($u['role_name'] === 'vip') {
+            if ($u['role_name'] === 'admin') {
+                $u['access_state'] = 'admin';
+            } elseif ($u['role_name'] === 'vip') {
                 $u['access_state'] = 'vip';
             } elseif ($u['sub_id']) {
                 $u['access_state'] = 'subscribed';
@@ -281,20 +283,23 @@ class UsersController extends BaseController
         $db = \Config\Database::connect();
         $adminRoleId = $this->adminRoleId();
 
-        $user = $db->table('users')->where('id', $id)->where('role_id !=', $adminRoleId)->get()->getRowArray();
+        $user = $db->table('users')->where('id', $id)->get()->getRowArray();
         if (! $user) {
             return redirect()->to('/admin/users');
         }
 
+        // Admin accounts can be edited, but their role is never changed from here
+        $isAdmin = (int) $user['role_id'] === $adminRoleId;
+
         $email    = trim($this->request->getPost('email') ?? '');
         $password = $this->request->getPost('password') ?? '';
-        $role     = $this->request->getPost('role') ?? 'user';
+        $role     = $isAdmin ? 'admin' : ($this->request->getPost('role') ?? 'user');
 
         $errors = [];
         if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $errors[] = 'El email no es válido.';
         }
-        if (! in_array($role, ['user', 'vip'], true)) {
+        if (! $isAdmin && ! in_array($role, ['user', 'vip'], true)) {
             $errors[] = 'Rol no válido.';
         }
         if ($password !== '' && strlen($password) < 8) {
@@ -309,13 +314,19 @@ class UsersController extends BaseController
             return redirect()->to('/admin/users/' . $id . '/edit');
         }
 
-        $roleId     = (int) ($db->table('roles')->where('name', $role)->get()->getRowArray()['id'] ?? 0);
-        $updateData = ['email' => $email, 'role_id' => $roleId];
+        $updateData = ['email' => $email];
+        if (! $isAdmin) {
+            $updateData['role_id'] = (int) ($db->table('roles')->where('name', $role)->get()->getRowArray()['id'] ?? 0);
+        }
         if ($password !== '') {
             $updateData['password'] = password_hash($password, PASSWORD_DEFAULT);
         }
 
         $db->table('users')->where('id', $id)->update($updateData);
+
+        if ((int) session()->get('admin_user_id') === $id) {
+            session()->set('admin_user_email', $email);
+        }
 
         return redirect()->to('/admin/users/' . $id . '/edit')->with('success', 'Usuario actualizado correctamente.');
     }
