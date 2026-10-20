@@ -62,6 +62,7 @@
             <option value="">Todos los roles</option>
             <option value="user" <?= $roleFilter === 'user' ? 'selected' : '' ?>>Usuario</option>
             <option value="vip"  <?= $roleFilter === 'vip'  ? 'selected' : '' ?>>VIP</option>
+            <option value="admin" <?= $roleFilter === 'admin' ? 'selected' : '' ?>>Admin</option>
         </select>
         <select name="status" class="text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-300">
             <option value="">Todos los estados</option>
@@ -111,7 +112,11 @@
                         </div>
                     </td>
                     <td class="px-4 md:px-5 py-3.5 hidden sm:table-cell">
-                        <?php if ($u['role_name'] === 'vip'): ?>
+                        <?php if ($u['role_name'] === 'admin'): ?>
+                        <span class="inline-flex items-center gap-1 bg-slate-800 text-white text-[11px] font-bold px-2 py-0.5 rounded-full">
+                            <span class="material-symbols-outlined text-[12px]" style="font-variation-settings:'FILL' 1">shield_person</span>Admin
+                        </span>
+                        <?php elseif ($u['role_name'] === 'vip'): ?>
                         <span class="inline-flex items-center gap-1 bg-violet-100 text-violet-700 text-[11px] font-bold px-2 py-0.5 rounded-full">
                             <span class="material-symbols-outlined text-[12px]" style="font-variation-settings:'FILL' 1">diamond</span>VIP
                         </span>
@@ -125,6 +130,7 @@
                             'subscribed' => ['bg-emerald-100 text-emerald-700', 'Suscrito'],
                             'trial'      => ['bg-amber-100 text-amber-700', 'Trial'],
                             'vip'        => ['bg-violet-100 text-violet-700', 'VIP'],
+                            'admin'      => ['bg-slate-800 text-white', 'Acceso total'],
                             'expired'    => ['bg-rose-100 text-rose-700', 'Expirado'],
                         ];
                         [$cls, $lbl] = $stateBadges[$u['access_state']] ?? ['bg-slate-100 text-slate-500', '—'];
