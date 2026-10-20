@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useTopics } from '../hooks/useTopics'
 import { useExams } from '../hooks/useExams'
 import { useMockExams, useCreateMockExam, useCompleteMockExam } from '../hooks/useMockExams'
+import { TopicPicker } from '../components/TopicPicker'
 import type { MockExam, UserTopic } from '../types'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -46,7 +47,7 @@ export function calcSuccessProb(total: number, mastered: number, drawn: number, 
 
 // ─── Timer ────────────────────────────────────────────────────────────────────
 
-function Countdown({ endsAt, onFinish }: { endsAt: number; onFinish: () => void }) {
+export function Countdown({ endsAt, onFinish, size = 'lg' }: { endsAt: number; onFinish: () => void; size?: 'lg' | 'sm' }) {
   const [remaining, setRemaining] = useState(() => Math.max(0, endsAt - Date.now()))
   const fired = useRef(false)
 
@@ -71,7 +72,7 @@ function Countdown({ endsAt, onFinish }: { endsAt: number; onFinish: () => void 
   const urgent = remaining < 5 * 60 * 1000
 
   return (
-    <div className={`text-6xl font-black font-headline tracking-tighter tabular-nums ${urgent ? 'text-error' : 'text-on-surface'}`}>
+    <div className={`${size === 'lg' ? 'text-6xl' : 'text-lg'} font-black font-headline tracking-tighter tabular-nums ${urgent ? 'text-error' : 'text-on-surface'}`}>
       {h > 0 && <>{pad(h)}:</>}{pad(m)}:{pad(s)}
     </div>
   )
@@ -182,25 +183,12 @@ function ConfigStep({
   topicsToDevelop: number
   onStart: (mock: MockExam, endsAt: number) => void
 }) {
-  const [selected, setSelected] = useState<Set<number>>(new Set(topics.map((t) => t.topic_id)))
+  const [selected, setSelected] = useState<Set<number>>(() => new Set(topics.map((t) => Number(t.topic_id))))
   const [duration, setDuration] = useState(120)
   const [customDuration, setCustomDuration] = useState('')
   const { mutate, isPending, error } = useCreateMockExam()
 
   const durationMin = customDuration !== '' ? parseInt(customDuration, 10) : duration
-  const allSelected = selected.size === topics.length
-
-  function toggleAll() {
-    setSelected(allSelected ? new Set() : new Set(topics.map((t) => t.topic_id)))
-  }
-
-  function toggleTopic(id: number) {
-    setSelected((prev) => {
-      const next = new Set(prev)
-      next.has(id) ? next.delete(id) : next.add(id)
-      return next
-    })
-  }
 
   function handleStart() {
     mutate(
@@ -257,41 +245,16 @@ function ConfigStep({
 
       {/* Temas */}
       <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-semibold text-on-surface">
-            Temas del pool <span className="text-on-surface-variant font-normal">({selected.size} seleccionados)</span>
-          </p>
-          <button
-            type="button"
-            onClick={toggleAll}
-            className="text-sm font-semibold text-primary hover:underline"
-          >
-            {allSelected ? 'Deseleccionar todos' : 'Seleccionar todos'}
-          </button>
-        </div>
-
-        <div className="max-h-72 overflow-y-auto rounded-xl border border-outline-variant/50 divide-y divide-outline-variant/30">
-          {topics.map((t) => (
-            <label
-              key={t.id}
-              className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-surface-container-low active:bg-surface-container transition-colors select-none"
-            >
-              <input
-                type="checkbox"
-                checked={selected.has(t.topic_id)}
-                onChange={() => toggleTopic(t.topic_id)}
-                className="w-4 h-4 accent-primary shrink-0"
-              />
-              <span className="text-xs font-black text-primary/50 w-6 shrink-0">{t.topic_number}</span>
-              <span className="text-sm text-on-surface truncate">{t.title}</span>
-              {t.status === 'mastered' && (
-                <span className="material-symbols-outlined text-sm text-primary shrink-0" style={{ fontVariationSettings: "'FILL' 1" }}>
-                  verified
-                </span>
-              )}
-            </label>
-          ))}
-        </div>
+        <TopicPicker
+          topics={topics}
+          selected={selected}
+          onChange={setSelected}
+          renderMeta={(t) => t.status === 'mastered' && (
+            <span className="material-symbols-outlined text-sm text-primary shrink-0" style={{ fontVariationSettings: "'FILL' 1" }}>
+              verified
+            </span>
+          )}
+        />
 
         {selected.size < topicsPerDraw && (
           <p className="text-xs text-error">

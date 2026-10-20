@@ -101,7 +101,7 @@ export interface TopicReview {
   topic_id: number
   reviewed_at: string
   performance_score: number
-  source: 'self' | 'academia'
+  source: 'self' | 'academia' | 'test'
   new_interval_days: number
   new_ease_factor: string
   created_at: string
@@ -118,6 +118,9 @@ export interface UserPreferences {
   [key: string]: string | undefined
 }
 
+// Formato del examen teórico: desarrollo (sorteo de temas), test o ambos ejercicios
+export type ExamFormat = 'desarrollo' | 'test' | 'ambos'
+
 export interface Exam {
   id: number
   // Presente cuando el resultado viene del join con user_exams (GET /api/exams)
@@ -125,8 +128,14 @@ export interface Exam {
   name: string
   description: string | null
   exam_date: string | null
+  exam_format: ExamFormat
   topics_per_draw: number | null
   topics_to_develop: number | null
+  // Configuración del ejercicio tipo test (la API devuelve los numéricos como string)
+  test_question_count: number | string | null
+  test_options_count: number | string | null
+  test_penalty: number | string | null  // fracción de acierto que resta cada fallo
+  test_duration_minutes: number | string | null
   is_active: number
   created_at: string
   updated_at: string
@@ -164,4 +173,95 @@ export interface MockExam {
   created_at: string
   updated_at: string
   drawn_topics: MockExamDrawnTopic[]
+}
+
+// ─── Banco de preguntas y simulacros tipo test ───────────────────────────────
+
+export interface QuestionOption {
+  id: number
+  question_id: number
+  text: string
+  position: number
+  // Ausente mientras el test está en curso
+  is_correct?: number | string
+}
+
+export interface Question {
+  id: number
+  user_id: number
+  statement: string
+  explanation: string | null
+  topic_id: number | null
+  category_id: number | null
+  created_at: string
+  updated_at: string
+  topic_title: string | null
+  topic_number: number | null
+  category_name: string | null
+  times_answered: number | string
+  times_correct: number | string
+  options: QuestionOption[]
+}
+
+export type TestMode = 'full' | 'topics' | 'failed'
+export type AnswerResult = 'correct' | 'wrong' | 'blank'
+
+export interface TestAttempt {
+  id: number
+  user_id: number
+  mode: TestMode
+  question_count: number
+  duration_minutes: number | null
+  penalty: string
+  status: 'in_progress' | 'completed'
+  correct_count: number | null
+  wrong_count: number | null
+  blank_count: number | null
+  score: string | null
+  started_at: string | null
+  completed_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface TestQuestion {
+  test_attempt_id: number
+  question_id: number
+  position: number
+  statement: string | null
+  explanation?: string | null
+  topic_id: number | null
+  category_id: number | null
+  topic_title: string | null
+  topic_number: number | null
+  options: QuestionOption[]
+  // Varias respuestas correctas (se muestran casillas en vez de radio)
+  is_multiple: boolean
+  selected_option_ids: number[]
+  result: AnswerResult | null
+}
+
+export interface TestTopicSummary {
+  topic_id: number
+  total: number
+  correct: number
+  sm2_score: number | null
+  applied: boolean
+}
+
+export interface TestDetail {
+  test: TestAttempt
+  questions: TestQuestion[]
+  topic_summary?: TestTopicSummary[]
+}
+
+export interface AccuracyStat {
+  total: number
+  correct: number
+}
+
+export interface TestStats {
+  by_topic: (AccuracyStat & { topic_id: number; topic_title: string | null; topic_number: number | null })[]
+  by_category: (AccuracyStat & { category_id: number; category_name: string | null })[]
+  untagged: AccuracyStat
 }

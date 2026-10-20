@@ -3,6 +3,9 @@ import type { FormEvent, KeyboardEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTopics, useCreateTopic, useCreateTopicsBatch } from '../hooks/useTopics'
 import { useExams, useCreateExam } from '../hooks/useExams'
+import { ExamFormatFields } from '../components/ExamFormatFields'
+import { examFormatPayload, examFormatValueFrom, hasDevelopment } from '../utils/examFormat'
+import type { ExamFormatValue } from '../utils/examFormat'
 import { useStartSession, useCreateReview } from '../hooks/useStudySession'
 import { usePreferences, useUpdatePreference } from '../hooks/usePreferences'
 import { calcSuccessProb } from './MockExams'
@@ -465,7 +468,9 @@ function ExamInfoForm({ onDone }: { onDone: () => void }) {
   const [examDate, setExamDate] = useState('')
   const [topicsPerDraw, setTopicsPerDraw] = useState('')
   const [topicsToDevelop, setTopicsToDevelop] = useState('')
+  const [format, setFormat] = useState<ExamFormatValue>(() => examFormatValueFrom(null))
   const { mutate, isPending, error } = useCreateExam()
+  const withDevelopment = hasDevelopment(format.exam_format)
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -473,8 +478,9 @@ function ExamInfoForm({ onDone }: { onDone: () => void }) {
       {
         name:               name.trim(),
         exam_date:          examDate || undefined,
-        topics_per_draw:    topicsPerDraw    !== '' ? parseInt(topicsPerDraw, 10)    : undefined,
-        topics_to_develop:  topicsToDevelop  !== '' ? parseInt(topicsToDevelop, 10)  : undefined,
+        topics_per_draw:    withDevelopment && topicsPerDraw   !== '' ? parseInt(topicsPerDraw, 10)   : undefined,
+        topics_to_develop:  withDevelopment && topicsToDevelop !== '' ? parseInt(topicsToDevelop, 10) : undefined,
+        ...examFormatPayload(format),
       },
       { onSuccess: () => onDone() },
     )
@@ -541,36 +547,40 @@ function ExamInfoForm({ onDone }: { onDone: () => void }) {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-6">
-            <div className="space-y-1.5">
-              <label className="block text-sm font-semibold text-on-surface">
-                Temas que salen en el sorteo{' '}
-                <span className="font-normal text-outline-variant">(opcional)</span>
-              </label>
-              <input
-                type="number"
-                value={topicsPerDraw}
-                onChange={(e) => setTopicsPerDraw(e.target.value)}
-                min="1"
-                placeholder="Ej. 3"
-                className="w-full bg-transparent border-0 border-b-2 border-surface-container-highest focus:border-primary pb-2 pt-1 transition-all text-on-surface placeholder:text-outline-variant outline-none focus:outline-none focus:ring-0"
-              />
+          <ExamFormatFields value={format} onChange={setFormat} variant="underline" />
+
+          {withDevelopment && (
+            <div className="grid grid-cols-2 gap-6">
+              <div className="space-y-1.5">
+                <label className="block text-sm font-semibold text-on-surface">
+                  Temas que salen en el sorteo{' '}
+                  <span className="font-normal text-outline-variant">(opcional)</span>
+                </label>
+                <input
+                  type="number"
+                  value={topicsPerDraw}
+                  onChange={(e) => setTopicsPerDraw(e.target.value)}
+                  min="1"
+                  placeholder="Ej. 3"
+                  className="w-full bg-transparent border-0 border-b-2 border-surface-container-highest focus:border-primary pb-2 pt-1 transition-all text-on-surface placeholder:text-outline-variant outline-none focus:outline-none focus:ring-0"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-sm font-semibold text-on-surface">
+                  Temas a desarrollar{' '}
+                  <span className="font-normal text-outline-variant">(opcional)</span>
+                </label>
+                <input
+                  type="number"
+                  value={topicsToDevelop}
+                  onChange={(e) => setTopicsToDevelop(e.target.value)}
+                  min="1"
+                  placeholder="Ej. 1"
+                  className="w-full bg-transparent border-0 border-b-2 border-surface-container-highest focus:border-primary pb-2 pt-1 transition-all text-on-surface placeholder:text-outline-variant outline-none focus:outline-none focus:ring-0"
+                />
+              </div>
             </div>
-            <div className="space-y-1.5">
-              <label className="block text-sm font-semibold text-on-surface">
-                Temas a desarrollar{' '}
-                <span className="font-normal text-outline-variant">(opcional)</span>
-              </label>
-              <input
-                type="number"
-                value={topicsToDevelop}
-                onChange={(e) => setTopicsToDevelop(e.target.value)}
-                min="1"
-                placeholder="Ej. 1"
-                className="w-full bg-transparent border-0 border-b-2 border-surface-container-highest focus:border-primary pb-2 pt-1 transition-all text-on-surface placeholder:text-outline-variant outline-none focus:outline-none focus:ring-0"
-              />
-            </div>
-          </div>
+          )}
 
           {error && (
             <div className="flex items-start gap-3 rounded-xl border border-error/20 bg-error-container px-4 py-3">

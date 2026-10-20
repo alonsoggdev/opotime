@@ -7,7 +7,10 @@ import {
   createOposicion,
   saveUserOposicion,
 } from '../services/oposiciones'
-import type { Oposicion } from '../types'
+import { ExamFormatFields } from '../components/ExamFormatFields'
+import { examFormatPayload, examFormatValueFrom, hasDevelopment } from '../utils/examFormat'
+import type { ExamFormatValue } from '../utils/examFormat'
+import type { Exam, Oposicion } from '../types'
 
 // ─── Oposición picker modal ───────────────────────────────────────────────────
 
@@ -188,19 +191,29 @@ function OposicionPickerModal({
 
 // ─── Exam form ────────────────────────────────────────────────────────────────
 
+interface ExamFormData {
+  name: string
+  exam_date: string
+  topics_per_draw: string
+  topics_to_develop: string
+  format: ExamFormatValue
+}
+
 function ExamForm({
   exam,
   onSave,
   onCreate,
 }: {
-  exam: { id: number; name: string; exam_date: string | null; topics_per_draw: number | null; topics_to_develop: number | null } | null
-  onSave: (id: number, data: { name: string; exam_date: string; topics_per_draw: string; topics_to_develop: string }) => Promise<void>
-  onCreate: (data: { name: string; exam_date: string; topics_per_draw: string; topics_to_develop: string }) => Promise<void>
+  exam: Exam | null
+  onSave: (id: number, data: ExamFormData) => Promise<void>
+  onCreate: (data: ExamFormData) => Promise<void>
 }) {
+  const examId = (exam?.exam_id ?? exam?.id) as number
   const [name, setName] = useState(exam?.name ?? '')
   const [examDate, setExamDate] = useState(exam?.exam_date ?? '')
   const [topicsPerDraw, setTopicsPerDraw] = useState(exam?.topics_per_draw?.toString() ?? '')
   const [topicsToDevelop, setTopicsToDevelop] = useState(exam?.topics_to_develop?.toString() ?? '')
+  const [format, setFormat] = useState<ExamFormatValue>(() => examFormatValueFrom(exam))
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
@@ -210,6 +223,7 @@ function ExamForm({
     setExamDate(exam?.exam_date ?? '')
     setTopicsPerDraw(exam?.topics_per_draw?.toString() ?? '')
     setTopicsToDevelop(exam?.topics_to_develop?.toString() ?? '')
+    setFormat(examFormatValueFrom(exam))
   }, [exam])
 
   async function handleSubmit(e: React.FormEvent) {
@@ -219,9 +233,9 @@ function ExamForm({
     setError('')
     setSaved(false)
     try {
-      const data = { name: name.trim(), exam_date: examDate, topics_per_draw: topicsPerDraw, topics_to_develop: topicsToDevelop }
+      const data = { name: name.trim(), exam_date: examDate, topics_per_draw: topicsPerDraw, topics_to_develop: topicsToDevelop, format }
       if (exam) {
-        await onSave(exam.id, data)
+        await onSave(examId, data)
       } else {
         await onCreate(data)
       }
@@ -270,30 +284,34 @@ function ExamForm({
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label className="block text-xs font-semibold text-on-surface-variant mb-1.5">Temas en el sorteo</label>
-          <input
-            type="number"
-            min="1"
-            value={topicsPerDraw}
-            onChange={(e) => setTopicsPerDraw(e.target.value)}
-            placeholder="3"
-            className="w-full bg-surface border border-outline-variant rounded-xl px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-colors"
-          />
+      <ExamFormatFields value={format} onChange={setFormat} />
+
+      {hasDevelopment(format.exam_format) && (
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-on-surface-variant mb-1.5">Temas en el sorteo</label>
+            <input
+              type="number"
+              min="1"
+              value={topicsPerDraw}
+              onChange={(e) => setTopicsPerDraw(e.target.value)}
+              placeholder="3"
+              className="w-full bg-surface border border-outline-variant rounded-xl px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-colors"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-on-surface-variant mb-1.5">Temas a desarrollar</label>
+            <input
+              type="number"
+              min="1"
+              value={topicsToDevelop}
+              onChange={(e) => setTopicsToDevelop(e.target.value)}
+              placeholder="1"
+              className="w-full bg-surface border border-outline-variant rounded-xl px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-colors"
+            />
+          </div>
         </div>
-        <div>
-          <label className="block text-xs font-semibold text-on-surface-variant mb-1.5">Temas a desarrollar</label>
-          <input
-            type="number"
-            min="1"
-            value={topicsToDevelop}
-            onChange={(e) => setTopicsToDevelop(e.target.value)}
-            placeholder="1"
-            className="w-full bg-surface border border-outline-variant rounded-xl px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-colors"
-          />
-        </div>
-      </div>
+      )}
 
       <button
         type="submit"
@@ -335,10 +353,7 @@ export function OposicionSettings() {
     )
   }
 
-  async function handleExamSave(
-    id: number,
-    data: { name: string; exam_date: string; topics_per_draw: string; topics_to_develop: string },
-  ) {
+  async function handleExamSave(id: number, data: ExamFormData) {
     await updateExamMutation({
       id,
       payload: {
@@ -346,21 +361,18 @@ export function OposicionSettings() {
         exam_date: data.exam_date || null,
         topics_per_draw: data.topics_per_draw ? parseInt(data.topics_per_draw, 10) : null,
         topics_to_develop: data.topics_to_develop ? parseInt(data.topics_to_develop, 10) : null,
+        ...examFormatPayload(data.format),
       },
     })
   }
 
-  async function handleExamCreate(data: {
-    name: string
-    exam_date: string
-    topics_per_draw: string
-    topics_to_develop: string
-  }) {
+  async function handleExamCreate(data: ExamFormData) {
     await createExamMutation({
       name: data.name,
       exam_date: data.exam_date || undefined,
       topics_per_draw: data.topics_per_draw ? parseInt(data.topics_per_draw, 10) : undefined,
       topics_to_develop: data.topics_to_develop ? parseInt(data.topics_to_develop, 10) : undefined,
+      ...examFormatPayload(data.format),
     })
   }
 
@@ -410,20 +422,14 @@ export function OposicionSettings() {
       <div className="bg-surface-container-lowest border border-outline-variant/50 rounded-2xl p-5">
         <h2 className="text-sm font-semibold text-on-surface-variant uppercase tracking-wide mb-4">Datos del examen</h2>
         <p className="text-xs text-on-surface-variant mb-4">
-          Configura los detalles de tu convocatoria: fecha, número de temas que se sortean y cuántos hay que desarrollar.
+          Configura los detalles de tu convocatoria: fecha, formato del examen y, según el formato, los temas del sorteo o las preguntas del test.
         </p>
 
         {loadingExams ? (
           <div className="text-sm text-outline text-center py-4">Cargando...</div>
         ) : (
           <ExamForm
-            exam={exam ? {
-              id: exam.exam_id as number,
-              name: exam.name as string,
-              exam_date: exam.exam_date as string | null,
-              topics_per_draw: exam.topics_per_draw as number | null,
-              topics_to_develop: exam.topics_to_develop as number | null,
-            } : null}
+            exam={exam}
             onSave={handleExamSave}
             onCreate={handleExamCreate}
           />

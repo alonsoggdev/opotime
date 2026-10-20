@@ -1,0 +1,43 @@
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { fetchTests, createTest, completeTest, deleteTest } from '../services/tests'
+import type { CompleteTestPayload, CreateTestPayload } from '../services/tests'
+import { QUESTIONS_KEY } from './useQuestions'
+import { TOPICS_KEY } from './useTopics'
+
+export const TESTS_KEY = ['tests'] as const
+
+export function useTests() {
+  return useQuery({
+    queryKey: TESTS_KEY,
+    queryFn: fetchTests,
+  })
+}
+
+export function useCreateTest() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: CreateTestPayload) => createTest(payload),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: TESTS_KEY }) },
+  })
+}
+
+export function useCompleteTest() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, payload }: { id: number; payload: CompleteTestPayload }) => completeTest(id, payload),
+    onSuccess: () => {
+      // La corrección cambia el historial, las estadísticas de cada pregunta y el SM-2 de los temas
+      void qc.invalidateQueries({ queryKey: TESTS_KEY })
+      void qc.invalidateQueries({ queryKey: QUESTIONS_KEY })
+      void qc.invalidateQueries({ queryKey: TOPICS_KEY })
+    },
+  })
+}
+
+export function useDeleteTest() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => deleteTest(id),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: TESTS_KEY }) },
+  })
+}

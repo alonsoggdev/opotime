@@ -1,0 +1,926 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useExams } from '../hooks/useExams'
+import { useTopics } from '../hooks/useTopics'
+import { useQuestions, useUpdateQuestion } from '../hooks/useQuestions'
+import { useTests, useCreateTest, useCompleteTest, useDeleteTest } from '../hooks/useTests'
+import { fetchTest } from '../services/tests'
+import { QuestionBank, QuestionLinkChip } from '../components/QuestionBank'
+import { TopicPicker } from '../components/TopicPicker'
+import { Countdown } from './MockExams'
+import { hasTest, penaltyLabel, toNumber } from '../utils/examFormat'
+import { navigate } from '../router'
+import type { AccuracyStat, TestAttempt, TestDetail, TestMode, TestQuestion, TestStats, UserTopic } from '../types'
+
+const LETTERS = 'abcdefghij'
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function formatScore(score: number | string | null): string {
+  return (toNumber(score) ?? 0).toLocaleString('es-ES', { maximumFractionDigits: 2 })
+}
+
+function formatDate(dateStr: string): string {
+  return new Intl.DateTimeFormat('es-ES', {
+    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+  }).format(new Date(dateStr.replace(' ', 'T')))
+}
+
+function pct(stat: AccuracyStat): number {
+  return stat.total > 0 ? Math.round((stat.correct / stat.total) * 100) : 0
+}
+
+function scoreColor(score: number | string | null): string {
+  const n = toNumber(score) ?? 0
+  if (n >= 7) return 'text-primary'
+  if (n >= 5) return 'text-secondary'
+  return 'text-error'
+}
+
+const MODE_LABEL: Record<TestMode, string> = {
+  full: 'Todo el temario',
+  topics: 'Temas elegidos',
+  failed: 'Falladas',
+}
+
+// Respuestas y fin del temporizador de un test en curso: se guardan en el navegador
+// para poder retomarlo si se recarga la página.
+function storageKey(testId: number) {
+  return `test_progress_${testId}`
+}
+
+function loadProgress(testId: number): { answers: Record<number, number[]>; endsAt: number | null } | null {
+  try {
+    const raw = localStorage.getItem(storageKey(testId))
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+function saveProgress(testId: number, answers: Record<number, number[]>, endsAt: number | null) {
+  try {
+    localStorage.setItem(storageKey(testId), JSON.stringify({ answers, endsAt }))
+  } catch {
+    // sin almacenamiento: el test sigue funcionando, solo no se puede retomar
+  }
+}
+
+function clearProgress(testId: number) {
+  try {
+    localStorage.removeItem(storageKey(testId))
+  } catch {
+    // ignorar
+  }
+}
+
+// ─── Estado de la vista ───────────────────────────────────────────────────────
+
+type View =
+  | { state: 'list' }
+  | { state: 'config' }
+  | { state: 'active'; detail: TestDetail; endsAt: number | null }
+  | { state: 'results'; detail: TestDetail }
+
+// ─── Configuración de un nuevo test ───────────────────────────────────────────
+
+function ConfigStep({
+  topics,
+  examQuestions,
+  examDuration,
+  onStart,
+  onCancel,
+}: {
+  topics: UserTopic[]
+  examQuestions: number | null
+  examDuration: number | null
+  onStart: (detail: TestDetail, endsAt: number | null) => void
+  onCancel: () => void
+}) {
+  const { data: questions = [] } = useQuestions()
+  const [selected, setSelected] = useState<Set<number>>(() => new Set(topics.map((t) => Number(t.topic_id))))
+  const [includeUntagged, setIncludeUntagged] = useState(true)
+  const [onlyFailed, setOnlyFailed] = useState(false)
+  const [count, setCount] = useState(() => String(Math.min(examQuestions ?? 20, Math.max(questions.length, 1))))
+  const [timed, setTimed] = useState(examDuration !== null)
+  const [duration, setDuration] = useState(String(examDuration ?? 30))
+  const { mutate, isPending, error } = useCreateTest()
+
+  const perTopic = useMemo(() => {
+    const map = new Map<number, number>()
+    questions.forEach((q) => { if (q.topic_id) map.set(Number(q.topic_id), (map.get(Number(q.topic_id)) ?? 0) + 1) })
+    return map
+  }, [questions])
+
+  // Temas de cada bloque, para incluir también las preguntas vinculadas solo al bloque
+  // cuando el bloque entero está seleccionado
+  const blockTopics = useMemo(() => {
+    const map = new Map<number, number[]>()
+    topics.forEach((t) => {
+      if (!t.category_id) return
+      const id = Number(t.category_id)
+      map.set(id, [...(map.get(id) ?? []), Number(t.topic_id)])
+    })
+    return map
+  }, [topics])
+
+  const fullBlocks = useMemo(
+    () => [...blockTopics.entries()].filter(([, ids]) => ids.every((id) => selected.has(id))).map(([id]) => id),
+    [blockTopics, selected],
+  )
+
+  const everything = includeUntagged && topics.every((t) => selected.has(Number(t.topic_id)))
+  const nothing = selected.size === 0 && !includeUntagged
+
+  // Preguntas disponibles con la selección actual (las falladas las calcula el servidor)
+  const available = useMemo(() => {
+    if (onlyFailed) return null
+    if (everything) return questions.length
+    const blocks = new Set(fullBlocks)
+    return questions.filter((q) => {
+      if (q.topic_id) return selected.has(Number(q.topic_id))
+      if (q.category_id) return blocks.has(Number(q.category_id))
+      return includeUntagged
+    }).length
+  }, [onlyFailed, everything, questions, selected, fullBlocks, includeUntagged])
+
+  const countNum = parseInt(count, 10)
+  const canStart = !nothing && countNum > 0 && (available === null || available > 0) && (!timed || parseInt(duration, 10) > 0)
+
+  function handleStart() {
+    const minutes = timed ? parseInt(duration, 10) : null
+    const mode: TestMode = onlyFailed ? 'failed' : everything ? 'full' : 'topics'
+    mutate(
+      {
+        mode,
+        question_count: countNum,
+        duration_minutes: minutes,
+        // Sin filtro si entra todo el banco
+        ...(everything ? {} : {
+          topic_ids: [...selected],
+          category_ids: fullBlocks,
+          include_untagged: includeUntagged,
+        }),
+      },
+      { onSuccess: (detail) => onStart(detail, minutes ? Date.now() + minutes * 60_000 : null) },
+    )
+  }
+
+  return (
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 py-8 space-y-7">
+      <div className="flex items-center gap-3">
+        <button type="button" onClick={onCancel} className="text-outline hover:text-on-surface transition-colors">
+          <span className="material-symbols-outlined">arrow_back</span>
+        </button>
+        <h2 className="text-2xl font-extrabold font-headline text-on-surface">Nuevo test</h2>
+      </div>
+
+      <TopicPicker
+        topics={topics}
+        selected={selected}
+        onChange={setSelected}
+        renderMeta={(t) => {
+          const n = perTopic.get(Number(t.topic_id)) ?? 0
+          return <span className={`text-xs shrink-0 ${n === 0 ? 'text-outline' : 'text-on-surface-variant'}`}>{n} preg.</span>
+        }}
+        extra={
+          <label className="flex items-center gap-3 px-4 py-2.5 cursor-pointer hover:bg-surface-container-low select-none">
+            <input type="checkbox" checked={includeUntagged} onChange={() => setIncludeUntagged(!includeUntagged)} className="w-4 h-4 accent-primary shrink-0" />
+            <span className="text-sm text-on-surface-variant italic flex-1">Preguntas sin tema</span>
+            <span className="text-xs text-on-surface-variant shrink-0">
+              {questions.filter((q) => !q.topic_id && !q.category_id).length} preg.
+            </span>
+          </label>
+        }
+      />
+
+      <label className="flex items-start gap-3 rounded-xl border border-outline-variant/60 px-4 py-3 cursor-pointer hover:bg-surface-container-low select-none">
+        <input type="checkbox" checked={onlyFailed} onChange={() => setOnlyFailed(!onlyFailed)} className="mt-0.5 w-4 h-4 accent-primary shrink-0" />
+        <span>
+          <span className="block text-sm font-semibold text-on-surface">Solo preguntas falladas</span>
+          <span className="block text-xs text-on-surface-variant">Las que fallaste o dejaste en blanco la última vez que te salieron</span>
+        </span>
+      </label>
+
+      <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-1.5">
+          <label className="block text-sm font-semibold text-on-surface">Nº de preguntas</label>
+          <input
+            type="number"
+            min="1"
+            value={count}
+            onChange={(e) => setCount(e.target.value)}
+            className="w-full bg-surface border border-outline-variant rounded-xl px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary"
+          />
+          {available !== null && (
+            <p className={`text-xs ${available === 0 ? 'text-error' : 'text-on-surface-variant'}`}>
+              {available} disponibles{countNum > available && available > 0 ? ` · se usarán ${available}` : ''}
+            </p>
+          )}
+        </div>
+        <div className="space-y-1.5">
+          <label className="flex items-center gap-2 text-sm font-semibold text-on-surface">
+            <input type="checkbox" checked={timed} onChange={() => setTimed(!timed)} className="w-4 h-4 accent-primary" />
+            Tiempo límite (min)
+          </label>
+          <input
+            type="number"
+            min="1"
+            value={duration}
+            disabled={!timed}
+            onChange={(e) => setDuration(e.target.value)}
+            className="w-full bg-surface border border-outline-variant rounded-xl px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary disabled:opacity-40"
+          />
+        </div>
+      </div>
+
+      {nothing && <p className="text-xs text-error">Elige al menos un tema.</p>}
+      {error && <p className="text-sm text-error">{error.message}</p>}
+
+      <button
+        type="button"
+        onClick={handleStart}
+        disabled={!canStart || isPending}
+        className="signature-gradient w-full py-3 rounded-xl text-on-primary font-bold tracking-wide transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none flex items-center justify-center gap-2"
+      >
+        {isPending ? 'Preparando…' : 'Empezar test'}
+        {!isPending && <span className="material-symbols-outlined text-base">play_arrow</span>}
+      </button>
+    </div>
+  )
+}
+
+// ─── Realización del test ─────────────────────────────────────────────────────
+
+function ActiveStep({
+  detail,
+  endsAt,
+  onFinished,
+  onExit,
+}: {
+  detail: TestDetail
+  endsAt: number | null
+  onFinished: (detail: TestDetail) => void
+  onExit: () => void
+}) {
+  const testId = Number(detail.test.id)
+  const questions = detail.questions
+  const [answers, setAnswers] = useState<Record<number, number[]>>(() => loadProgress(testId)?.answers ?? {})
+  const [index, setIndex] = useState(0)
+  const [showGrid, setShowGrid] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const [timeUp, setTimeUp] = useState(false)
+  const { mutate, isPending, error } = useCompleteTest()
+
+  useEffect(() => { saveProgress(testId, answers, endsAt) }, [testId, answers, endsAt])
+
+  const submit = useCallback(() => {
+    mutate(
+      {
+        id: testId,
+        payload: {
+          answers: questions.map((q) => ({ question_id: Number(q.question_id), option_ids: answers[Number(q.question_id)] ?? [] })),
+        },
+      },
+      {
+        onSuccess: (result) => {
+          clearProgress(testId)
+          onFinished(result)
+        },
+      },
+    )
+  }, [mutate, testId, questions, answers, onFinished])
+
+  const handleTimeUp = useCallback(() => setTimeUp(true), [])
+
+  // Al agotarse el tiempo se corrige automáticamente, como en el examen real
+  useEffect(() => {
+    if (timeUp && !isPending) submit()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timeUp])
+
+  const q = questions[index]
+  const qid = Number(q.question_id)
+  const selected = answers[qid] ?? []
+  const answeredCount = questions.filter((x) => (answers[Number(x.question_id)] ?? []).length > 0).length
+  const blankCount = questions.length - answeredCount
+
+  function choose(optionId: number) {
+    setAnswers((prev) => {
+      const current = prev[qid] ?? []
+      let next: number[]
+      if (q.is_multiple) {
+        next = current.includes(optionId) ? current.filter((id) => id !== optionId) : [...current, optionId]
+      } else {
+        // Pulsar la opción marcada la desmarca (para dejarla en blanco)
+        next = current.includes(optionId) ? [] : [optionId]
+      }
+      return { ...prev, [qid]: next }
+    })
+  }
+
+  return (
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+      {/* Barra superior */}
+      <div className="flex items-center gap-3 bg-surface-container-lowest rounded-xl px-4 py-3">
+        <button type="button" onClick={onExit} title="Salir (podrás continuar después)" className="text-outline hover:text-on-surface transition-colors">
+          <span className="material-symbols-outlined">close</span>
+        </button>
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-semibold text-on-surface">Pregunta {index + 1} de {questions.length}</p>
+          <p className="text-xs text-on-surface-variant">{answeredCount} respondidas · {blankCount} en blanco</p>
+        </div>
+        {endsAt !== null && <Countdown endsAt={endsAt} onFinish={handleTimeUp} size="sm" />}
+      </div>
+
+      <div className="h-1.5 rounded-full bg-surface-container overflow-hidden">
+        <div className="h-full bg-primary transition-all" style={{ width: `${(answeredCount / questions.length) * 100}%` }} />
+      </div>
+
+      {/* Pregunta */}
+      <div className="bg-surface-container-lowest rounded-2xl p-5 sm:p-6 space-y-4">
+        <p className="text-base font-semibold text-on-surface whitespace-pre-line">
+          <span className="text-primary/50 font-black mr-2">{index + 1}.</span>
+          {q.statement ?? '(pregunta eliminada)'}
+        </p>
+        {q.is_multiple && (
+          <p className="text-xs font-semibold text-tertiary flex items-center gap-1">
+            <span className="material-symbols-outlined text-sm">done_all</span>
+            Varias respuestas correctas: marca todas
+          </p>
+        )}
+        <div className="space-y-2">
+          {q.options.map((o, i) => {
+            const isSel = selected.includes(Number(o.id))
+            return (
+              <button
+                key={o.id}
+                type="button"
+                onClick={() => choose(Number(o.id))}
+                className={`w-full flex items-start gap-3 text-left rounded-xl border px-4 py-3 transition-all active:scale-[0.99] ${
+                  isSel ? 'border-primary bg-primary/5' : 'border-outline-variant/60 hover:bg-surface-container-low'
+                }`}
+              >
+                <span className={`w-7 h-7 shrink-0 ${q.is_multiple ? 'rounded-md' : 'rounded-full'} flex items-center justify-center text-xs font-bold ${
+                  isSel ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface-variant'
+                }`}>
+                  {isSel ? <span className="material-symbols-outlined text-base">check</span> : LETTERS[i]}
+                </span>
+                <span className="text-sm text-on-surface pt-1">{o.text}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* Navegación */}
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setIndex(index - 1)}
+          disabled={index === 0}
+          className="flex items-center gap-1 px-4 py-2.5 rounded-xl text-sm font-semibold bg-surface-container text-on-surface hover:bg-surface-container-high disabled:opacity-40"
+        >
+          <span className="material-symbols-outlined text-base">chevron_left</span>
+          Anterior
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowGrid(!showGrid)}
+          className="flex-1 flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl text-sm font-semibold text-on-surface-variant hover:bg-surface-container-low"
+        >
+          <span className="material-symbols-outlined text-base">grid_view</span>
+          <span className="hidden sm:inline">Ver todas</span>
+        </button>
+        {index < questions.length - 1 ? (
+          <button
+            type="button"
+            onClick={() => setIndex(index + 1)}
+            className="flex items-center gap-1 px-4 py-2.5 rounded-xl text-sm font-semibold bg-surface-container text-on-surface hover:bg-surface-container-high"
+          >
+            Siguiente
+            <span className="material-symbols-outlined text-base">chevron_right</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            className="flex items-center gap-1 px-4 py-2.5 rounded-xl text-sm font-bold signature-gradient text-on-primary"
+          >
+            Corregir
+            <span className="material-symbols-outlined text-base">check</span>
+          </button>
+        )}
+      </div>
+
+      {showGrid && (
+        <div className="grid grid-cols-8 sm:grid-cols-10 gap-1.5">
+          {questions.map((x, i) => {
+            const answered = (answers[Number(x.question_id)] ?? []).length > 0
+            return (
+              <button
+                key={x.question_id}
+                type="button"
+                onClick={() => { setIndex(i); setShowGrid(false) }}
+                className={`aspect-square rounded-lg text-xs font-bold transition-all ${
+                  i === index
+                    ? 'ring-2 ring-primary'
+                    : ''
+                } ${answered ? 'bg-primary/15 text-primary' : 'bg-surface-container text-on-surface-variant'}`}
+              >
+                {i + 1}
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={() => setConfirming(true)}
+        className="w-full py-3 rounded-xl font-bold border-2 border-primary text-primary hover:bg-primary/5 transition-all active:scale-95 flex items-center justify-center gap-2"
+      >
+        <span className="material-symbols-outlined text-base">fact_check</span>
+        Terminar y corregir
+      </button>
+
+      {(confirming || timeUp) && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
+          <div className="bg-surface rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-4 text-center">
+            {timeUp ? (
+              <>
+                <span className="material-symbols-outlined text-5xl text-error">timer_off</span>
+                <p className="font-headline font-bold text-lg text-on-surface">¡Tiempo agotado!</p>
+                <p className="text-sm text-on-surface-variant">{isPending ? 'Corrigiendo tu test…' : 'Corrigiendo con las respuestas que llevabas.'}</p>
+                {error && (
+                  <>
+                    <p className="text-sm text-error">{error.message}</p>
+                    <button type="button" onClick={submit} className="signature-gradient text-on-primary font-bold text-sm px-6 py-2.5 rounded-xl">Reintentar</button>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="font-headline font-bold text-lg text-on-surface">¿Corregir el test?</p>
+                <p className="text-sm text-on-surface-variant">
+                  {blankCount > 0
+                    ? `Te quedan ${blankCount} ${blankCount === 1 ? 'pregunta' : 'preguntas'} en blanco. Las preguntas en blanco no restan.`
+                    : 'Has respondido todas las preguntas.'}
+                </p>
+                {error && <p className="text-sm text-error">{error.message}</p>}
+                <div className="flex gap-3">
+                  <button type="button" onClick={() => setConfirming(false)} className="flex-1 py-2.5 rounded-xl border border-outline-variant text-sm font-semibold text-on-surface-variant">
+                    Seguir
+                  </button>
+                  <button type="button" onClick={submit} disabled={isPending} className="flex-1 signature-gradient text-on-primary font-bold text-sm py-2.5 rounded-xl disabled:opacity-50">
+                    {isPending ? 'Corrigiendo…' : 'Corregir'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ─── Corrección ───────────────────────────────────────────────────────────────
+
+function QuestionReview({ q, n, topics }: { q: TestQuestion; n: number; topics: UserTopic[] }) {
+  const update = useUpdateQuestion()
+  const [linked, setLinked] = useState<UserTopic | null>(null)
+  const selected = new Set(q.selected_option_ids.map(Number))
+  const resultStyle = {
+    correct: { label: 'Acierto', cls: 'bg-primary/10 text-primary', icon: 'check_circle' },
+    wrong:   { label: 'Fallo',   cls: 'bg-error/10 text-error', icon: 'cancel' },
+    blank:   { label: 'En blanco', cls: 'bg-surface-container-high text-on-surface-variant', icon: 'radio_button_unchecked' },
+  }[q.result ?? 'blank']
+
+  function assignTopic(topicId: number) {
+    const topic = topics.find((t) => Number(t.topic_id) === topicId) ?? null
+    update.mutate(
+      { id: Number(q.question_id), payload: { topic_id: topicId } },
+      { onSuccess: () => setLinked(topic) },
+    )
+  }
+
+  const untagged = !q.topic_id && !q.category_id && !linked
+
+  return (
+    <div className="bg-surface-container-lowest rounded-xl px-4 py-4 space-y-3">
+      <div className="flex items-start gap-3">
+        <span className="text-primary/50 font-black text-sm shrink-0 pt-0.5">{n}.</span>
+        <p className="flex-1 text-sm font-semibold text-on-surface whitespace-pre-line">{q.statement ?? '(pregunta eliminada)'}</p>
+        <span className={`shrink-0 flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-full ${resultStyle.cls}`}>
+          <span className="material-symbols-outlined text-sm">{resultStyle.icon}</span>
+          {resultStyle.label}
+        </span>
+      </div>
+
+      <ul className="space-y-1.5">
+        {q.options.map((o, i) => {
+          const isCorrect = Number(o.is_correct) === 1
+          const isSel = selected.has(Number(o.id))
+          const cls = isCorrect
+            ? 'border-primary/40 bg-primary/5 text-on-surface'
+            : isSel
+              ? 'border-error/40 bg-error/5 text-on-surface'
+              : 'border-transparent text-on-surface-variant'
+          return (
+            <li key={o.id} className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${cls}`}>
+              <span className="font-bold shrink-0">{LETTERS[i]})</span>
+              <span className="flex-1">{o.text}</span>
+              {isSel && (
+                <span className={`material-symbols-outlined text-base shrink-0 ${isCorrect ? 'text-primary' : 'text-error'}`}>
+                  {isCorrect ? 'check' : 'close'}
+                </span>
+              )}
+              {!isSel && isCorrect && <span className="text-xs font-semibold text-primary shrink-0">correcta</span>}
+            </li>
+          )
+        })}
+      </ul>
+
+      {q.explanation && (
+        <p className="text-xs text-on-surface-variant bg-surface-container-low rounded-lg px-3 py-2 whitespace-pre-line">
+          <strong className="text-on-surface">Explicación:</strong> {q.explanation}
+        </p>
+      )}
+
+      {untagged ? (
+        q.statement !== null && topics.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-on-surface-variant">¿De qué tema es?</span>
+            <select
+              defaultValue=""
+              disabled={update.isPending}
+              onChange={(e) => e.target.value && assignTopic(Number(e.target.value))}
+              className="flex-1 min-w-[10rem] bg-surface border border-outline-variant rounded-lg px-2 py-1.5 text-xs text-on-surface focus:outline-none focus:border-primary"
+            >
+              <option value="">Elegir tema…</option>
+              {topics.map((t) => <option key={t.topic_id} value={Number(t.topic_id)}>{t.topic_number}. {t.title}</option>)}
+            </select>
+          </div>
+        )
+      ) : (
+        <div className="flex items-center gap-2">
+          <QuestionLinkChip
+            question={linked
+              ? { topic_id: Number(linked.topic_id), topic_number: linked.topic_number, topic_title: linked.title, category_name: null }
+              : { topic_id: q.topic_id, topic_number: q.topic_number, topic_title: q.topic_title, category_name: null }}
+          />
+          {linked && <span className="text-xs text-on-surface-variant">Contará para tus repasos en los próximos tests</span>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ResultsStep({ detail, topics, onBack }: { detail: TestDetail; topics: UserTopic[]; onBack: () => void }) {
+  const [onlyFailed, setOnlyFailed] = useState(false)
+  const t = detail.test
+  const topicName = useMemo(() => new Map(topics.map((x) => [Number(x.topic_id), `T${x.topic_number} · ${x.title}`])), [topics])
+  const untaggedCount = detail.questions.filter((q) => !q.topic_id && q.statement !== null).length
+  const summary = detail.topic_summary ?? null
+  const applied = summary?.filter((s) => s.applied) ?? []
+  const notApplied = summary?.filter((s) => !s.applied) ?? []
+
+  const shown = detail.questions
+    .map((q, i) => ({ q, n: i + 1 }))
+    .filter(({ q }) => !onlyFailed || q.result !== 'correct')
+
+  return (
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <div className="flex items-center gap-3">
+        <button type="button" onClick={onBack} className="text-outline hover:text-on-surface transition-colors">
+          <span className="material-symbols-outlined">arrow_back</span>
+        </button>
+        <h2 className="text-2xl font-extrabold font-headline text-on-surface">Resultado</h2>
+        <span className="text-xs text-on-surface-variant ml-auto">{t.completed_at ? formatDate(t.completed_at) : ''}</span>
+      </div>
+
+      {/* Nota */}
+      <div className="bg-surface-container-lowest rounded-2xl p-6 text-center space-y-3">
+        <p className={`text-6xl font-black font-headline tracking-tighter ${scoreColor(t.score)}`}>
+          {formatScore(t.score)}<span className="text-2xl text-on-surface-variant font-bold"> / 10</span>
+        </p>
+        <div className="flex justify-center gap-2 flex-wrap text-xs font-bold">
+          <span className="px-2.5 py-1 rounded-full bg-primary/10 text-primary">{t.correct_count} aciertos</span>
+          <span className="px-2.5 py-1 rounded-full bg-error/10 text-error">{t.wrong_count} fallos</span>
+          <span className="px-2.5 py-1 rounded-full bg-surface-container-high text-on-surface-variant">{t.blank_count} en blanco</span>
+        </div>
+        <p className="text-xs text-on-surface-variant">{t.question_count} preguntas · {penaltyLabel(t.penalty)}</p>
+      </div>
+
+      {/* Efecto en el plan de repasos (solo justo tras corregir) */}
+      {summary && (
+        <div className="bg-surface-container-lowest rounded-2xl p-5 space-y-3">
+          <p className="text-sm font-semibold text-on-surface flex items-center gap-2">
+            <span className="material-symbols-outlined text-primary text-lg">event_repeat</span>
+            Tu plan de repasos
+          </p>
+          {applied.length > 0 ? (
+            <ul className="space-y-1.5">
+              {applied.map((s) => (
+                <li key={s.topic_id} className="flex items-center gap-2 text-sm">
+                  <span className="flex-1 truncate text-on-surface">{topicName.get(s.topic_id) ?? `Tema ${s.topic_id}`}</span>
+                  <span className="text-xs text-on-surface-variant shrink-0">{s.correct}/{s.total}</span>
+                  <span className={`text-xs font-bold shrink-0 ${(s.sm2_score ?? 0) >= 3 ? 'text-primary' : 'text-error'}`}>
+                    {(s.sm2_score ?? 0) >= 3 ? 'repaso aplazado' : 'repaso adelantado'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-on-surface-variant">Este test no ha cambiado tu plan de repasos.</p>
+          )}
+          {notApplied.length > 0 && (
+            <p className="text-xs text-on-surface-variant">
+              {notApplied.length} {notApplied.length === 1 ? 'tema tenía' : 'temas tenían'} menos de 3 preguntas en el test y no se han ajustado.
+            </p>
+          )}
+          {untaggedCount > 0 && (
+            <p className="text-xs text-on-surface-variant">
+              {untaggedCount} {untaggedCount === 1 ? 'pregunta sin tema solo ha contado' : 'preguntas sin tema solo han contado'} para la nota. Puedes asignarles un tema abajo.
+            </p>
+          )}
+        </div>
+      )}
+
+      <div className="flex items-center justify-between">
+        <p className="text-sm font-semibold text-on-surface">Corrección</p>
+        <label className="flex items-center gap-2 text-sm text-on-surface-variant cursor-pointer select-none">
+          <input type="checkbox" checked={onlyFailed} onChange={() => setOnlyFailed(!onlyFailed)} className="w-4 h-4 accent-primary" />
+          Solo fallos y blancos
+        </label>
+      </div>
+
+      <div className="space-y-3">
+        {shown.map(({ q, n }) => <QuestionReview key={q.question_id} q={q} n={n} topics={topics} />)}
+        {shown.length === 0 && <p className="text-sm text-on-surface-variant text-center py-6">¡Sin fallos!</p>}
+      </div>
+    </div>
+  )
+}
+
+// ─── Historial y estadísticas ─────────────────────────────────────────────────
+
+function StatsPanel({ tests, stats }: { tests: TestAttempt[]; stats: TestStats }) {
+  const completed = tests.filter((t) => t.status === 'completed')
+  if (completed.length === 0) return null
+
+  const last5 = completed.slice(0, 5)
+  const avg = last5.reduce((sum, t) => sum + (toNumber(t.score) ?? 0), 0) / last5.length
+  const weakest = stats.by_topic
+    .filter((s) => s.total >= 3)
+    .sort((a, b) => pct(a) - pct(b))
+    .slice(0, 5)
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-3 gap-2">
+        {[
+          { label: 'Última nota', value: formatScore(completed[0].score), cls: scoreColor(completed[0].score) },
+          { label: 'Media últimos 5', value: formatScore(avg), cls: scoreColor(avg) },
+          { label: 'Tests hechos', value: String(completed.length), cls: 'text-on-surface' },
+        ].map((s) => (
+          <div key={s.label} className="bg-surface-container-lowest rounded-xl px-3 py-3 text-center">
+            <p className={`text-2xl font-black font-headline ${s.cls}`}>{s.value}</p>
+            <p className="text-xs text-on-surface-variant">{s.label}</p>
+          </div>
+        ))}
+      </div>
+
+      {(stats.by_category.length > 0 || weakest.length > 0) && (
+        <div className="bg-surface-container-lowest rounded-xl px-4 py-4 space-y-4">
+          {stats.by_category.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs font-bold uppercase tracking-wide text-on-surface-variant">Aciertos por bloque</p>
+              {stats.by_category.map((c) => (
+                <div key={c.category_id} className="space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-on-surface truncate">{c.category_name ?? 'Bloque'}</span>
+                    <span className="text-on-surface-variant shrink-0 ml-2">{pct(c)}% · {c.total} resp.</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-surface-container overflow-hidden">
+                    <div className="h-full bg-primary" style={{ width: `${pct(c)}%` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {weakest.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-xs font-bold uppercase tracking-wide text-on-surface-variant">Temas más flojos</p>
+              {weakest.map((s) => (
+                <div key={s.topic_id} className="flex items-center gap-2 text-sm">
+                  <span className="text-xs font-black text-primary/50 w-6 shrink-0">{s.topic_number}</span>
+                  <span className="flex-1 truncate text-on-surface">{s.topic_title}</span>
+                  <span className="text-xs font-bold text-error shrink-0">{pct(s)}%</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function TestCard({ test, onOpen, onDiscard }: { test: TestAttempt; onOpen: () => void; onDiscard: () => void }) {
+  const done = test.status === 'completed'
+  return (
+    <div className="bg-surface-container-lowest rounded-xl px-5 py-4 flex items-center gap-4 transition-all hover:shadow-md">
+      <button type="button" onClick={onOpen} className="flex-1 min-w-0 flex items-center gap-4 text-left">
+        <div className={`w-14 text-center shrink-0 ${done ? scoreColor(test.score) : 'text-on-surface-variant'}`}>
+          {done
+            ? <p className="text-2xl font-black font-headline">{formatScore(test.score)}</p>
+            : <span className="material-symbols-outlined text-3xl">pending</span>}
+        </div>
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-on-surface">
+            {MODE_LABEL[test.mode]} · {test.question_count} preguntas
+          </p>
+          <p className="text-xs text-on-surface-variant">
+            {formatDate(test.created_at)}
+            {done && ` · ${test.correct_count} ✓ ${test.wrong_count} ✗ ${test.blank_count} –`}
+            {!done && ' · En curso, pulsa para continuar'}
+          </p>
+        </div>
+      </button>
+      <button type="button" onClick={onDiscard} title="Eliminar" className="text-outline hover:text-error transition-colors shrink-0">
+        <span className="material-symbols-outlined text-lg">delete</span>
+      </button>
+    </div>
+  )
+}
+
+// ─── Página principal ─────────────────────────────────────────────────────────
+
+export function Tests() {
+  const { data: examsData, isLoading: examsLoading } = useExams()
+  const { data: topicsData } = useTopics()
+  const { data: questions = [], isLoading: questionsLoading } = useQuestions()
+  const { data: testsData, isLoading: testsLoading } = useTests()
+  const deleteTest = useDeleteTest()
+  const [tab, setTab] = useState<'tests' | 'questions'>(() =>
+    new URLSearchParams(window.location.search).get('tab') === 'preguntas' ? 'questions' : 'tests',
+  )
+  const [view, setView] = useState<View>({ state: 'list' })
+  const [opening, setOpening] = useState(false)
+
+  const topics = useMemo(() => topicsData?.topics ?? [], [topicsData])
+  const exam = examsData?.exams[0] ?? null
+  const examQuestions = toNumber(exam?.test_question_count)
+  const examDuration = toNumber(exam?.test_duration_minutes)
+  const examOptions = toNumber(exam?.test_options_count) ?? 4
+  const tests = testsData?.tests ?? []
+
+  const finish = useCallback((detail: TestDetail) => setView({ state: 'results', detail }), [])
+
+  async function openTest(test: TestAttempt) {
+    setOpening(true)
+    try {
+      const detail = await fetchTest(Number(test.id))
+      if (detail.test.status === 'completed') {
+        setView({ state: 'results', detail })
+      } else {
+        const saved = loadProgress(Number(test.id))
+        const minutes = toNumber(detail.test.duration_minutes)
+        // Si no hay progreso guardado en este navegador, el temporizador vuelve a empezar
+        const endsAt = saved?.endsAt ?? (minutes ? Date.now() + minutes * 60_000 : null)
+        setView({ state: 'active', detail, endsAt })
+      }
+    } finally {
+      setOpening(false)
+    }
+  }
+
+  async function discard(test: TestAttempt) {
+    const msg = test.status === 'completed'
+      ? '¿Eliminar este test del historial? Los ajustes que hizo en tu plan de repasos se mantienen.'
+      : '¿Descartar este test en curso?'
+    if (!window.confirm(msg)) return
+    await deleteTest.mutateAsync(Number(test.id))
+    clearProgress(Number(test.id))
+  }
+
+  if (view.state === 'config') {
+    return (
+      <ConfigStep
+        topics={topics}
+        examQuestions={examQuestions}
+        examDuration={examDuration}
+        onStart={(detail, endsAt) => setView({ state: 'active', detail, endsAt })}
+        onCancel={() => setView({ state: 'list' })}
+      />
+    )
+  }
+
+  if (view.state === 'active') {
+    return (
+      <ActiveStep
+        detail={view.detail}
+        endsAt={view.endsAt}
+        onFinished={finish}
+        onExit={() => setView({ state: 'list' })}
+      />
+    )
+  }
+
+  if (view.state === 'results') {
+    return <ResultsStep detail={view.detail} topics={topics} onBack={() => setView({ state: 'list' })} />
+  }
+
+  const isLoading = examsLoading || testsLoading || questionsLoading
+
+  return (
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 py-8">
+      <div className="flex items-start justify-between gap-4 mb-6">
+        <div>
+          <h1 className="text-3xl font-extrabold font-headline text-on-surface tracking-tight">Tests</h1>
+          {exam && hasTest(exam.exam_format) ? (
+            <p className="text-sm text-on-surface-variant mt-1">
+              {[
+                examQuestions && `${examQuestions} preguntas`,
+                examDuration && `${examDuration} min`,
+                penaltyLabel(exam.test_penalty),
+              ].filter(Boolean).join(' · ')}
+            </p>
+          ) : (
+            <button type="button" onClick={() => navigate('/oposicion')} className="text-sm text-primary hover:underline underline-offset-4 mt-1 text-left">
+              Configura el ejercicio tipo test de tu examen
+            </button>
+          )}
+        </div>
+        {tab === 'tests' && (
+          <button
+            type="button"
+            onClick={() => setView({ state: 'config' })}
+            disabled={questions.length === 0}
+            title={questions.length === 0 ? 'Añade preguntas a tu banco primero' : undefined}
+            className="signature-gradient text-on-primary font-bold px-4 py-2.5 rounded-xl transition-all hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none flex items-center gap-2 text-sm shrink-0"
+          >
+            <span className="material-symbols-outlined text-base">add</span>
+            Nuevo test
+          </button>
+        )}
+      </div>
+
+      <div className="flex rounded-xl overflow-hidden border border-outline-variant/50 mb-6">
+        {([
+          { key: 'tests' as const, label: 'Simulacros', icon: 'quiz' },
+          { key: 'questions' as const, label: `Preguntas (${questions.length})`, icon: 'help_center' },
+        ]).map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setTab(t.key)}
+            className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-sm font-semibold transition-all ${
+              tab === t.key ? 'bg-primary/10 text-primary border-b-2 border-primary' : 'text-on-surface-variant hover:bg-surface-container-low'
+            }`}
+          >
+            <span className="material-symbols-outlined text-base">{t.icon}</span>
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'questions' ? (
+        <QuestionBank defaultOptions={examOptions} />
+      ) : isLoading ? (
+        <div className="space-y-2 animate-pulse">
+          {Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-20 bg-surface-container rounded-xl" />)}
+        </div>
+      ) : questions.length === 0 && tests.length === 0 ? (
+        <div className="flex flex-col items-center py-16 text-center">
+          <span className="material-symbols-outlined text-7xl text-primary/20 mb-4">quiz</span>
+          <p className="text-lg font-bold text-on-surface">Empieza creando tu banco de preguntas</p>
+          <p className="text-sm text-on-surface-variant mt-1 max-w-sm">
+            Con tus preguntas podrás hacer simulacros del examen tipo test. Las que vincules a un tema ajustarán tu plan de repasos.
+          </p>
+          <button
+            type="button"
+            onClick={() => setTab('questions')}
+            className="mt-5 signature-gradient text-on-primary font-bold text-sm px-5 py-2.5 rounded-xl"
+          >
+            Añadir preguntas
+          </button>
+        </div>
+      ) : (
+        <div className={`space-y-6 ${opening ? 'opacity-60 pointer-events-none' : ''}`}>
+          {testsData && <StatsPanel tests={tests} stats={testsData.stats} />}
+          {tests.length === 0 ? (
+            <p className="text-sm text-on-surface-variant text-center py-10">Aún no has hecho ningún test.</p>
+          ) : (
+            <div className="space-y-2">
+              {tests.map((t) => (
+                <TestCard key={t.id} test={t} onOpen={() => openTest(t)} onDiscard={() => discard(t)} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

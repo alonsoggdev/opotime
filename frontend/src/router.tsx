@@ -4,6 +4,7 @@ import { AppShell } from './components/AppShell'
 import { Dashboard } from './pages/Dashboard'
 import { Topics } from './pages/Topics'
 import { MockExams } from './pages/MockExams'
+import { Tests } from './pages/Tests'
 import { Help } from './pages/Help'
 import { Settings } from './pages/Settings'
 import { Login } from './pages/Login'
@@ -120,6 +121,10 @@ export function AppRouter() {
 
   if (pathname === '/mock-exams') {
     return <AppShell><MockExams /></AppShell>
+  }
+
+  if (pathname === '/tests') {
+    return <AppShell><Tests /></AppShell>
   }
 
   if (pathname === '/help') {

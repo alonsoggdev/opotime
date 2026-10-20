@@ -2,11 +2,14 @@ import type { ReactNode } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { navigate, usePathname } from '../router'
 import { WhatsNewModal } from './WhatsNewModal'
+import { useExams } from '../hooks/useExams'
+import { hasDevelopment, hasTest } from '../utils/examFormat'
 
 const NAV = [
   { label: 'Hoy',        icon: 'today',           path: '/dashboard'  },
   { label: 'Temas',      icon: 'menu_book',        path: '/topics'     },
   { label: 'Simulacros', icon: 'quiz',             path: '/mock-exams' },
+  { label: 'Tests',      icon: 'checklist',        path: '/tests'      },
   { label: 'Oposición',  icon: 'school',           path: '/oposicion'  },
   { label: 'Ayuda',      icon: 'help',             path: '/help'       },
   { label: 'Ajustes',    icon: 'manage_accounts',  path: '/settings'   },
@@ -15,6 +18,15 @@ const NAV = [
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth()
   const pathname = usePathname()
+  const { data: examsData } = useExams()
+
+  // Los simulacros de desarrollo y los tests solo se muestran si el formato del examen los incluye
+  const examFormat = examsData?.exams[0]?.exam_format
+  const nav = NAV.filter((item) => {
+    if (item.path === '/mock-exams') return hasDevelopment(examFormat)
+    if (item.path === '/tests') return hasTest(examFormat) || pathname === '/tests'
+    return true
+  })
 
   async function handleLogout() {
     await logout()
@@ -37,7 +49,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
 
         <nav className="flex-1 p-3 space-y-0.5">
-          {NAV.map((item) => {
+          {nav.map((item) => {
             const active = isActive(item.path)
             return (
               <button
@@ -98,7 +110,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
           {/* Tabs */}
           <div className="flex">
-            {NAV.map((item) => {
+            {nav.map((item) => {
               const active = isActive(item.path)
               return (
                 <button
