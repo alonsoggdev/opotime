@@ -7,9 +7,9 @@ import { fetchTest } from '../services/tests'
 import { QuestionBank, QuestionLinkChip } from '../components/QuestionBank'
 import { TopicPicker } from '../components/TopicPicker'
 import { Countdown } from './MockExams'
-import { hasTest, penaltyLabel, toNumber } from '../utils/examFormat'
+import { blocksFromTopics, hasTest, parseDistribution, penaltyLabel, toNumber } from '../utils/examFormat'
 import { navigate } from '../router'
-import type { AccuracyStat, TestAttempt, TestDetail, TestMode, TestQuestion, TestStats, UserTopic } from '../types'
+import type { AccuracyStat, TestAttempt, TestBlockGroup, TestDetail, TestMode, TestQuestion, TestStats, UserTopic } from '../types'
 
 const LETTERS = 'abcdefghij'
 
@@ -37,6 +37,7 @@ function scoreColor(score: number | string | null): string {
 }
 
 const MODE_LABEL: Record<TestMode, string> = {
+  exam: 'Como el examen real',
   full: 'Todo el temario',
   topics: 'Temas elegidos',
   failed: 'Falladas',
@@ -87,16 +88,20 @@ function ConfigStep({
   topics,
   examQuestions,
   examDuration,
+  distribution,
   onStart,
   onCancel,
 }: {
   topics: UserTopic[]
   examQuestions: number | null
   examDuration: number | null
+  // Reparto por bloques del examen real (vacío si no hay)
+  distribution: TestBlockGroup[]
   onStart: (detail: TestDetail, endsAt: number | null) => void
   onCancel: () => void
 }) {
   const { data: questions = [] } = useQuestions()
+  const [asExam, setAsExam] = useState(distribution.length > 0)
   const [selected, setSelected] = useState<Set<number>>(() => new Set(topics.map((t) => Number(t.topic_id))))
   const [includeUntagged, setIncludeUntagged] = useState(true)
   const [onlyFailed, setOnlyFailed] = useState(false)
@@ -143,19 +148,38 @@ function ConfigStep({
     }).length
   }, [onlyFailed, everything, questions, selected, fullBlocks, includeUntagged])
 
-  const countNum = parseInt(count, 10)
-  const canStart = !nothing && countNum > 0 && (available === null || available > 0) && (!timed || parseInt(duration, 10) > 0)
+  // Reparto del examen real: preguntas disponibles en cada grupo de bloques.
+  // El bloque de una pregunta es el suyo o, si no tiene, el de su tema.
+  const blockNames = useMemo(() => new Map(blocksFromTopics(topics).map((b) => [b.id, b.name])), [topics])
+  const examGroups = useMemo(() => {
+    const topicBlock = new Map(topics.map((t) => [Number(t.topic_id), t.category_id ? Number(t.category_id) : null]))
+    return distribution.map((g) => {
+      const ids = new Set(g.category_ids)
+      const available = questions.filter((q) => {
+        const block = q.category_id ? Number(q.category_id) : q.topic_id ? topicBlock.get(Number(q.topic_id)) : null
+        return block != null && ids.has(block)
+      }).length
+      return { ...g, available, names: g.category_ids.map((id) => blockNames.get(id) ?? 'Bloque').join(', ') }
+    })
+  }, [distribution, questions, topics, blockNames])
+  const examTotal = distribution.reduce((sum, g) => sum + g.count, 0)
+  const examAvailable = examGroups.reduce((sum, g) => sum + Math.min(g.available, g.count), 0)
+
+  const countNum = asExam ? examTotal : parseInt(count, 10)
+  const canStart = asExam
+    ? examAvailable > 0 && (!timed || parseInt(duration, 10) > 0)
+    : !nothing && countNum > 0 && (available === null || available > 0) && (!timed || parseInt(duration, 10) > 0)
 
   function handleStart() {
     const minutes = timed ? parseInt(duration, 10) : null
-    const mode: TestMode = onlyFailed ? 'failed' : everything ? 'full' : 'topics'
+    const mode: TestMode = asExam ? 'exam' : onlyFailed ? 'failed' : everything ? 'full' : 'topics'
     mutate(
       {
         mode,
         question_count: countNum,
         duration_minutes: minutes,
-        // Sin filtro si entra todo el banco
-        ...(everything ? {} : {
+        // Sin filtro si entra todo el banco (o si se usa el reparto del examen)
+        ...(asExam || everything ? {} : {
           topic_ids: [...selected],
           category_ids: fullBlocks,
           include_untagged: includeUntagged,
@@ -174,32 +198,82 @@ function ConfigStep({
         <h2 className="text-2xl font-extrabold font-headline text-on-surface">Nuevo test</h2>
       </div>
 
-      <TopicPicker
-        topics={topics}
-        selected={selected}
-        onChange={setSelected}
-        renderMeta={(t) => {
-          const n = perTopic.get(Number(t.topic_id)) ?? 0
-          return <span className={`text-xs shrink-0 ${n === 0 ? 'text-outline' : 'text-on-surface-variant'}`}>{n} preg.</span>
-        }}
-        extra={
-          <label className="flex items-center gap-3 px-4 py-2.5 cursor-pointer hover:bg-surface-container-low select-none">
-            <input type="checkbox" checked={includeUntagged} onChange={() => setIncludeUntagged(!includeUntagged)} className="w-4 h-4 accent-primary shrink-0" />
-            <span className="text-sm text-on-surface-variant italic flex-1">Preguntas sin tema</span>
-            <span className="text-xs text-on-surface-variant shrink-0">
-              {questions.filter((q) => !q.topic_id && !q.category_id).length} preg.
+      {distribution.length > 0 && (
+        <div className="grid grid-cols-2 gap-2">
+          {([
+            { value: true, label: 'Como el examen real', description: `${examTotal} preguntas con el reparto por bloques` },
+            { value: false, label: 'Personalizado', description: 'Eliges temas y nº de preguntas' },
+          ]).map((opt) => {
+            const active = asExam === opt.value
+            return (
+              <button
+                key={opt.label}
+                type="button"
+                onClick={() => setAsExam(opt.value)}
+                className={`text-left rounded-xl border px-3 py-3 transition-all active:scale-[0.98] ${
+                  active ? 'border-primary bg-primary/5' : 'border-outline-variant/60 hover:bg-surface-container-low'
+                }`}
+              >
+                <span className={`block text-sm font-semibold ${active ? 'text-primary' : 'text-on-surface'}`}>{opt.label}</span>
+                <span className="block text-xs text-on-surface-variant leading-snug">{opt.description}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {asExam ? (
+        <div className="bg-surface-container-lowest rounded-xl divide-y divide-outline-variant/30">
+          {examGroups.map((g, i) => (
+            <div key={i} className="flex items-center gap-3 px-4 py-3">
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-semibold text-on-surface truncate">{g.names}</p>
+                {g.category_ids.length > 1 && <p className="text-xs text-on-surface-variant">Al azar entre {g.category_ids.length} bloques</p>}
+              </div>
+              <div className="text-right shrink-0">
+                <p className="text-sm font-bold text-on-surface">{g.count} preg.</p>
+                {g.available < g.count && (
+                  <p className="text-xs text-error">Solo tienes {g.available}</p>
+                )}
+              </div>
+            </div>
+          ))}
+          {examAvailable < examTotal && (
+            <p className="px-4 py-3 text-xs text-on-surface-variant">
+              Te faltan preguntas en algún bloque: el test tendrá {examAvailable} en lugar de {examTotal}.
+            </p>
+          )}
+        </div>
+      ) : (
+        <>
+          <TopicPicker
+            topics={topics}
+            selected={selected}
+            onChange={setSelected}
+            renderMeta={(t) => {
+              const n = perTopic.get(Number(t.topic_id)) ?? 0
+              return <span className={`text-xs shrink-0 ${n === 0 ? 'text-outline' : 'text-on-surface-variant'}`}>{n} preg.</span>
+            }}
+            extra={
+              <label className="flex items-center gap-3 px-4 py-2.5 cursor-pointer hover:bg-surface-container-low select-none">
+                <input type="checkbox" checked={includeUntagged} onChange={() => setIncludeUntagged(!includeUntagged)} className="w-4 h-4 accent-primary shrink-0" />
+                <span className="text-sm text-on-surface-variant italic flex-1">Preguntas sin tema</span>
+                <span className="text-xs text-on-surface-variant shrink-0">
+                  {questions.filter((q) => !q.topic_id && !q.category_id).length} preg.
+                </span>
+              </label>
+            }
+          />
+
+          <label className="flex items-start gap-3 rounded-xl border border-outline-variant/60 px-4 py-3 cursor-pointer hover:bg-surface-container-low select-none">
+            <input type="checkbox" checked={onlyFailed} onChange={() => setOnlyFailed(!onlyFailed)} className="mt-0.5 w-4 h-4 accent-primary shrink-0" />
+            <span>
+              <span className="block text-sm font-semibold text-on-surface">Solo preguntas falladas</span>
+              <span className="block text-xs text-on-surface-variant">Las que fallaste o dejaste en blanco la última vez que te salieron</span>
             </span>
           </label>
-        }
-      />
-
-      <label className="flex items-start gap-3 rounded-xl border border-outline-variant/60 px-4 py-3 cursor-pointer hover:bg-surface-container-low select-none">
-        <input type="checkbox" checked={onlyFailed} onChange={() => setOnlyFailed(!onlyFailed)} className="mt-0.5 w-4 h-4 accent-primary shrink-0" />
-        <span>
-          <span className="block text-sm font-semibold text-on-surface">Solo preguntas falladas</span>
-          <span className="block text-xs text-on-surface-variant">Las que fallaste o dejaste en blanco la última vez que te salieron</span>
-        </span>
-      </label>
+        </>
+      )}
 
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-1.5">
@@ -207,11 +281,12 @@ function ConfigStep({
           <input
             type="number"
             min="1"
-            value={count}
+            value={asExam ? String(examTotal) : count}
+            readOnly={asExam}
             onChange={(e) => setCount(e.target.value)}
-            className="w-full bg-surface border border-outline-variant rounded-xl px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary"
+            className={`w-full bg-surface border border-outline-variant rounded-xl px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary ${asExam ? 'opacity-60 cursor-not-allowed' : ''}`}
           />
-          {available !== null && (
+          {!asExam && available !== null && (
             <p className={`text-xs ${available === 0 ? 'text-error' : 'text-on-surface-variant'}`}>
               {available} disponibles{countNum > available && available > 0 ? ` · se usarán ${available}` : ''}
             </p>
@@ -233,7 +308,7 @@ function ConfigStep({
         </div>
       </div>
 
-      {nothing && <p className="text-xs text-error">Elige al menos un tema.</p>}
+      {!asExam && nothing && <p className="text-xs text-error">Elige al menos un tema.</p>}
       {error && <p className="text-sm text-error">{error.message}</p>}
 
       <button
@@ -811,6 +886,7 @@ export function Tests() {
         topics={topics}
         examQuestions={examQuestions}
         examDuration={examDuration}
+        distribution={hasTest(exam?.exam_format) ? parseDistribution(exam?.test_block_distribution) : []}
         onStart={(detail, endsAt) => setView({ state: 'active', detail, endsAt })}
         onCancel={() => setView({ state: 'list' })}
       />

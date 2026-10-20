@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useTopics, useCreateTopic, useCreateTopicsBatch } from '../hooks/useTopics'
 import { useExams, useCreateExam } from '../hooks/useExams'
 import { ExamFormatFields } from '../components/ExamFormatFields'
-import { examFormatPayload, examFormatValueFrom, hasDevelopment } from '../utils/examFormat'
+import { blocksFromTopics, examFormatPayload, examFormatValueFrom, hasDevelopment } from '../utils/examFormat'
 import type { ExamFormatValue } from '../utils/examFormat'
 import { useStartSession, useCreateReview } from '../hooks/useStudySession'
 import { usePreferences, useUpdatePreference } from '../hooks/usePreferences'
@@ -470,6 +470,8 @@ function ExamInfoForm({ onDone }: { onDone: () => void }) {
   const [topicsToDevelop, setTopicsToDevelop] = useState('')
   const [format, setFormat] = useState<ExamFormatValue>(() => examFormatValueFrom(null))
   const { mutate, isPending, error } = useCreateExam()
+  const { data: topicsData } = useTopics()
+  const blocks = useMemo(() => blocksFromTopics(topicsData?.topics ?? []), [topicsData])
   const withDevelopment = hasDevelopment(format.exam_format)
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
@@ -547,7 +549,7 @@ function ExamInfoForm({ onDone }: { onDone: () => void }) {
             />
           </div>
 
-          <ExamFormatFields value={format} onChange={setFormat} variant="underline" />
+          <ExamFormatFields value={format} onChange={setFormat} variant="underline" blocks={blocks} />
 
           {withDevelopment && (
             <div className="grid grid-cols-2 gap-6">

@@ -1,5 +1,5 @@
 import { apiFetch } from './api'
-import type { Exam, ExamFormat } from '../types'
+import type { Exam, ExamFormat, TestBlockGroup } from '../types'
 
 export interface CreateExamPayload {
   name: string
@@ -12,6 +12,7 @@ export interface CreateExamPayload {
   test_options_count?: number | null
   test_penalty?: number | null
   test_duration_minutes?: number | null
+  test_block_distribution?: TestBlockGroup[] | null
 }
 
 export interface ExamsResponse {
@@ -40,6 +41,7 @@ export interface UpdateExamPayload {
   test_options_count?: number | null
   test_penalty?: number | null
   test_duration_minutes?: number | null
+  test_block_distribution?: TestBlockGroup[] | null
 }
 
 export async function updateExam(id: number, payload: UpdateExamPayload): Promise<{ exam: Exam }> {

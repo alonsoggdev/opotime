@@ -1,6 +1,13 @@
-import type { Exam, ExamFormat } from '../types'
+import type { Exam, ExamFormat, TestBlockGroup, UserTopic } from '../types'
 
 // Formato del examen + configuración del ejercicio tipo test (helpers compartidos)
+
+// Grupo del reparto por bloques mientras se edita (count como texto del input)
+export interface BlockGroupDraft {
+  key: string
+  category_ids: number[]
+  count: string
+}
 
 export interface ExamFormatValue {
   exam_format: ExamFormat
@@ -8,6 +15,8 @@ export interface ExamFormatValue {
   test_options_count: string
   test_penalty: string
   test_duration_minutes: string
+  // Vacío = sin reparto: las preguntas salen de todo el temario
+  distribution: BlockGroupDraft[]
 }
 
 export const FORMAT_OPTIONS: { value: ExamFormat; label: string; icon: string; description: string }[] = [
@@ -45,6 +54,33 @@ export function penaltyLabel(penalty: number | string | null | undefined): strin
   return `cada fallo resta ${n.toFixed(2)}`
 }
 
+export function parseDistribution(raw: string | null | undefined): TestBlockGroup[] {
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed)
+      ? parsed.map((g) => ({ category_ids: (g.category_ids ?? []).map(Number), count: Number(g.count) || 0 }))
+      : []
+  } catch {
+    return []
+  }
+}
+
+// Bloques usados por los temas del usuario, ordenados por nombre
+export function blocksFromTopics(topics: UserTopic[]): { id: number; name: string }[] {
+  const map = new Map<number, string>()
+  topics.forEach((t) => { if (t.category_id && t.category) map.set(Number(t.category_id), t.category) })
+  return [...map.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export function draftKey(): string {
+  return Math.random().toString(36).slice(2)
+}
+
+export function distributionTotal(groups: { count: string | number }[]): number {
+  return groups.reduce((sum, g) => sum + (parseInt(String(g.count), 10) || 0), 0)
+}
+
 export function examFormatValueFrom(exam: Exam | null | undefined): ExamFormatValue {
   const penalty = toNumber(exam?.test_penalty)
   return {
@@ -55,16 +91,28 @@ export function examFormatValueFrom(exam: Exam | null | undefined): ExamFormatVa
       ? '0.3333'
       : PENALTY_OPTIONS.find((o) => Math.abs(Number(o.value) - penalty) < 0.001)?.value ?? String(penalty),
     test_duration_minutes: toNumber(exam?.test_duration_minutes)?.toString() ?? '',
+    distribution: parseDistribution(exam?.test_block_distribution).map((g) => ({
+      key: draftKey(),
+      category_ids: g.category_ids,
+      count: String(g.count),
+    })),
   }
 }
 
 // Payload para la API. Si el examen no tiene test, se limpian sus campos.
+// Con reparto por bloques, el nº de preguntas es la suma de los grupos.
 export function examFormatPayload(value: ExamFormatValue) {
   const withTest = hasTest(value.exam_format)
   const int = (v: string) => (withTest && v !== '' ? parseInt(v, 10) : null)
+  const groups = withTest
+    ? value.distribution
+        .filter((g) => g.category_ids.length > 0 && parseInt(g.count, 10) > 0)
+        .map((g) => ({ category_ids: g.category_ids, count: parseInt(g.count, 10) }))
+    : []
   return {
     exam_format: value.exam_format,
-    test_question_count: int(value.test_question_count),
+    test_question_count: groups.length > 0 ? distributionTotal(groups) : int(value.test_question_count),
+    test_block_distribution: groups.length > 0 ? groups : null,
     test_options_count: int(value.test_options_count),
     test_penalty: withTest ? Number(value.test_penalty) : null,
     test_duration_minutes: int(value.test_duration_minutes),

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useExams, useCreateExam, useUpdateExam } from '../hooks/useExams'
 import {
@@ -8,7 +8,8 @@ import {
   saveUserOposicion,
 } from '../services/oposiciones'
 import { ExamFormatFields } from '../components/ExamFormatFields'
-import { examFormatPayload, examFormatValueFrom, hasDevelopment } from '../utils/examFormat'
+import { blocksFromTopics, examFormatPayload, examFormatValueFrom, hasDevelopment } from '../utils/examFormat'
+import { useTopics } from '../hooks/useTopics'
 import type { ExamFormatValue } from '../utils/examFormat'
 import type { Exam, Oposicion } from '../types'
 
@@ -214,6 +215,8 @@ function ExamForm({
   const [topicsPerDraw, setTopicsPerDraw] = useState(exam?.topics_per_draw?.toString() ?? '')
   const [topicsToDevelop, setTopicsToDevelop] = useState(exam?.topics_to_develop?.toString() ?? '')
   const [format, setFormat] = useState<ExamFormatValue>(() => examFormatValueFrom(exam))
+  const { data: topicsData } = useTopics()
+  const blocks = useMemo(() => blocksFromTopics(topicsData?.topics ?? []), [topicsData])
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
@@ -284,7 +287,7 @@ function ExamForm({
         />
       </div>
 
-      <ExamFormatFields value={format} onChange={setFormat} />
+      <ExamFormatFields value={format} onChange={setFormat} blocks={blocks} />
 
       {hasDevelopment(format.exam_format) && (
         <div className="grid grid-cols-2 gap-4">

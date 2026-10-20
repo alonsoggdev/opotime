@@ -136,6 +136,8 @@ export interface Exam {
   test_options_count: number | string | null
   test_penalty: number | string | null  // fracción de acierto que resta cada fallo
   test_duration_minutes: number | string | null
+  // Reparto de preguntas por bloques (JSON de TestBlockGroup[]) o null
+  test_block_distribution: string | null
   is_active: number
   created_at: string
   updated_at: string
@@ -203,7 +205,13 @@ export interface Question {
   options: QuestionOption[]
 }
 
-export type TestMode = 'full' | 'topics' | 'failed'
+// Grupo del reparto por bloques: `count` preguntas al azar entre los bloques del grupo
+export interface TestBlockGroup {
+  category_ids: number[]
+  count: number
+}
+
+export type TestMode = 'full' | 'topics' | 'failed' | 'exam'
 export type AnswerResult = 'correct' | 'wrong' | 'blank'
 
 export interface TestAttempt {
@@ -253,6 +261,8 @@ export interface TestDetail {
   test: TestAttempt
   questions: TestQuestion[]
   topic_summary?: TestTopicSummary[]
+  // Solo al crear un test con reparto: grupos sin preguntas suficientes
+  shortfall?: { category_ids: number[]; requested: number; available: number }[]
 }
 
 export interface AccuracyStat {
