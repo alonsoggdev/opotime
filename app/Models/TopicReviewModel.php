@@ -22,6 +22,7 @@ class TopicReviewModel extends Model
         'topic_id',
         'reviewed_at',
         'performance_score',
+        'source',
         'new_interval_days',
         'new_ease_factor',
         'created_at',
@@ -31,6 +32,7 @@ class TopicReviewModel extends Model
         'user_id'           => 'required|integer',
         'topic_id'          => 'required|integer',
         'performance_score' => 'required|integer|greater_than_equal_to[0]|less_than_equal_to[5]',
+        'source'            => 'permit_empty|in_list[self,academia]',
         'new_interval_days' => 'required|integer|greater_than[0]',
         'new_ease_factor'   => 'required|decimal',
     ];

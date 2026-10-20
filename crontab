@@ -1,0 +1,4 @@
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+0 7 * * * root cd /var/www/html && php spark digest:send >> /var/www/html/writable/logs/digest.log 2>&1

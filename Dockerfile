@@ -5,6 +5,7 @@ RUN apt-get update && apt-get install -y \
     unzip \
     git \
     curl \
+    cron \
     libicu-dev \
     && docker-php-ext-install mysqli pdo pdo_mysql intl
 
@@ -29,6 +30,13 @@ RUN composer install
 
 RUN chown -R www-data:www-data /var/www/html/writable
 
+# 🔥 DIGEST DIARIO POR EMAIL (cron)
+COPY crontab /etc/cron.d/digest
+RUN chmod 0644 /etc/cron.d/digest
+
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+
 EXPOSE 80
 
-CMD ["apache2-foreground"]
+CMD ["/usr/local/bin/docker-entrypoint.sh"]

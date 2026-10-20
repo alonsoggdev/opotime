@@ -28,6 +28,7 @@ class TopicReviewController extends BaseController
         if (! $this->validateData($data, [
             'topic_id'          => 'required|integer|greater_than[0]',
             'performance_score' => 'required|integer|greater_than_equal_to[0]|less_than_equal_to[5]',
+            'source'            => 'permit_empty|in_list[self,academia]',
         ])) {
             return $this->failValidationErrors($this->validator->getErrors());
         }
@@ -35,6 +36,7 @@ class TopicReviewController extends BaseController
         $topicId   = (int) $data['topic_id'];
         $score     = (int) $data['performance_score'];
         $sessionId = isset($data['session_id']) ? (int) $data['session_id'] : null;
+        $source    = $data['source'] ?? 'self';
 
         $userTopicModel = new UserTopicModel();
         $userTopic      = $userTopicModel->findOrCreate($userId, $topicId);
@@ -47,13 +49,25 @@ class TopicReviewController extends BaseController
             (int)   $userTopic['study_count'],
         );
 
+        // Un repaso "visto en la academia" cuenta para el progreso, pero con un
+        // efecto más débil que un repaso propio: la exposición pasiva en clase
+        // no refuerza la memoria tanto como el autoestudio con recuerdo activo.
+        if ($source === 'academia') {
+            $result['new_interval_days'] = max(1, (int) round($result['new_interval_days'] / 2));
+            $result['new_ease_factor']   = (float) round(
+                ((float) $userTopic['ease_factor'] + $result['new_ease_factor']) / 2,
+                2,
+            );
+        }
+
         $now          = date('Y-m-d H:i:s');
         $nextReviewAt = date('Y-m-d H:i:s', strtotime("+{$result['new_interval_days']} days"));
 
         $newStatus = match (true) {
-            $result['new_interval_days'] >= 21 => 'mastered',
-            $result['new_study_count'] > 0     => 'in_progress',
-            default                            => 'not_started',
+            // Dominar un tema requiere haberlo autoevaluado, no solo haberlo visto en clase
+            $result['new_interval_days'] >= 21 && $source !== 'academia' => 'mastered',
+            $result['new_study_count'] > 0                               => 'in_progress',
+            default                                                      => 'not_started',
         };
 
         $reviewModel = new TopicReviewModel();
@@ -62,6 +76,7 @@ class TopicReviewController extends BaseController
             'topic_id'          => $topicId,
             'reviewed_at'       => $now,
             'performance_score' => $score,
+            'source'            => $source,
             'new_interval_days' => $result['new_interval_days'],
             'new_ease_factor'   => $result['new_ease_factor'],
             'created_at'        => $now,

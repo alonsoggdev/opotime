@@ -37,6 +37,28 @@ class EmailService
         $this->send($toEmail, 'Re: ' . $originalSubject, $html);
     }
 
+    public function sendDailyDigest(array $user, array $planTitles, string $accessMessage, string $streakMessage): void
+    {
+        $frontendUrl = ENVIRONMENT === 'production' ? 'https://app.opotime.com' : 'http://localhost:5173';
+
+        if (! empty($planTitles)) {
+            $items = '';
+            foreach ($planTitles as $title) {
+                $items .= '<li>' . esc((string) $title) . '</li>';
+            }
+            $planHtml = '<p><strong>📘 Tu plan de hoy:</strong></p><ul>' . $items . '</ul>';
+        } else {
+            $planHtml = '<p>📘 No tienes temas pendientes de repaso hoy. ¡Buen momento para avanzar nuevos!</p>';
+        }
+
+        $html = $planHtml
+            . '<hr><p>' . $accessMessage . '</p>'
+            . '<hr><p>🔥 ' . $streakMessage . '</p>'
+            . '<hr><small><a href="' . $frontendUrl . '/dashboard">Abrir OpoTime</a></small>';
+
+        $this->send((string) $user['email'], 'Tu resumen diario de OpoTime', $html);
+    }
+
     private function send(string $to, string $subject, string $html): void
     {
         try {

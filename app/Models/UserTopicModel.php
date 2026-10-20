@@ -54,7 +54,14 @@ class UserTopicModel extends Model
             . " AND tr.reviewed_at <= '{$today} 23:59:59'"
             . " ORDER BY tr.reviewed_at DESC LIMIT 1) AS today_score";
 
-        return $this->select("user_topics.*, topics.title, topics.description, topics.topic_number, topics.category_id, COALESCE(tc.name, topics.category) AS category, {$mockCount}, {$todayScore}")
+        $todaySource = "(SELECT tr.source FROM topic_reviews tr"
+            . " WHERE tr.user_id = user_topics.user_id"
+            . " AND tr.topic_id = topics.id"
+            . " AND tr.reviewed_at >= '{$today} 00:00:00'"
+            . " AND tr.reviewed_at <= '{$today} 23:59:59'"
+            . " ORDER BY tr.reviewed_at DESC LIMIT 1) AS today_source";
+
+        return $this->select("user_topics.*, topics.title, topics.description, topics.topic_number, topics.category_id, COALESCE(tc.name, topics.category) AS category, {$mockCount}, {$todayScore}, {$todaySource}")
             ->join('topics', 'topics.id = user_topics.topic_id', 'left')
             ->join('topic_categories tc', 'tc.id = topics.category_id', 'left')
             ->where('user_topics.user_id', $userId)
