@@ -17,6 +17,9 @@ class AuthController extends BaseController
 
     protected $format = 'json';
 
+    private const SESSION_TOKEN_TTL  = 24 * 60 * 60;
+    private const REMEMBER_TOKEN_TTL = 30 * 24 * 60 * 60;
+
     public function register(): ResponseInterface
     {
         $payload = $this->payload();
@@ -71,14 +74,7 @@ class AuthController extends BaseController
             return $this->failUnauthorized('Invalid credentials');
         }
 
-        $token = bin2hex(random_bytes(64));
-
-        (new UserTokenModel())->insert([
-            'user_id' => $user['id'],
-            'token' => $token,
-            'expires_at' => date('Y-m-d H:i:s', time() + (7 * 24 * 60 * 60)),
-            'created_at' => date('Y-m-d H:i:s'),
-        ]);
+        $token = $this->issueToken((int) $user['id'], $this->rememberRequested($payload));
 
         $userWithRole = $userModel->findWithRole((int) $user['id']);
         $access = service('access')->getAccessState($userWithRole ?? $user);
@@ -208,14 +204,7 @@ class AuthController extends BaseController
             return $this->failServerError('Failed to resolve user');
         }
 
-        $token = bin2hex(random_bytes(64));
-
-        (new UserTokenModel())->insert([
-            'user_id'    => $user['id'],
-            'token'      => $token,
-            'expires_at' => date('Y-m-d H:i:s', time() + (7 * 24 * 60 * 60)),
-            'created_at' => date('Y-m-d H:i:s'),
-        ]);
+        $token = $this->issueToken((int) $user['id'], $this->rememberRequested($payload));
 
         $userWithRole = $userModel->findWithRole((int) $user['id']);
         $access       = service('access')->getAccessState($userWithRole ?? $user);
@@ -255,6 +244,26 @@ class AuthController extends BaseController
             'end_date'   => $betaEndDate . ' 23:59:59',
             'status'     => 'active',
         ]);
+    }
+
+    private function issueToken(int $userId, bool $remember): string
+    {
+        $token = bin2hex(random_bytes(64));
+        $ttl   = $remember ? self::REMEMBER_TOKEN_TTL : self::SESSION_TOKEN_TTL;
+
+        (new UserTokenModel())->insert([
+            'user_id'    => $userId,
+            'token'      => $token,
+            'expires_at' => date('Y-m-d H:i:s', time() + $ttl),
+            'created_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        return $token;
+    }
+
+    private function rememberRequested(array $payload): bool
+    {
+        return filter_var($payload['remember'] ?? false, FILTER_VALIDATE_BOOLEAN);
     }
 
     private function payload(): array

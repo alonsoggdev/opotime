@@ -52,6 +52,15 @@
                     placeholder="••••••••"
                 />
             </div>
+            <label class="flex items-center gap-2 text-sm text-slate-400 cursor-pointer select-none">
+                <input
+                    type="checkbox"
+                    name="remember"
+                    value="1"
+                    class="rounded border-slate-600 bg-slate-800 text-indigo-500 focus:ring-indigo-500 focus:ring-offset-slate-900"
+                />
+                Recordarme
+            </label>
             <button
                 type="submit"
                 class="w-full py-3 rounded-xl font-bold text-white text-sm transition-all active:scale-[0.98]"
