@@ -25,6 +25,7 @@ class ExamModel extends Model
         'test_options_count',
         'test_penalty',
         'test_duration_minutes',
+        'test_block_distribution',
         'is_active',
         'created_at',
         'updated_at',

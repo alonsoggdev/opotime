@@ -53,7 +53,7 @@ class TestController extends BaseController
         $data   = $this->payload();
 
         if (! $this->validateData($data, [
-            'mode'             => 'required|in_list[full,topics,failed]',
+            'mode'             => 'required|in_list[full,topics,failed,exam]',
             'question_count'   => 'required|integer|greater_than[0]|less_than_equal_to[500]',
             'duration_minutes' => 'permit_empty|integer|greater_than[0]',
         ])) {
@@ -63,62 +63,74 @@ class TestController extends BaseController
         $mode  = (string) $data['mode'];
         $count = (int) $data['question_count'];
 
-        $builder = db_connect()->table('questions q')
-            ->select('q.id')
-            ->join('topics t', 't.id = q.topic_id', 'left')
-            ->where('q.user_id', $userId);
+        // Huecos del reparto por bloques que no se han podido cubrir (modo 'exam')
+        $shortfall = [];
 
-        // Filtro por temas: obligatorio en modo 'topics' y opcional en 'failed'
-        // (si no llega ningún campo de filtro, las falladas salen de todo el banco)
-        $hasFilter = array_key_exists('topic_ids', $data)
-            || array_key_exists('category_ids', $data)
-            || array_key_exists('include_untagged', $data);
+        if ($mode === 'exam') {
+            $picked = $this->pickByDistribution($userId);
+            if (is_string($picked)) {
+                return $this->fail($picked);
+            }
+            [$questionIds, $shortfall] = $picked;
+        } else {
+            $builder = db_connect()->table('questions q')
+                ->select('q.id')
+                ->join('topics t', 't.id = q.topic_id', 'left')
+                ->where('q.user_id', $userId);
 
-        if ($mode === 'topics' || ($mode === 'failed' && $hasFilter)) {
-            $topicIds        = array_map('intval', (array) ($data['topic_ids'] ?? []));
-            $categoryIds     = array_map('intval', (array) ($data['category_ids'] ?? []));
-            $includeUntagged = ! empty($data['include_untagged']);
+            // Filtro por temas: obligatorio en modo 'topics' y opcional en 'failed'
+            // (si no llega ningún campo de filtro, las falladas salen de todo el banco)
+            $hasFilter = array_key_exists('topic_ids', $data)
+                || array_key_exists('category_ids', $data)
+                || array_key_exists('include_untagged', $data);
 
-            if ($topicIds === [] && $categoryIds === [] && ! $includeUntagged) {
-                return $this->fail('Elige al menos un tema o bloque');
+            if ($mode === 'topics' || ($mode === 'failed' && $hasFilter)) {
+                $topicIds        = array_map('intval', (array) ($data['topic_ids'] ?? []));
+                $categoryIds     = array_map('intval', (array) ($data['category_ids'] ?? []));
+                $includeUntagged = ! empty($data['include_untagged']);
+
+                if ($topicIds === [] && $categoryIds === [] && ! $includeUntagged) {
+                    return $this->fail('Elige al menos un tema o bloque');
+                }
+
+                $builder->groupStart();
+                // Condición neutra para poder encadenar orWhere* sin preocuparse del primero
+                $builder->where('1 = 0', null, false);
+                if ($topicIds !== []) {
+                    $builder->orWhereIn('q.topic_id', $topicIds);
+                }
+                if ($categoryIds !== []) {
+                    $builder->orWhereIn('q.category_id', $categoryIds)
+                        ->orWhereIn('t.category_id', $categoryIds);
+                }
+                if ($includeUntagged) {
+                    $builder->orGroupStart()
+                        ->where('q.topic_id', null)
+                        ->where('q.category_id', null)
+                        ->groupEnd();
+                }
+                $builder->groupEnd();
             }
 
-            $builder->groupStart();
-            // Condición neutra para poder encadenar orWhere* sin preocuparse del primero
-            $builder->where('1 = 0', null, false);
-            if ($topicIds !== []) {
-                $builder->orWhereIn('q.topic_id', $topicIds);
+            if ($mode === 'failed') {
+                // Preguntas cuya última respuesta (en un test completado) fue fallo o blanco
+                $builder->where("(SELECT taa.result FROM test_attempt_answers taa
+                    JOIN test_attempts ta ON ta.id = taa.test_attempt_id
+                    WHERE taa.question_id = q.id AND ta.status = 'completed' AND taa.result IS NOT NULL
+                    ORDER BY ta.completed_at DESC, taa.id DESC LIMIT 1) IN ('wrong', 'blank')", null, false);
             }
-            if ($categoryIds !== []) {
-                $builder->orWhereIn('q.category_id', $categoryIds)
-                    ->orWhereIn('t.category_id', $categoryIds);
-            }
-            if ($includeUntagged) {
-                $builder->orGroupStart()
-                    ->where('q.topic_id', null)
-                    ->where('q.category_id', null)
-                    ->groupEnd();
-            }
-            $builder->groupEnd();
+
+            $questionIds = array_map(
+                'intval',
+                array_column($builder->orderBy('RAND()', '', false)->limit($count)->get()->getResultArray(), 'id'),
+            );
         }
-
-        if ($mode === 'failed') {
-            // Preguntas cuya última respuesta (en un test completado) fue fallo o blanco
-            $builder->where("(SELECT taa.result FROM test_attempt_answers taa
-                JOIN test_attempts ta ON ta.id = taa.test_attempt_id
-                WHERE taa.question_id = q.id AND ta.status = 'completed' AND taa.result IS NOT NULL
-                ORDER BY ta.completed_at DESC, taa.id DESC LIMIT 1) IN ('wrong', 'blank')", null, false);
-        }
-
-        $questionIds = array_map(
-            'intval',
-            array_column($builder->orderBy('RAND()', '', false)->limit($count)->get()->getResultArray(), 'id'),
-        );
 
         if ($questionIds === []) {
             return $this->fail(match ($mode) {
                 'failed' => 'No tienes preguntas falladas pendientes',
                 'topics' => 'No hay preguntas para esa selección',
+                'exam'   => 'No tienes preguntas en los bloques del reparto',
                 default  => 'Aún no tienes preguntas en tu banco',
             });
         }
@@ -148,7 +160,10 @@ class TestController extends BaseController
             ]);
         }
 
-        return $this->respondCreated($this->detail($attemptModel->find($attemptId)));
+        return $this->respondCreated([
+            ...$this->detail($attemptModel->find($attemptId)),
+            'shortfall' => $shortfall,
+        ]);
     }
 
     // POST /api/tests/:id/complete — corrige, guarda la nota y actualiza el SM-2 de los temas
@@ -284,6 +299,52 @@ class TestController extends BaseController
         $exam = (new UserExamModel())->findForUser($userId)[0] ?? null;
 
         return round((float) ($exam['test_penalty'] ?? 0), 4);
+    }
+
+    // Elige preguntas al azar según el reparto por bloques del examen del usuario.
+    // El bloque de una pregunta es el suyo o, si no tiene, el de su tema.
+    // Devuelve [ids en orden de los grupos, huecos sin cubrir] o un mensaje de error.
+    private function pickByDistribution(int $userId): array|string
+    {
+        $exam   = (new UserExamModel())->findForUser($userId)[0] ?? null;
+        $groups = json_decode((string) ($exam['test_block_distribution'] ?? ''), true);
+
+        if (! is_array($groups) || $groups === []) {
+            return 'Tu examen no tiene reparto de preguntas por bloques';
+        }
+
+        $ids       = [];
+        $shortfall = [];
+
+        foreach ($groups as $group) {
+            $categoryIds = array_map('intval', (array) ($group['category_ids'] ?? []));
+            $count       = (int) ($group['count'] ?? 0);
+            if ($categoryIds === [] || $count <= 0) {
+                continue;
+            }
+
+            $builder = db_connect()->table('questions q')
+                ->select('q.id')
+                ->join('topics t', 't.id = q.topic_id', 'left')
+                ->where('q.user_id', $userId)
+                ->whereIn('COALESCE(q.category_id, t.category_id)', $categoryIds, false);
+            if ($ids !== []) {
+                $builder->whereNotIn('q.id', $ids);
+            }
+
+            $found = array_map(
+                'intval',
+                array_column($builder->orderBy('RAND()', '', false)->limit($count)->get()->getResultArray(), 'id'),
+            );
+
+            if (count($found) < $count) {
+                $shortfall[] = ['category_ids' => $categoryIds, 'requested' => $count, 'available' => count($found)];
+            }
+
+            $ids = [...$ids, ...$found];
+        }
+
+        return [$ids, $shortfall];
     }
 
     // % de aciertos acumulado por tema, por bloque y de preguntas sin clasificar

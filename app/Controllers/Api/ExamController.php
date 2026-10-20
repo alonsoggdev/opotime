@@ -6,6 +6,7 @@ namespace App\Controllers\Api;
 
 use App\Controllers\BaseController;
 use App\Models\ExamModel;
+use App\Models\TopicCategoryModel;
 use App\Models\UserExamModel;
 use CodeIgniter\API\ResponseTrait;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -54,6 +55,11 @@ class ExamController extends BaseController
             return $this->failValidationErrors($this->validator->getErrors());
         }
 
+        $distribution = $this->distributionFields($data);
+        if (is_string($distribution)) {
+            return $this->fail($distribution);
+        }
+
         $now = date('Y-m-d H:i:s');
 
         $examModel = new ExamModel();
@@ -65,6 +71,7 @@ class ExamController extends BaseController
             'topics_to_develop' => ($data['topics_to_develop'] ?? '') !== '' ? (int) $data['topics_to_develop'] : null,
             'exam_format'       => ($data['exam_format'] ?? '') ?: 'desarrollo',
             ...$this->testFields($data),
+            ...$distribution,
             'is_active'         => 1,
             'created_at'        => $now,
             'updated_at'        => $now,
@@ -135,6 +142,14 @@ class ExamController extends BaseController
         }
         $update = [...$update, ...$this->testFields($data, true)];
 
+        if (array_key_exists('test_block_distribution', $data)) {
+            $distribution = $this->distributionFields($data);
+            if (is_string($distribution)) {
+                return $this->fail($distribution);
+            }
+            $update = [...$update, ...$distribution];
+        }
+
         $examModel->update($id, $update);
 
         return $this->respond(['exam' => $examModel->find($id)]);
@@ -161,6 +176,56 @@ class ExamController extends BaseController
         }
 
         return $fields;
+    }
+
+    // Valida el reparto de preguntas por bloques. Devuelve los campos a guardar o un mensaje de error.
+    // Con reparto, el nº de preguntas del test es la suma de los grupos.
+    private function distributionFields(array $data): array|string
+    {
+        $groups = $data['test_block_distribution'] ?? null;
+
+        if ($groups === null || $groups === '' || $groups === []) {
+            return ['test_block_distribution' => null];
+        }
+        if (! is_array($groups)) {
+            return 'Reparto por bloques no válido';
+        }
+
+        $seen       = [];
+        $normalized = [];
+        $total      = 0;
+
+        foreach ($groups as $group) {
+            $group       = (array) $group;
+            $categoryIds = array_values(array_unique(array_map('intval', (array) ($group['category_ids'] ?? []))));
+            $count       = (int) ($group['count'] ?? 0);
+
+            if ($categoryIds === [] || $count <= 0) {
+                return 'Cada grupo del reparto necesita al menos un bloque y un número de preguntas';
+            }
+
+            foreach ($categoryIds as $id) {
+                if (isset($seen[$id])) {
+                    return 'Un bloque no puede estar en dos grupos del reparto';
+                }
+                if ((new TopicCategoryModel())->find($id) === null) {
+                    return 'Un bloque del reparto no existe';
+                }
+                $seen[$id] = true;
+            }
+
+            $normalized[] = ['category_ids' => $categoryIds, 'count' => $count];
+            $total += $count;
+        }
+
+        if ($total > 500) {
+            return 'El reparto suma más de 500 preguntas';
+        }
+
+        return [
+            'test_block_distribution' => json_encode($normalized),
+            'test_question_count'     => $total,
+        ];
     }
 
     private function payload(): array
