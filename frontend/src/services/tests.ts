@@ -11,7 +11,7 @@ export interface CreateTestPayload {
 }
 
 export interface CompleteTestPayload {
-  answers: { question_id: number; option_ids: number[] }[]
+  answers: { question_id: number; option_ids: number[]; possible_option_ids: number[] }[]
 }
 
 export async function fetchTests(): Promise<{ tests: TestAttempt[]; total: number; stats: TestStats }> {

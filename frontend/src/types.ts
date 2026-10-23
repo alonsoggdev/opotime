@@ -246,6 +246,8 @@ export interface TestQuestion {
   // Varias respuestas correctas (se muestran casillas en vez de radio)
   is_multiple: boolean
   selected_option_ids: number[]
+  // Opciones marcadas como posibles (dudas) además de la contestada
+  possible_option_ids: number[]
   result: AnswerResult | null
 }
 
@@ -274,4 +276,7 @@ export interface TestStats {
   by_topic: (AccuracyStat & { topic_id: number; topic_title: string | null; topic_number: number | null })[]
   by_category: (AccuracyStat & { category_id: number; category_name: string | null })[]
   untagged: AccuracyStat
+  // Aciertos según entre cuántas opciones se dudaba (candidates = 1: sin dudas).
+  // in_candidates: veces que la correcta estaba entre las candidatas.
+  by_doubt: (AccuracyStat & { candidates: number; in_candidates: number })[]
 }

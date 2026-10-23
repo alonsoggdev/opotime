@@ -49,7 +49,9 @@ function storageKey(testId: number) {
   return `test_progress_${testId}`
 }
 
-function loadProgress(testId: number): { answers: Record<number, number[]>; endsAt: number | null } | null {
+type OptionMap = Record<number, number[]>
+
+function loadProgress(testId: number): { answers: OptionMap; possibles?: OptionMap; endsAt: number | null } | null {
   try {
     const raw = localStorage.getItem(storageKey(testId))
     return raw ? JSON.parse(raw) : null
@@ -58,9 +60,9 @@ function loadProgress(testId: number): { answers: Record<number, number[]>; ends
   }
 }
 
-function saveProgress(testId: number, answers: Record<number, number[]>, endsAt: number | null) {
+function saveProgress(testId: number, answers: OptionMap, possibles: OptionMap, endsAt: number | null) {
   try {
-    localStorage.setItem(storageKey(testId), JSON.stringify({ answers, endsAt }))
+    localStorage.setItem(storageKey(testId), JSON.stringify({ answers, possibles, endsAt }))
   } catch {
     // sin almacenamiento: el test sigue funcionando, solo no se puede retomar
   }
@@ -339,21 +341,27 @@ function ActiveStep({
 }) {
   const testId = Number(detail.test.id)
   const questions = detail.questions
-  const [answers, setAnswers] = useState<Record<number, number[]>>(() => loadProgress(testId)?.answers ?? {})
+  const [answers, setAnswers] = useState<OptionMap>(() => loadProgress(testId)?.answers ?? {})
+  // Opciones marcadas como posibles (dudas), solo en preguntas contestadas
+  const [possibles, setPossibles] = useState<OptionMap>(() => loadProgress(testId)?.possibles ?? {})
   const [index, setIndex] = useState(0)
   const [showGrid, setShowGrid] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [timeUp, setTimeUp] = useState(false)
   const { mutate, isPending, error } = useCompleteTest()
 
-  useEffect(() => { saveProgress(testId, answers, endsAt) }, [testId, answers, endsAt])
+  useEffect(() => { saveProgress(testId, answers, possibles, endsAt) }, [testId, answers, possibles, endsAt])
 
   const submit = useCallback(() => {
     mutate(
       {
         id: testId,
         payload: {
-          answers: questions.map((q) => ({ question_id: Number(q.question_id), option_ids: answers[Number(q.question_id)] ?? [] })),
+          answers: questions.map((q) => ({
+            question_id: Number(q.question_id),
+            option_ids: answers[Number(q.question_id)] ?? [],
+            possible_option_ids: possibles[Number(q.question_id)] ?? [],
+          })),
         },
       },
       {
@@ -363,7 +371,7 @@ function ActiveStep({
         },
       },
     )
-  }, [mutate, testId, questions, answers, onFinished])
+  }, [mutate, testId, questions, answers, possibles, onFinished])
 
   const handleTimeUp = useCallback(() => setTimeUp(true), [])
 
@@ -376,20 +384,34 @@ function ActiveStep({
   const q = questions[index]
   const qid = Number(q.question_id)
   const selected = answers[qid] ?? []
+  const possible = possibles[qid] ?? []
   const answeredCount = questions.filter((x) => (answers[Number(x.question_id)] ?? []).length > 0).length
   const blankCount = questions.length - answeredCount
+  const doubtCount = questions.filter((x) => (possibles[Number(x.question_id)] ?? []).length > 0).length
 
   function choose(optionId: number) {
-    setAnswers((prev) => {
+    let next: number[]
+    let nextPossible = possible.filter((id) => id !== optionId)
+    if (q.is_multiple) {
+      next = selected.includes(optionId) ? selected.filter((id) => id !== optionId) : [...selected, optionId]
+    } else if (selected.includes(optionId)) {
+      // Pulsar la opción marcada la desmarca (para dejarla en blanco)
+      next = []
+    } else {
+      next = [optionId]
+      // Si se elige una de las posibles, la que estaba contestada pasa a ser posible
+      if (possible.includes(optionId)) nextPossible = [...nextPossible, ...selected]
+    }
+    // Sin respuesta no hay dudas: siempre tiene que haber una contestada
+    if (next.length === 0) nextPossible = []
+    setAnswers((prev) => ({ ...prev, [qid]: next }))
+    setPossibles((prev) => ({ ...prev, [qid]: nextPossible }))
+  }
+
+  function togglePossible(optionId: number) {
+    setPossibles((prev) => {
       const current = prev[qid] ?? []
-      let next: number[]
-      if (q.is_multiple) {
-        next = current.includes(optionId) ? current.filter((id) => id !== optionId) : [...current, optionId]
-      } else {
-        // Pulsar la opción marcada la desmarca (para dejarla en blanco)
-        next = current.includes(optionId) ? [] : [optionId]
-      }
-      return { ...prev, [qid]: next }
+      return { ...prev, [qid]: current.includes(optionId) ? current.filter((id) => id !== optionId) : [...current, optionId] }
     })
   }
 
@@ -402,7 +424,9 @@ function ActiveStep({
         </button>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold text-on-surface">Pregunta {index + 1} de {questions.length}</p>
-          <p className="text-xs text-on-surface-variant">{answeredCount} respondidas · {blankCount} en blanco</p>
+          <p className="text-xs text-on-surface-variant">
+            {answeredCount} respondidas · {blankCount} en blanco{doubtCount > 0 && ` · ${doubtCount} con dudas`}
+          </p>
         </div>
         {endsAt !== null && <Countdown endsAt={endsAt} onFinish={handleTimeUp} size="sm" />}
       </div>
@@ -426,25 +450,54 @@ function ActiveStep({
         <div className="space-y-2">
           {q.options.map((o, i) => {
             const isSel = selected.includes(Number(o.id))
+            const isPossible = possible.includes(Number(o.id))
             return (
-              <button
+              <div
                 key={o.id}
-                type="button"
-                onClick={() => choose(Number(o.id))}
-                className={`w-full flex items-start gap-3 text-left rounded-xl border px-4 py-3 transition-all active:scale-[0.99] ${
-                  isSel ? 'border-primary bg-primary/5' : 'border-outline-variant/60 hover:bg-surface-container-low'
+                className={`flex items-stretch rounded-xl border transition-all ${
+                  isSel
+                    ? 'border-primary bg-primary/5'
+                    : isPossible
+                      ? 'border-dashed border-tertiary bg-tertiary/5'
+                      : 'border-outline-variant/60 hover:bg-surface-container-low'
                 }`}
               >
-                <span className={`w-7 h-7 shrink-0 ${q.is_multiple ? 'rounded-md' : 'rounded-full'} flex items-center justify-center text-xs font-bold ${
-                  isSel ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface-variant'
-                }`}>
-                  {isSel ? <span className="material-symbols-outlined text-base">check</span> : LETTERS[i]}
-                </span>
-                <span className="text-sm text-on-surface pt-1">{o.text}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => choose(Number(o.id))}
+                  className="flex-1 flex items-start gap-3 text-left px-4 py-3 active:scale-[0.99] transition-transform"
+                >
+                  <span className={`w-7 h-7 shrink-0 ${q.is_multiple ? 'rounded-md' : 'rounded-full'} flex items-center justify-center text-xs font-bold ${
+                    isSel ? 'bg-primary text-on-primary' : isPossible ? 'bg-tertiary/15 text-tertiary' : 'bg-surface-container text-on-surface-variant'
+                  }`}>
+                    {isSel ? <span className="material-symbols-outlined text-base">check</span> : LETTERS[i]}
+                  </span>
+                  <span className="text-sm text-on-surface pt-1">{o.text}</span>
+                </button>
+                {/* Marcar como posible: solo cuando ya hay una respuesta contestada */}
+                {!isSel && selected.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => togglePossible(Number(o.id))}
+                    title={isPossible ? 'Quitar duda' : 'Marcar como posible (dudo con esta)'}
+                    className={`shrink-0 px-3 flex items-center gap-1 text-xs font-semibold rounded-r-xl transition-colors ${
+                      isPossible ? 'text-tertiary' : 'text-outline hover:text-tertiary'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-lg">{isPossible ? 'help' : 'question_mark'}</span>
+                    {isPossible && <span className="hidden sm:inline">posible</span>}
+                  </button>
+                )}
+              </div>
             )
           })}
         </div>
+        {selected.length > 0 && possible.length === 0 && (
+          <p className="text-xs text-on-surface-variant flex items-center gap-1">
+            <span className="material-symbols-outlined text-sm">question_mark</span>
+            ¿Dudas? Marca con ? las otras opciones que te parecían posibles
+          </p>
+        )}
       </div>
 
       {/* Navegación */}
@@ -491,18 +544,21 @@ function ActiveStep({
         <div className="grid grid-cols-8 sm:grid-cols-10 gap-1.5">
           {questions.map((x, i) => {
             const answered = (answers[Number(x.question_id)] ?? []).length > 0
+            const doubted = (possibles[Number(x.question_id)] ?? []).length > 0
             return (
               <button
                 key={x.question_id}
                 type="button"
                 onClick={() => { setIndex(i); setShowGrid(false) }}
-                className={`aspect-square rounded-lg text-xs font-bold transition-all ${
+                title={doubted ? 'Con dudas' : undefined}
+                className={`relative aspect-square rounded-lg text-xs font-bold transition-all ${
                   i === index
                     ? 'ring-2 ring-primary'
                     : ''
                 } ${answered ? 'bg-primary/15 text-primary' : 'bg-surface-container text-on-surface-variant'}`}
               >
                 {i + 1}
+                {doubted && <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-tertiary" />}
               </button>
             )
           })}
@@ -565,6 +621,7 @@ function QuestionReview({ q, n, topics }: { q: TestQuestion; n: number; topics: 
   const update = useUpdateQuestion()
   const [linked, setLinked] = useState<UserTopic | null>(null)
   const selected = new Set(q.selected_option_ids.map(Number))
+  const possible = new Set((q.possible_option_ids ?? []).map(Number))
   const resultStyle = {
     correct: { label: 'Acierto', cls: 'bg-primary/10 text-primary', icon: 'check_circle' },
     wrong:   { label: 'Fallo',   cls: 'bg-error/10 text-error', icon: 'cancel' },
@@ -596,11 +653,14 @@ function QuestionReview({ q, n, topics }: { q: TestQuestion; n: number; topics: 
         {q.options.map((o, i) => {
           const isCorrect = Number(o.is_correct) === 1
           const isSel = selected.has(Number(o.id))
+          const isPossible = possible.has(Number(o.id))
           const cls = isCorrect
             ? 'border-primary/40 bg-primary/5 text-on-surface'
             : isSel
               ? 'border-error/40 bg-error/5 text-on-surface'
-              : 'border-transparent text-on-surface-variant'
+              : isPossible
+                ? 'border-dashed border-tertiary/50 text-on-surface-variant'
+                : 'border-transparent text-on-surface-variant'
           return (
             <li key={o.id} className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${cls}`}>
               <span className="font-bold shrink-0">{LETTERS[i]})</span>
@@ -610,6 +670,7 @@ function QuestionReview({ q, n, topics }: { q: TestQuestion; n: number; topics: 
                   {isCorrect ? 'check' : 'close'}
                 </span>
               )}
+              {isPossible && <span className="text-xs font-semibold text-tertiary shrink-0">dudabas</span>}
               {!isSel && isCorrect && <span className="text-xs font-semibold text-primary shrink-0">correcta</span>}
             </li>
           )
@@ -659,6 +720,8 @@ function ResultsStep({ detail, topics, onBack }: { detail: TestDetail; topics: U
   const summary = detail.topic_summary ?? null
   const applied = summary?.filter((s) => s.applied) ?? []
   const notApplied = summary?.filter((s) => !s.applied) ?? []
+  const doubted = detail.questions.filter((q) => (q.possible_option_ids ?? []).length > 0)
+  const doubtedCorrect = doubted.filter((q) => q.result === 'correct').length
 
   const shown = detail.questions
     .map((q, i) => ({ q, n: i + 1 }))
@@ -684,6 +747,11 @@ function ResultsStep({ detail, topics, onBack }: { detail: TestDetail; topics: U
           <span className="px-2.5 py-1 rounded-full bg-error/10 text-error">{t.wrong_count} fallos</span>
           <span className="px-2.5 py-1 rounded-full bg-surface-container-high text-on-surface-variant">{t.blank_count} en blanco</span>
         </div>
+        {doubted.length > 0 && (
+          <p className="text-xs text-tertiary font-semibold">
+            Con dudas: {doubtedCorrect} de {doubted.length} acertadas ({Math.round((doubtedCorrect / doubted.length) * 100)}%)
+          </p>
+        )}
         <p className="text-xs text-on-surface-variant">{t.question_count} preguntas · {penaltyLabel(t.penalty)}</p>
       </div>
 
@@ -750,6 +818,8 @@ function StatsPanel({ tests, stats }: { tests: TestAttempt[]; stats: TestStats }
     .filter((s) => s.total >= 3)
     .sort((a, b) => pct(a) - pct(b))
     .slice(0, 5)
+  const byDoubt = stats.by_doubt ?? []
+  const hasDoubts = byDoubt.some((d) => d.candidates > 1)
 
   return (
     <div className="space-y-4">
@@ -765,6 +835,29 @@ function StatsPanel({ tests, stats }: { tests: TestAttempt[]; stats: TestStats }
           </div>
         ))}
       </div>
+
+      {hasDoubts && (
+        <div className="bg-surface-container-lowest rounded-xl px-4 py-4 space-y-2">
+          <p className="text-xs font-bold uppercase tracking-wide text-on-surface-variant">Aciertos según tus dudas</p>
+          {byDoubt.map((d) => {
+            const inPct = d.total > 0 ? Math.round((d.in_candidates / d.total) * 100) : 0
+            return (
+              <div key={d.candidates} className="space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-on-surface">{d.candidates === 1 ? 'Sin dudas' : `Dudando entre ${d.candidates}`}</span>
+                  <span className="text-on-surface-variant shrink-0 ml-2">{pct(d)}% · {d.total} resp.</span>
+                </div>
+                <div className="h-1.5 rounded-full bg-surface-container overflow-hidden">
+                  <div className={`h-full ${d.candidates === 1 ? 'bg-primary' : 'bg-tertiary'}`} style={{ width: `${pct(d)}%` }} />
+                </div>
+                {d.candidates > 1 && (
+                  <p className="text-xs text-on-surface-variant">La correcta estaba entre tus opciones el {inPct}% de las veces</p>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
 
       {(stats.by_category.length > 0 || weakest.length > 0) && (
         <div className="bg-surface-container-lowest rounded-xl px-4 py-4 space-y-4">
