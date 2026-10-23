@@ -167,7 +167,8 @@ class TestController extends BaseController
     }
 
     // POST /api/tests/:id/complete — corrige, guarda la nota y actualiza el SM-2 de los temas
-    // { answers: [{ question_id, option_ids: [] }] }
+    // { answers: [{ question_id, option_ids: [], possible_option_ids?: [] }] }
+    // possible_option_ids son las opciones entre las que se dudó; no afectan a la nota.
     public function complete(int $id): ResponseInterface
     {
         $userId       = (int) $this->request->user['id'];
@@ -182,9 +183,12 @@ class TestController extends BaseController
         }
 
         $selectedByQuestion = [];
+        $possibleByQuestion = [];
         foreach ((array) ($this->payload()['answers'] ?? []) as $answer) {
-            $answer = (array) $answer;
-            $selectedByQuestion[(int) ($answer['question_id'] ?? 0)] = array_map('intval', (array) ($answer['option_ids'] ?? []));
+            $answer     = (array) $answer;
+            $questionId = (int) ($answer['question_id'] ?? 0);
+            $selectedByQuestion[$questionId] = array_map('intval', (array) ($answer['option_ids'] ?? []));
+            $possibleByQuestion[$questionId] = array_map('intval', (array) ($answer['possible_option_ids'] ?? []));
         }
 
         $scoring = service('testScoring');
@@ -208,7 +212,12 @@ class TestController extends BaseController
             );
             // Ignorar IDs que no pertenecen a la pregunta
             $selected = array_values(array_intersect($selectedByQuestion[(int) $row['question_id']] ?? [], $validIds));
-            $result   = $scoring->gradeQuestion($correctIds, $selected);
+            // Solo hay dudas si se contestó algo; las posibles no pueden repetir las contestadas
+            $possible = $selected === [] ? [] : array_values(array_diff(
+                array_intersect($possibleByQuestion[(int) $row['question_id']] ?? [], $validIds),
+                $selected,
+            ));
+            $result = $scoring->gradeQuestion($correctIds, $selected);
 
             $counts[$result]++;
             $graded[] = ['topic_id' => $row['topic_id'], 'result' => $result];
@@ -218,6 +227,7 @@ class TestController extends BaseController
                 ->where('question_id', (int) $row['question_id'])
                 ->update([
                     'selected_option_ids' => $selected === [] ? null : json_encode($selected),
+                    'possible_option_ids' => $possible === [] ? null : json_encode(array_values(array_unique($possible))),
                     'result'              => $result,
                 ]);
         }
@@ -272,9 +282,11 @@ class TestController extends BaseController
         );
 
         $questions = array_map(static function (array $q) use ($completed): array {
-            $q['selected_option_ids'] = $q['selected_option_ids'] !== null
-                ? array_map('intval', (array) json_decode((string) $q['selected_option_ids'], true))
-                : [];
+            foreach (['selected_option_ids', 'possible_option_ids'] as $field) {
+                $q[$field] = $q[$field] !== null
+                    ? array_map('intval', (array) json_decode((string) $q[$field], true))
+                    : [];
+            }
             // Se indica si hay varias correctas (para elegir casillas o radio), pero no cuáles
             $q['is_multiple'] = count(array_filter($q['options'], static fn ($o) => (int) $o['is_correct'] === 1)) > 1;
             if (! $completed) {
@@ -400,7 +412,67 @@ class TestController extends BaseController
             'by_topic'    => $byTopic,
             'by_category' => array_values($byCategory),
             'untagged'    => $untagged,
+            'by_doubt'    => $this->doubtStats($userId),
         ];
+    }
+
+    // % de aciertos según entre cuántas opciones se dudaba al contestar.
+    // candidates = contestadas + posibles (1 = sin dudas). in_candidates cuenta las veces que
+    // todas las correctas estaban entre las candidatas, aunque se eligiera mal.
+    private function doubtStats(int $userId): array
+    {
+        $rows = db_connect()->query(
+            "SELECT taa.question_id, taa.selected_option_ids, taa.possible_option_ids, taa.result
+             FROM test_attempt_answers taa
+             JOIN test_attempts ta ON ta.id = taa.test_attempt_id
+             WHERE ta.user_id = ? AND ta.status = 'completed'
+               AND taa.result IS NOT NULL AND taa.selected_option_ids IS NOT NULL",
+            [$userId],
+        )->getResultArray();
+
+        $correctByQuestion = [];
+        $doubtedIds        = array_unique(array_map(
+            static fn ($r) => (int) $r['question_id'],
+            array_filter($rows, static fn ($r) => $r['possible_option_ids'] !== null),
+        ));
+        if ($doubtedIds !== []) {
+            $options = db_connect()->table('question_options')
+                ->select('id, question_id')
+                ->whereIn('question_id', $doubtedIds)
+                ->where('is_correct', 1)
+                ->get()
+                ->getResultArray();
+            foreach ($options as $option) {
+                $correctByQuestion[(int) $option['question_id']][] = (int) $option['id'];
+            }
+        }
+
+        $buckets = [];
+        foreach ($rows as $row) {
+            $selected   = array_map('intval', (array) json_decode((string) $row['selected_option_ids'], true));
+            $possible   = $row['possible_option_ids'] !== null
+                ? array_map('intval', (array) json_decode((string) $row['possible_option_ids'], true))
+                : [];
+            $candidates = array_unique([...$selected, ...$possible]);
+            // Sin dudas cuenta como 1 aunque la pregunta tuviera varias correctas marcadas
+            $n = $possible === [] ? 1 : count($candidates);
+
+            $buckets[$n] ??= ['candidates' => $n, 'total' => 0, 'correct' => 0, 'in_candidates' => 0];
+            $buckets[$n]['total']++;
+            if ($row['result'] === 'correct') {
+                $buckets[$n]['correct']++;
+            }
+            if ($possible !== []) {
+                $correctIds = $correctByQuestion[(int) $row['question_id']] ?? [];
+                if ($correctIds !== [] && array_diff($correctIds, $candidates) === []) {
+                    $buckets[$n]['in_candidates']++;
+                }
+            }
+        }
+
+        ksort($buckets);
+
+        return array_values($buckets);
     }
 
     private function payload(): array
