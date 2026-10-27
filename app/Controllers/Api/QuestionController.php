@@ -61,6 +61,7 @@ class QuestionController extends BaseController
 
         $merged = [
             'statement'   => $data['statement'] ?? $question['statement'],
+            'exam_id'     => array_key_exists('exam_id', $data) ? $data['exam_id'] : $question['exam_id'],
             'topic_id'    => array_key_exists('topic_id', $data) ? $data['topic_id'] : $question['topic_id'],
             'category_id' => array_key_exists('category_id', $data) ? $data['category_id'] : $question['category_id'],
             'options'     => $data['options'] ?? null,
@@ -73,6 +74,7 @@ class QuestionController extends BaseController
 
         $update = [
             'statement'   => trim((string) $merged['statement']),
+            'exam_id'     => $this->nullableId($merged['exam_id']),
             'topic_id'    => $this->nullableId($merged['topic_id']),
             'category_id' => $this->nullableId($merged['category_id']),
             'updated_at'  => date('Y-m-d H:i:s'),
@@ -174,12 +176,14 @@ class QuestionController extends BaseController
 
         $defaultTopic    = $this->nullableId($data['topic_id'] ?? null);
         $defaultCategory = $this->nullableId($data['category_id'] ?? null);
+        $defaultExam     = $this->nullableId($data['exam_id'] ?? null);
 
         // Validar todo antes de insertar nada
         foreach ($questions as $i => &$question) {
             $question = (array) $question;
             $question['topic_id']    ??= $defaultTopic;
             $question['category_id'] ??= $defaultCategory;
+            $question['exam_id']     ??= $defaultExam;
 
             $error = $this->validateQuestion($userId, $question);
             if ($error !== null) {
@@ -210,6 +214,7 @@ class QuestionController extends BaseController
         $model = new QuestionModel();
         $model->insert([
             'user_id'     => $userId,
+            'exam_id'     => $this->nullableId($data['exam_id'] ?? null),
             'statement'   => trim((string) $data['statement']),
             'explanation' => $this->nullableText($data['explanation'] ?? null),
             'topic_id'    => $this->nullableId($data['topic_id'] ?? null),
@@ -251,6 +256,11 @@ class QuestionController extends BaseController
             if (! $hasCorrect) {
                 return 'Marca al menos una respuesta correcta';
             }
+        }
+
+        $examId = $this->nullableId($data['exam_id'] ?? null);
+        if ($examId !== null && service('process')->findOwnedExam($userId, $examId) === null) {
+            return 'La prueba no existe';
         }
 
         return $this->validateLinks(

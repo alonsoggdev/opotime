@@ -251,6 +251,7 @@ class ProcessService
 
             foreach ($map as $oldExamId => $newExamId) {
                 $db->table('topics')->where('exam_id', $oldExamId)->update(['exam_id' => $newExamId, 'updated_at' => $now]);
+                $db->table('questions')->where('exam_id', $oldExamId)->update(['exam_id' => $newExamId]);
             }
         }
 

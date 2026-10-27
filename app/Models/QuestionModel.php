@@ -17,6 +17,7 @@ class QuestionModel extends Model
 
     protected $allowedFields = [
         'user_id',
+        'exam_id',
         'statement',
         'explanation',
         'topic_id',
