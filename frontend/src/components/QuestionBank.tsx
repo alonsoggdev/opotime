@@ -95,11 +95,14 @@ function QuestionEditor({
   question,
   topics,
   defaultOptions,
+  examId,
   onClose,
 }: {
   question: Question | null
   topics: UserTopic[]
   defaultOptions: number
+  // Prueba tipo test a la que se asignan las preguntas nuevas
+  examId: number | null
   onClose: () => void
 }) {
   const [statement, setStatement] = useState(question?.statement ?? '')
@@ -139,7 +142,7 @@ function QuestionEditor({
     setError('')
     try {
       if (question) await update.mutateAsync({ id: Number(question.id), payload })
-      else await create.mutateAsync(payload)
+      else await create.mutateAsync({ ...payload, exam_id: examId })
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar.')
@@ -254,7 +257,7 @@ c) Tercera
 Respuesta: a, c
 Explicación: texto opcional que se verá al corregir`
 
-function ImportModal({ topics, onClose }: { topics: UserTopic[]; onClose: () => void }) {
+function ImportModal({ topics, examId, onClose }: { topics: UserTopic[]; examId: number | null; onClose: () => void }) {
   const [text, setText] = useState('')
   const [parsed, setParsed] = useState<ParseQuestionsResult | null>(null)
   const [link, setLink] = useState<LinkValue>({ topic_id: null, category_id: null })
@@ -277,6 +280,7 @@ function ImportModal({ topics, onClose }: { topics: UserTopic[]; onClose: () => 
       questions: parsed.questions,
       topic_id: link.topic_id,
       category_id: link.category_id,
+      exam_id: examId,
     })
     setDone(result.imported)
   }
@@ -490,7 +494,7 @@ function QuestionCard({
 
 // ─── Componente principal ─────────────────────────────────────────────────────
 
-export function QuestionBank({ defaultOptions }: { defaultOptions: number }) {
+export function QuestionBank({ defaultOptions, examId = null }: { defaultOptions: number; examId?: number | null }) {
   const { data: questions = [], isLoading } = useQuestions()
   const { data: topicsData } = useTopics()
   const topics = useMemo(() => topicsData?.topics ?? [], [topicsData])
@@ -690,10 +694,11 @@ export function QuestionBank({ defaultOptions }: { defaultOptions: number }) {
           question={editing === 'new' ? null : editing}
           topics={topics}
           defaultOptions={defaultOptions}
+          examId={examId}
           onClose={() => setEditing(null)}
         />
       )}
-      {showImport && <ImportModal topics={topics} onClose={() => setShowImport(false)} />}
+      {showImport && <ImportModal topics={topics} examId={examId} onClose={() => setShowImport(false)} />}
       {showAssign && (
         <AssignModal
           ids={[...selected]}

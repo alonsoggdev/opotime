@@ -8,6 +8,8 @@ export interface QuestionOptionInput {
 
 export interface QuestionInput {
   statement: string
+  // Prueba tipo test de la pregunta (importa en las que no tienen tema)
+  exam_id?: number | null
   explanation?: string | null
   topic_id?: number | null
   category_id?: number | null
@@ -19,6 +21,7 @@ export interface ImportQuestionsPayload {
   // Se aplican a las preguntas que no traigan el suyo
   topic_id?: number | null
   category_id?: number | null
+  exam_id?: number | null
 }
 
 export async function fetchQuestions(): Promise<{ questions: Question[]; total: number }> {

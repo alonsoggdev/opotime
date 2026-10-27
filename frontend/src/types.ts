@@ -268,6 +268,7 @@ export interface QuestionOption {
 export interface Question {
   id: number
   user_id: number
+  exam_id: number | string | null
   statement: string
   explanation: string | null
   topic_id: number | null

@@ -145,15 +145,17 @@ function ConfigStep({
   // Preguntas disponibles con la selección actual (las falladas las calcula el servidor)
   const available = useMemo(() => {
     if (onlyFailed) return null
-    // Todo: preguntas del temario de la prueba y las que no tienen tema
-    if (everything) return questions.filter((q) => !q.topic_id || topics.some((t) => Number(t.topic_id) === Number(q.topic_id))).length
+    // Sin tema: las de esta prueba y las que no son de ninguna
+    const ownUntagged = (q: (typeof questions)[number]) => !q.exam_id || examId === null || Number(q.exam_id) === examId
+    // Todo: preguntas del temario de la prueba y las suyas sin tema
+    if (everything) return questions.filter((q) => q.topic_id ? topics.some((t) => Number(t.topic_id) === Number(q.topic_id)) : ownUntagged(q)).length
     const blocks = new Set(fullBlocks)
     return questions.filter((q) => {
       if (q.topic_id) return selected.has(Number(q.topic_id))
       if (q.category_id) return blocks.has(Number(q.category_id))
-      return includeUntagged
+      return includeUntagged && ownUntagged(q)
     }).length
-  }, [onlyFailed, everything, questions, topics, selected, fullBlocks, includeUntagged])
+  }, [onlyFailed, everything, questions, topics, selected, fullBlocks, includeUntagged, examId])
 
   // Reparto del examen real: preguntas disponibles en cada grupo de bloques.
   // El bloque de una pregunta es el suyo o, si no tiene, el de su tema.
@@ -267,7 +269,7 @@ function ConfigStep({
                 <input type="checkbox" checked={includeUntagged} onChange={() => setIncludeUntagged(!includeUntagged)} className="w-4 h-4 accent-primary shrink-0" />
                 <span className="text-sm text-on-surface-variant italic flex-1">Preguntas sin tema</span>
                 <span className="text-xs text-on-surface-variant shrink-0">
-                  {questions.filter((q) => !q.topic_id && !q.category_id).length} preg.
+                  {questions.filter((q) => !q.topic_id && !q.category_id && (!q.exam_id || examId === null || Number(q.exam_id) === examId)).length} preg.
                 </span>
               </label>
             }
@@ -1074,7 +1076,7 @@ export function Tests() {
       </div>
 
       {tab === 'questions' ? (
-        <QuestionBank defaultOptions={examOptions} />
+        <QuestionBank defaultOptions={examOptions} examId={exam?.id ?? null} />
       ) : isLoading ? (
         <div className="space-y-2 animate-pulse">
           {Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-20 bg-surface-container rounded-xl" />)}
