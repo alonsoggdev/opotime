@@ -109,8 +109,9 @@ class TestController extends BaseController
                 if ($includeUntagged) {
                     $builder->orGroupStart()
                         ->where('q.topic_id', null)
-                        ->where('q.category_id', null)
-                        ->groupEnd();
+                        ->where('q.category_id', null);
+                    $this->onlyExamUntagged($builder, $exam);
+                    $builder->groupEnd();
                 }
                 $builder->groupEnd();
             }
@@ -118,7 +119,9 @@ class TestController extends BaseController
             // Test completo de una prueba: preguntas de su temario efectivo y las que no tienen tema
             if ($mode === 'full' && $exam !== null) {
                 $topicIds = service('process')->effectiveTopicIds((int) $exam['id']);
-                $builder->groupStart()->where('q.topic_id', null);
+                $builder->groupStart()->groupStart()->where('q.topic_id', null);
+                $this->onlyExamUntagged($builder, $exam);
+                $builder->groupEnd();
                 if ($topicIds !== []) {
                     $builder->orWhereIn('q.topic_id', $topicIds);
                 }
@@ -317,6 +320,17 @@ class TestController extends BaseController
         }, $questions);
 
         return ['test' => $attempt, 'questions' => $questions];
+    }
+
+    // Preguntas sin tema: las de la prueba y las que no son de ninguna
+    private function onlyExamUntagged($builder, ?array $exam): void
+    {
+        if ($exam !== null) {
+            $builder->groupStart()
+                ->where('q.exam_id', null)
+                ->orWhere('q.exam_id', (int) $exam['id'])
+                ->groupEnd();
+        }
     }
 
     // Prueba tipo test (o mixta) del usuario: la indicada o la primera del proceso activo
