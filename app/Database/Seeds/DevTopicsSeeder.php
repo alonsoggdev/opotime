@@ -26,39 +26,46 @@ class DevTopicsSeeder extends Seeder
 
         $now = date('Y-m-d H:i:s');
 
+        $process = $this->db->table('processes')
+            ->where('user_id', $adminUser['id'])
+            ->where('is_active', 1)
+            ->get()
+            ->getRowArray();
+
+        if ($process === null) {
+            $this->db->table('processes')->insert([
+                'user_id'    => $adminUser['id'],
+                'name'       => 'Auxiliar Administrativo del Estado (Dev)',
+                'is_active'  => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+            $processId = (int) $this->db->insertID();
+        } else {
+            $processId = (int) $process['id'];
+        }
+
         $exam = $this->db->table('exams')
-            ->where('name', 'Auxiliar Administrativo del Estado (Dev)')
+            ->where('process_id', $processId)
+            ->orderBy('position', 'ASC')
             ->get()
             ->getRowArray();
 
         if ($exam === null) {
             $this->db->table('exams')->insert([
-                'name'               => 'Auxiliar Administrativo del Estado (Dev)',
-                'description'        => 'Examen de prueba para desarrollo',
-                'exam_date'          => '2026-10-15',
-                'daily_study_hours'  => '3.0',
-                'is_active'          => 1,
-                'created_at'         => $now,
-                'updated_at'         => $now,
+                'process_id'  => $processId,
+                'name'        => 'Prueba de desarrollo',
+                'type'        => 'desarrollo',
+                'position'    => 1,
+                'description' => 'Prueba de ejemplo para desarrollo',
+                'exam_date'   => '2027-10-15',
+                'is_active'   => 1,
+                'created_at'  => $now,
+                'updated_at'  => $now,
             ]);
             $examId = (int) $this->db->insertID();
         } else {
             $examId = (int) $exam['id'];
-        }
-
-        $existingUserExam = $this->db->table('user_exams')
-            ->where('user_id', $adminUser['id'])
-            ->where('exam_id', $examId)
-            ->get()
-            ->getRowArray();
-
-        if ($existingUserExam === null) {
-            $this->db->table('user_exams')->insert([
-                'user_id'    => $adminUser['id'],
-                'exam_id'    => $examId,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ]);
         }
 
         $topics = [

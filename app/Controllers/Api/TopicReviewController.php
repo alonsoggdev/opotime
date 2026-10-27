@@ -47,6 +47,7 @@ class TopicReviewController extends BaseController
             (int)   $userTopic['interval_days'],
             $score,
             (int)   $userTopic['study_count'],
+            isset($userTopic['importance']) ? (int) $userTopic['importance'] : null,
         );
 
         // Un repaso "visto en la academia" cuenta para el progreso, pero con un

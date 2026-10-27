@@ -59,10 +59,16 @@ $routes->group('api', static function ($routes) {
     $routes->delete('topics/(:num)', 'Api\TopicController::delete/$1', ['filter' => ['auth', 'access']]);
     $routes->delete('topics', 'Api\TopicController::deleteBatch', ['filter' => ['auth', 'access']]);
 
-    // Exámenes
+    // Pruebas del proceso activo (tabla exams)
     $routes->get('exams', 'Api\ExamController::index', ['filter' => ['auth', 'access']]);
     $routes->post('exams', 'Api\ExamController::create', ['filter' => ['auth', 'access']]);
+    $routes->put('exams/order', 'Api\ExamController::order', ['filter' => ['auth', 'access']]);
     $routes->put('exams/(:num)', 'Api\ExamController::update/$1', ['filter' => ['auth', 'access']]);
+    $routes->delete('exams/(:num)', 'Api\ExamController::delete/$1', ['filter' => ['auth', 'access']]);
+
+    // Proceso de oposición activo
+    $routes->get('process', 'Api\ProcessController::show', ['filter' => ['auth', 'access']]);
+    $routes->put('process', 'Api\ProcessController::update', ['filter' => ['auth', 'access']]);
 
     // Sesiones de estudio
     $routes->post('study-sessions', 'Api\StudySessionController::start', ['filter' => ['auth', 'access']]);

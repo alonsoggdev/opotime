@@ -21,6 +21,7 @@ class UserTopicModel extends Model
         'user_id',
         'topic_id',
         'status',
+        'importance',
         'study_count',
         'last_studied_at',
         'next_review_at',
@@ -31,9 +32,10 @@ class UserTopicModel extends Model
     ];
 
     protected $validationRules = [
-        'user_id'  => 'required|integer',
-        'topic_id' => 'required|integer',
-        'status'   => 'permit_empty|in_list[not_started,in_progress,mastered]',
+        'user_id'    => 'required|integer',
+        'topic_id'   => 'required|integer',
+        'status'     => 'permit_empty|in_list[not_started,in_progress,mastered]',
+        'importance' => 'permit_empty|in_list[1,2,3]',
     ];
 
     // Todos los temas de un usuario con info del tema.
@@ -65,7 +67,7 @@ class UserTopicModel extends Model
             . " AND tr.source <> 'test'"
             . " ORDER BY tr.reviewed_at DESC LIMIT 1) AS today_source";
 
-        return $this->select("user_topics.*, topics.title, topics.description, topics.topic_number, topics.category_id, COALESCE(tc.name, topics.category) AS category, {$mockCount}, {$todayScore}, {$todaySource}")
+        return $this->select("user_topics.*, topics.title, topics.description, topics.topic_number, topics.exam_id, topics.category_id, COALESCE(tc.name, topics.category) AS category, {$mockCount}, {$todayScore}, {$todaySource}")
             ->join('topics', 'topics.id = user_topics.topic_id', 'left')
             ->join('topic_categories tc', 'tc.id = topics.category_id', 'left')
             ->where('user_topics.user_id', $userId)

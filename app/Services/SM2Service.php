@@ -8,7 +8,16 @@ namespace App\Services;
 // score: 0 (blackout) – 5 (perfecto)
 class SM2Service
 {
-    public function calculate(float $easeFactor, int $intervalDays, int $score, int $studyCount): array
+    // Multiplicador del intervalo según la importancia del tema (1 = baja, 2 = media, 3 = alta).
+    // Los temas importantes se repasan más a menudo; los poco importantes se espacian más.
+    // Sin importancia indicada (null) se comporta como el SM-2 estándar.
+    public const IMPORTANCE_FACTORS = [
+        1 => 1.2,
+        2 => 1.0,
+        3 => 0.8,
+    ];
+
+    public function calculate(float $easeFactor, int $intervalDays, int $score, int $studyCount, ?int $importance = null): array
     {
         // Nuevo ease factor según la fórmula SM-2, mínimo 1.3
         $newEF = $easeFactor + 0.1 - (5 - $score) * (0.08 + (5 - $score) * 0.02);
@@ -21,6 +30,13 @@ class SM2Service
                 $studyCount === 1 => 6,
                 default           => max(1, (int) round($intervalDays * $newEF)),
             };
+            // El primer intervalo (1 día) no se toca: solo se ajustan los siguientes.
+            // Un acierto siempre alarga el intervalo, aunque el factor lo reduzca.
+            $factor = $this->importanceFactor($importance);
+            if ($studyCount > 0 && $factor !== 1.0) {
+                $adjusted    = (int) round($newInterval * $factor);
+                $newInterval = $studyCount === 1 ? max(2, $adjusted) : max($intervalDays + 1, $adjusted);
+            }
             $newStudyCount = $studyCount + 1;
         } else {
             // Recall fallido — reiniciar intervalo, no incrementar contador
@@ -33,5 +49,10 @@ class SM2Service
             'new_interval_days' => $newInterval,
             'new_study_count'   => $newStudyCount,
         ];
+    }
+
+    public function importanceFactor(?int $importance): float
+    {
+        return self::IMPORTANCE_FACTORS[$importance] ?? 1.0;
     }
 }

@@ -7,7 +7,7 @@ namespace App\Controllers\Api;
 use App\Controllers\BaseController;
 use App\Models\QuestionModel;
 use App\Models\TestAttemptModel;
-use App\Models\UserExamModel;
+use App\Services\ProcessService;
 use CodeIgniter\API\ResponseTrait;
 use CodeIgniter\HTTP\ResponseInterface;
 
@@ -45,8 +45,9 @@ class TestController extends BaseController
     }
 
     // POST /api/tests — genera un simulacro con preguntas aleatorias
-    // { mode: full|topics|failed, question_count, duration_minutes?, topic_ids?, category_ids?, include_untagged? }
-    // 'failed' admite el mismo filtro por temas que 'topics'.
+    // { mode: full|topics|failed|exam, question_count, duration_minutes?, topic_ids?, category_ids?, include_untagged?, exam_id? }
+    // 'failed' admite el mismo filtro por temas que 'topics'. exam_id es la prueba tipo test (por defecto,
+    // la primera del proceso): da la penalización y el reparto, y en 'full' limita las preguntas a su temario.
     public function create(): ResponseInterface
     {
         $userId = (int) $this->request->user['id'];
@@ -56,10 +57,12 @@ class TestController extends BaseController
             'mode'             => 'required|in_list[full,topics,failed,exam]',
             'question_count'   => 'required|integer|greater_than[0]|less_than_equal_to[500]',
             'duration_minutes' => 'permit_empty|integer|greater_than[0]',
+            'exam_id'          => 'permit_empty|integer',
         ])) {
             return $this->failValidationErrors($this->validator->getErrors());
         }
 
+        $exam  = $this->testExam($userId, $data['exam_id'] ?? null);
         $mode  = (string) $data['mode'];
         $count = (int) $data['question_count'];
 
@@ -67,7 +70,7 @@ class TestController extends BaseController
         $shortfall = [];
 
         if ($mode === 'exam') {
-            $picked = $this->pickByDistribution($userId);
+            $picked = $this->pickByDistribution($userId, $exam);
             if (is_string($picked)) {
                 return $this->fail($picked);
             }
@@ -112,6 +115,16 @@ class TestController extends BaseController
                 $builder->groupEnd();
             }
 
+            // Test completo de una prueba: preguntas de su temario efectivo y las que no tienen tema
+            if ($mode === 'full' && $exam !== null) {
+                $topicIds = service('process')->effectiveTopicIds((int) $exam['id']);
+                $builder->groupStart()->where('q.topic_id', null);
+                if ($topicIds !== []) {
+                    $builder->orWhereIn('q.topic_id', $topicIds);
+                }
+                $builder->groupEnd();
+            }
+
             if ($mode === 'failed') {
                 // Preguntas cuya última respuesta (en un test completado) fue fallo o blanco
                 $builder->where("(SELECT taa.result FROM test_attempt_answers taa
@@ -139,10 +152,11 @@ class TestController extends BaseController
         $attemptModel = new TestAttemptModel();
         $attemptModel->insert([
             'user_id'          => $userId,
+            'exam_id'          => $exam ? (int) $exam['id'] : null,
             'mode'             => $mode,
             'question_count'   => count($questionIds),
             'duration_minutes' => ($data['duration_minutes'] ?? '') !== '' ? (int) $data['duration_minutes'] : null,
-            'penalty'          => $this->examPenalty($userId),
+            'penalty'          => round((float) ($exam['test_penalty'] ?? 0), 4),
             'status'           => 'in_progress',
             'started_at'       => $now,
             'created_at'       => $now,
@@ -305,24 +319,28 @@ class TestController extends BaseController
         return ['test' => $attempt, 'questions' => $questions];
     }
 
-    // Penalización configurada en el examen del usuario (0 si no hay)
-    private function examPenalty(int $userId): float
+    // Prueba tipo test (o mixta) del usuario: la indicada o la primera del proceso activo
+    private function testExam(int $userId, mixed $examId): ?array
     {
-        $exam = (new UserExamModel())->findForUser($userId)[0] ?? null;
+        if ($examId !== null && $examId !== '') {
+            $exam = service('process')->findOwnedExam($userId, (int) $examId);
+            if ($exam !== null && in_array($exam['type'], ProcessService::TEST_TYPES, true)) {
+                return $exam;
+            }
+        }
 
-        return round((float) ($exam['test_penalty'] ?? 0), 4);
+        return service('process')->defaultExam($userId, ProcessService::TEST_TYPES);
     }
 
-    // Elige preguntas al azar según el reparto por bloques del examen del usuario.
+    // Elige preguntas al azar según el reparto por bloques de la prueba.
     // El bloque de una pregunta es el suyo o, si no tiene, el de su tema.
     // Devuelve [ids en orden de los grupos, huecos sin cubrir] o un mensaje de error.
-    private function pickByDistribution(int $userId): array|string
+    private function pickByDistribution(int $userId, ?array $exam): array|string
     {
-        $exam   = (new UserExamModel())->findForUser($userId)[0] ?? null;
         $groups = json_decode((string) ($exam['test_block_distribution'] ?? ''), true);
 
         if (! is_array($groups) || $groups === []) {
-            return 'Tu examen no tiene reparto de preguntas por bloques';
+            return 'Esta prueba no tiene reparto de preguntas por bloques';
         }
 
         $ids       = [];

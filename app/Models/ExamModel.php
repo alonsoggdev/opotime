@@ -15,10 +15,13 @@ class ExamModel extends Model
     protected $useTimestamps = false;
 
     protected $allowedFields = [
+        'process_id',
         'name',
+        'type',
+        'position',
+        'is_eliminatory',
         'description',
         'exam_date',
-        'exam_format',
         'topics_per_draw',
         'topics_to_develop',
         'test_question_count',
@@ -26,6 +29,9 @@ class ExamModel extends Model
         'test_penalty',
         'test_duration_minutes',
         'test_block_distribution',
+        'config',
+        'status',
+        'result_score',
         'is_active',
         'created_at',
         'updated_at',
@@ -36,14 +42,17 @@ class ExamModel extends Model
         'exam_date'         => 'permit_empty|valid_date[Y-m-d]',
         'topics_per_draw'   => 'permit_empty|integer|greater_than[0]',
         'topics_to_develop' => 'permit_empty|integer|greater_than[0]',
-        'exam_format'       => 'permit_empty|in_list[desarrollo,test,ambos]',
+        'type'              => 'permit_empty|in_list[test,desarrollo,mixto,caso_practico,idiomas]',
+        'status'            => 'permit_empty|in_list[pending,done,passed,failed]',
         'is_active'         => 'permit_empty|in_list[0,1]',
     ];
 
-    public function findActive(): array
+    // Pruebas de un proceso en su orden
+    public function findForProcess(int $processId): array
     {
-        return $this->where('is_active', 1)
-            ->orderBy('exam_date', 'ASC')
+        return $this->where('process_id', $processId)
+            ->orderBy('position', 'ASC')
+            ->orderBy('id', 'ASC')
             ->findAll();
     }
 }
