@@ -59,6 +59,24 @@ class ProcessController extends BaseController
         return $this->respond(['process' => $model->find((int) $process['id'])]);
     }
 
+    // POST /api/processes — { name? } nueva convocatoria a partir del proceso activo (ver ProcessService)
+    public function create(): ResponseInterface
+    {
+        $userId = (int) $this->request->user['id'];
+        $data   = $this->payload();
+
+        if (! $this->validateData($data, ['name' => 'permit_empty|max_length[255]'])) {
+            return $this->failValidationErrors($this->validator->getErrors());
+        }
+
+        $process = service('process')->startNewProcess($userId, trim((string) ($data['name'] ?? '')) ?: null);
+
+        return $this->respondCreated([
+            'process' => $process,
+            'exams'   => service('process')->examsForProcess((int) $process['id']),
+        ]);
+    }
+
     private function payload(): array
     {
         $json = $this->request->getJSON(true);

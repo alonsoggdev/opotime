@@ -195,6 +195,70 @@ class ProcessService
         return $any ? array_keys(array_diff_key($all, $pending)) : [];
     }
 
+    // Nueva convocatoria: desactiva el proceso activo y crea otro con las mismas pruebas (sin fecha ni
+    // resultado) y sus inclusiones. El temario (y con él el progreso SM-2) pasa a las pruebas nuevas;
+    // el proceso anterior queda como historial con sus resultados.
+    public function startNewProcess(int $userId, ?string $name = null): array
+    {
+        $db        = db_connect();
+        $model     = new ProcessModel();
+        $examModel = new ExamModel();
+        $old       = $this->activeProcess($userId);
+        $now       = date('Y-m-d H:i:s');
+
+        $db->transStart();
+
+        if ($old !== null) {
+            $model->update((int) $old['id'], [
+                'is_active'   => 0,
+                'finished_at' => $old['finished_at'] ?? $now,
+                'updated_at'  => $now,
+            ]);
+        }
+
+        $process = $this->ensureActiveProcess($userId, $name ?: ($old['name'] ?? null));
+        $newId   = (int) $process['id'];
+
+        if ($old !== null) {
+            $map = [];
+            foreach ($examModel->findForProcess((int) $old['id']) as $exam) {
+                $copy = $exam;
+                unset($copy['id']);
+                $examModel->insert([
+                    ...$copy,
+                    'process_id'   => $newId,
+                    'exam_date'    => null,
+                    'status'       => 'pending',
+                    'result_score' => null,
+                    'created_at'   => $now,
+                    'updated_at'   => $now,
+                ]);
+                $map[(int) $exam['id']] = (int) $examModel->getInsertID();
+            }
+
+            foreach ($this->includesByExam(array_keys($map)) as $from => $list) {
+                foreach ($list as $include) {
+                    if (isset($map[$include['exam_id']])) {
+                        $db->table('exam_includes')->insert([
+                            'exam_id'          => $map[$from],
+                            'included_exam_id' => $map[$include['exam_id']],
+                            'category_id'      => $include['category_id'],
+                            'created_at'       => $now,
+                        ]);
+                    }
+                }
+            }
+
+            foreach ($map as $oldExamId => $newExamId) {
+                $db->table('topics')->where('exam_id', $oldExamId)->update(['exam_id' => $newExamId, 'updated_at' => $now]);
+            }
+        }
+
+        $db->transComplete();
+
+        return $model->find($newId);
+    }
+
     // Sustituye las inclusiones de una prueba. Devuelve un mensaje de error o null.
     // $includes: [{ exam_id: prueba incluida, category_id: bloque o null para la prueba entera }]
     public function setIncludes(array $exam, array $includes): ?string

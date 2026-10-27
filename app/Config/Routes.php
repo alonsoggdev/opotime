@@ -74,6 +74,7 @@ $routes->group('api', static function ($routes) {
     // Proceso de oposición activo
     $routes->get('process', 'Api\ProcessController::show', ['filter' => ['auth', 'access']]);
     $routes->put('process', 'Api\ProcessController::update', ['filter' => ['auth', 'access']]);
+    $routes->post('processes', 'Api\ProcessController::create', ['filter' => ['auth', 'access']]);
 
     // Sesiones de estudio
     $routes->post('study-sessions', 'Api\StudySessionController::start', ['filter' => ['auth', 'access']]);
