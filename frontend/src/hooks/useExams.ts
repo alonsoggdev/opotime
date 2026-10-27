@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { fetchExams, createExam, updateExam, deleteExam, reorderExams, updateProcess } from '../services/exams'
+import { fetchExams, createExam, updateExam, deleteExam, reorderExams, updateProcess, startNewProcess } from '../services/exams'
 import type { CreateExamPayload, ExamsResponse, UpdateExamPayload, UpdateProcessPayload } from '../services/exams'
 import type { Exam, Process } from '../types'
 
@@ -54,6 +54,18 @@ export function useReorderExams() {
     mutationFn: (ids) => reorderExams(ids),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['exams'] })
+    },
+  })
+}
+
+export function useStartNewProcess() {
+  const queryClient = useQueryClient()
+
+  return useMutation<{ process: Process; exams: Exam[] }, Error, string | undefined>({
+    mutationFn: (name) => startNewProcess(name),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['exams'] })
+      queryClient.invalidateQueries({ queryKey: ['topics'] })
     },
   })
 }

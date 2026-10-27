@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { useExams, useUpdateProcess } from '../hooks/useExams'
+import { useExams, useStartNewProcess, useUpdateProcess } from '../hooks/useExams'
 import {
   fetchOposiciones,
   searchOposiciones,
@@ -195,6 +195,8 @@ export function OposicionSettings() {
   const { data: examsData, isLoading: loadingExams } = useExams()
   const { data: topicsData } = useTopics()
   const updateProcess = useUpdateProcess()
+  const startNew = useStartNewProcess()
+  const [newName, setNewName] = useState<string | null>(null)
 
   const [allOposiciones, setAllOposiciones] = useState<Oposicion[]>([])
   const [showPicker, setShowPicker] = useState(false)
@@ -305,10 +307,39 @@ export function OposicionSettings() {
             <p className="text-sm font-semibold text-on-surface">
               Diste este proceso por terminado el {new Date(process.finished_at.replace(' ', 'T')).toLocaleDateString('es-ES')}
             </p>
-            <button type="button" onClick={() => updateProcess.mutate({ finished: false })}
-              className="text-sm font-semibold text-primary hover:underline underline-offset-4 mt-1">
-              Reabrir proceso
-            </button>
+            <div className="flex gap-4 mt-1 flex-wrap">
+              <button type="button" onClick={() => updateProcess.mutate({ finished: false })}
+                className="text-sm font-semibold text-primary hover:underline underline-offset-4">
+                Reabrir proceso
+              </button>
+              {newName === null && (
+                <button type="button" onClick={() => setNewName('')}
+                  className="text-sm font-semibold text-primary hover:underline underline-offset-4">
+                  Empezar nueva convocatoria
+                </button>
+              )}
+            </div>
+            {newName !== null && (
+              <div className="mt-3 space-y-2">
+                <p className="text-xs text-on-surface-variant">
+                  Se copian tus pruebas (sin fechas ni resultados) y tu temario y tu progreso pasan a la nueva convocatoria.
+                  Este proceso quedará como historial.
+                </p>
+                <div className="flex gap-2">
+                  <input type="text" autoFocus value={newName} onChange={(e) => setNewName(e.target.value)}
+                    placeholder={`Nombre (por defecto: ${process.name})`} className={inputClass} />
+                  <button type="button" disabled={startNew.isPending}
+                    onClick={() => startNew.mutate(newName.trim() || undefined, { onSuccess: () => setNewName(null) })}
+                    className="shrink-0 px-4 rounded-xl text-sm font-semibold bg-primary text-on-primary disabled:opacity-50">
+                    {startNew.isPending ? 'Creando…' : 'Empezar'}
+                  </button>
+                  <button type="button" onClick={() => setNewName(null)}
+                    className="shrink-0 px-3 rounded-xl text-sm font-semibold text-on-surface-variant hover:bg-surface-container">
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

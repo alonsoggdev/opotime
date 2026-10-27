@@ -73,6 +73,14 @@ export interface UpdateProcessPayload {
   finished?: boolean
 }
 
+// Nueva convocatoria: copia las pruebas del proceso activo (sin fechas ni resultados) y les pasa el temario
+export async function startNewProcess(name?: string): Promise<{ process: Process; exams: Exam[] }> {
+  return apiFetch<{ process: Process; exams: Exam[] }>('/processes', {
+    method: 'POST',
+    body: JSON.stringify(name ? { name } : {}),
+  })
+}
+
 export async function updateProcess(payload: UpdateProcessPayload): Promise<{ process: Process }> {
   return apiFetch<{ process: Process }>('/process', {
     method: 'PUT',
