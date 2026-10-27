@@ -73,6 +73,18 @@ class OposicionController extends BaseController
         return $this->respond(['topics' => $topics]);
     }
 
+    // GET /api/oposiciones/:id/suggested-process — pruebas habituales de esta oposición con sus temas
+    public function suggestedProcess(int $id): ResponseInterface
+    {
+        if ((new OposicionModel())->find($id) === null) {
+            return $this->failNotFound('Oposición no encontrada');
+        }
+
+        $pruebas = (new OposicionModel())->suggestedProcessForUser($id, (int) $this->request->user['id']);
+
+        return $this->respond(['pruebas' => $pruebas]);
+    }
+
     private function payload(): array
     {
         $json = $this->request->getJSON(true);
