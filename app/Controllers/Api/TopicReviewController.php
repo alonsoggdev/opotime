@@ -62,7 +62,10 @@ class TopicReviewController extends BaseController
         }
 
         $now          = date('Y-m-d H:i:s');
-        $nextReviewAt = date('Y-m-d H:i:s', strtotime("+{$result['new_interval_days']} days"));
+        // El SM-2 guarda su intervalo, pero el repaso se adelanta si la prueba del tema llega antes
+        $deadline     = service('process')->topicDeadlines($userId)[$topicId]['date'] ?? null;
+        $reviewDays   = $sm2->daysUntilReview($result['new_interval_days'], $deadline);
+        $nextReviewAt = date('Y-m-d H:i:s', strtotime("+{$reviewDays} days"));
 
         $newStatus = match (true) {
             // Dominar un tema requiere haberlo autoevaluado, no solo haberlo visto en clase

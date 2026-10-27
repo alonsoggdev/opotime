@@ -138,6 +138,60 @@ class ProcessService
         return $this->formattedExam($examId)['effective_topic_ids'] ?? [];
     }
 
+    // Fecha límite de cada tema del proceso activo: la prueba pendiente con fecha (hoy o después) más
+    // cercana cuyo temario lo incluye; a igual fecha, la eliminatoria. [topic_id => [date, eliminatory]]
+    public function topicDeadlines(int $userId): array
+    {
+        $process = $this->activeProcess($userId);
+        if ($process === null) {
+            return [];
+        }
+
+        $today     = date('Y-m-d');
+        $deadlines = [];
+        foreach ($this->examsForProcess((int) $process['id']) as $exam) {
+            if ($exam['status'] !== 'pending' || $exam['exam_date'] === null || $exam['exam_date'] < $today) {
+                continue;
+            }
+            foreach ($exam['effective_topic_ids'] as $topicId) {
+                $current = $deadlines[$topicId] ?? null;
+                if ($current === null || $exam['exam_date'] < $current['date']
+                    || ($exam['exam_date'] === $current['date'] && $exam['is_eliminatory'])) {
+                    $deadlines[$topicId] = ['date' => $exam['exam_date'], 'eliminatory' => $exam['is_eliminatory']];
+                }
+            }
+        }
+
+        return $deadlines;
+    }
+
+    // Temas que ya no entran en ninguna prueba pendiente (todas las suyas se han hecho o ya pasaron).
+    // Si no queda ninguna prueba pendiente, no se retira nada: se sigue estudiando todo.
+    public function retiredTopicIds(int $userId): array
+    {
+        $process = $this->activeProcess($userId);
+        if ($process === null) {
+            return [];
+        }
+
+        $today   = date('Y-m-d');
+        $pending = [];
+        $all     = [];
+        $any     = false;
+        foreach ($this->examsForProcess((int) $process['id']) as $exam) {
+            $isPending = $exam['status'] === 'pending' && ($exam['exam_date'] === null || $exam['exam_date'] >= $today);
+            $any       = $any || $isPending;
+            foreach ($exam['effective_topic_ids'] as $topicId) {
+                $all[$topicId] = true;
+                if ($isPending) {
+                    $pending[$topicId] = true;
+                }
+            }
+        }
+
+        return $any ? array_keys(array_diff_key($all, $pending)) : [];
+    }
+
     // Sustituye las inclusiones de una prueba. Devuelve un mensaje de error o null.
     // $includes: [{ exam_id: prueba incluida, category_id: bloque o null para la prueba entera }]
     public function setIncludes(array $exam, array $includes): ?string

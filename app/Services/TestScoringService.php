@@ -90,6 +90,7 @@ class TestScoringService
         $userTopicModel = new UserTopicModel();
         $reviewModel    = new TopicReviewModel();
         $sm2            = new SM2Service();
+        $deadlines      = service('process')->topicDeadlines($userId);
         $summary        = [];
 
         foreach ($byTopic as $topicId => $counts) {
@@ -123,7 +124,8 @@ class TestScoringService
                 isset($userTopic['importance']) ? (int) $userTopic['importance'] : null,
             );
 
-            $nextReviewAt = date('Y-m-d H:i:s', strtotime("{$now} +{$calc['new_interval_days']} days"));
+            $reviewDays   = $sm2->daysUntilReview($calc['new_interval_days'], $deadlines[$topicId]['date'] ?? null, substr($now, 0, 10));
+            $nextReviewAt = date('Y-m-d H:i:s', strtotime("{$now} +{$reviewDays} days"));
             $newStatus    = match (true) {
                 $calc['new_interval_days'] >= 21 => 'mastered',
                 $calc['new_study_count'] > 0     => 'in_progress',

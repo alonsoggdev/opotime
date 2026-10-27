@@ -51,7 +51,7 @@ class SendDailyDigest extends BaseCommand
                 }
 
                 $goal       = max(1, (int) ($prefs['daily_topics_goal'] ?? 3));
-                $planTitles = array_slice(array_column($this->duePending($topics), 'title'), 0, $goal);
+                $planTitles = array_slice(array_column($this->duePending($topics, (int) $user['id']), 'title'), 0, $goal);
 
                 $accessMessage = $this->buildAccessMessage($accessService->getAccessState($user));
                 $streakMessage = $this->buildStreakMessage((int) $user['id']);
@@ -67,17 +67,26 @@ class SendDailyDigest extends BaseCommand
     }
 
     // Mismo criterio de "pendiente hoy" que sortedPlanTopics() en el frontend (modo inteligente):
-    // sin next_review_at (no empezado) o con next_review_at vencido, más importantes primero
-    // (sin importancia indicada = media) y después por nº de tema.
-    private function duePending(array $topics): array
+    // sin next_review_at (no empezado) o con next_review_at vencido, sin los temas de pruebas ya
+    // hechas; primero los de la prueba más cercana (a igual fecha, eliminatoria), después los más
+    // importantes (sin importancia indicada = media) y por último por nº de tema.
+    private function duePending(array $topics, int $userId): array
     {
-        $today = date('Y-m-d');
+        $today     = date('Y-m-d');
+        $deadlines = service('process')->topicDeadlines($userId);
+        $retired   = array_flip(service('process')->retiredTopicIds($userId));
 
-        $due = array_filter($topics, static function (array $t) use ($today): bool {
-            return empty($t['next_review_at']) || substr((string) $t['next_review_at'], 0, 10) <= $today;
+        $due = array_filter($topics, static function (array $t) use ($today, $retired): bool {
+            return ! isset($retired[(int) $t['topic_id']])
+                && (empty($t['next_review_at']) || substr((string) $t['next_review_at'], 0, 10) <= $today);
         });
 
-        usort($due, static fn (array $a, array $b): int => ((int) ($b['importance'] ?? 2)) <=> ((int) ($a['importance'] ?? 2))
+        $deadline = static fn (array $t): string => $deadlines[(int) $t['topic_id']]['date'] ?? '9999-12-31';
+        $elim     = static fn (array $t): int => (int) ($deadlines[(int) $t['topic_id']]['eliminatory'] ?? false);
+
+        usort($due, static fn (array $a, array $b): int => $deadline($a) <=> $deadline($b)
+            ?: $elim($b) <=> $elim($a)
+            ?: ((int) ($b['importance'] ?? 2)) <=> ((int) ($a['importance'] ?? 2))
             ?: ((int) $a['topic_number']) <=> ((int) $b['topic_number']));
 
         return $due;
