@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.0",
+    "date": "Octubre 2026",
+    "description": "Tu oposición ahora es un proceso con todas sus pruebas: test, desarrollo, mixta, caso práctico o idioma, cada una con su fecha, su temario y si es eliminatoria. Gestiónalas en «Mi proceso». Además, puedes marcar la importancia de cada tema para que se repase más o menos a menudo."
+  },
+  {
     "version": "1.0.1",
     "date": "Mayo 2025",
     "description": "Ahora puedes añadir y modificar los detalles de tu oposición en cualquier momento desde el panel de control, en la pestaña \"Oposición\"."

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { navigate } from '../router'
 import {
@@ -6,14 +7,19 @@ import {
   searchOposiciones,
   createOposicion,
   fetchSuggestedTopics,
+  fetchSuggestedProcess,
   saveUserOposicion,
 } from '../services/oposiciones'
 import { createTopicsBatch } from '../services/topics'
+import { createExam, updateExam } from '../services/exams'
+import { useExams } from '../hooks/useExams'
+import { PruebasList } from '../components/PruebasEditor'
 import { parseTopicList } from '../utils/parseTopicList'
+import { typeLabel } from '../utils/examFormat'
 import { BlockSelect } from '../components/BlockSelect'
 import { buildDemoTopics } from '../data/demoTopics'
-import type { Oposicion } from '../types'
-import type { SuggestedTopic } from '../services/oposiciones'
+import type { Exam, Oposicion } from '../types'
+import type { SuggestedPrueba, SuggestedTopic } from '../services/oposiciones'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -24,7 +30,7 @@ interface EditableTopic {
   category_name: string
 }
 
-type Step = 'pick' | 'topics'
+type Step = 'pick' | 'pruebas' | 'temario'
 
 function buildPlaceholderTopics(count: number): EditableTopic[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -530,15 +536,88 @@ function TopicsEditor({
   )
 }
 
+// ─── Step 2: pruebas del proceso ─────────────────────────────────────────────
+
+// Pruebas que necesitan temario propio en el alta: las que no toman temario de otra y no son de idioma
+function needsOwnTemario(exam: Exam): boolean {
+  return exam.type !== 'idiomas' && exam.includes.length === 0
+}
+
+function PruebasStep({ suggestion, onApplySuggestion, applying, onContinue }: {
+  suggestion: SuggestedPrueba[]
+  onApplySuggestion: () => void
+  applying: boolean
+  onContinue: (exams: Exam[]) => void
+}) {
+  const { data: examsData, isLoading } = useExams()
+  const exams = examsData?.exams ?? []
+
+  if (isLoading) {
+    return <div className="text-sm text-outline text-center py-6">Cargando...</div>
+  }
+
+  return (
+    <div className="space-y-6">
+      {suggestion.length > 0 && exams.length === 0 && (
+        <div className="rounded-xl border border-primary/30 bg-primary/5 p-4 space-y-3">
+          <p className="text-sm font-semibold text-on-surface">Así suele ser esta oposición:</p>
+          <ol className="space-y-1">
+            {suggestion.map((p) => (
+              <li key={p.position} className="text-sm text-on-surface-variant">
+                {p.position}. {p.name} <span className="text-outline">· {typeLabel(p.type)}{p.is_eliminatory ? ' · eliminatoria' : ''}</span>
+              </li>
+            ))}
+          </ol>
+          <button
+            type="button"
+            onClick={onApplySuggestion}
+            disabled={applying}
+            className="w-full py-2.5 rounded-xl bg-primary text-on-primary text-sm font-semibold disabled:opacity-50"
+          >
+            {applying ? 'Creando pruebas…' : 'Usar estas pruebas'}
+          </button>
+          <p className="text-xs text-on-surface-variant">Después podrás cambiar fechas, añadir o quitar pruebas.</p>
+        </div>
+      )}
+
+      <PruebasList
+        exams={exams}
+        topics={[]}
+        showResult={false}
+        emptyText="Añade las pruebas de tu oposición (test, desarrollo, caso práctico, idioma…). Necesitas al menos una."
+      />
+
+      <button
+        type="button"
+        disabled={exams.length === 0}
+        onClick={() => onContinue(exams)}
+        className="signature-gradient w-full py-3 px-6 rounded-xl text-on-primary font-bold tracking-wide transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none flex items-center justify-center gap-2"
+      >
+        Continuar
+        <span className="material-symbols-outlined text-base">arrow_forward</span>
+      </button>
+    </div>
+  )
+}
+
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 export function Onboarding() {
   const { refreshSession, user } = useAuth()
+  const queryClient = useQueryClient()
   const isAdmin = user?.role_name === 'admin'
   const [step, setStep] = useState<Step>('pick')
   const [chosenOposicion, setChosenOposicion] = useState<Oposicion | null>(null)
   const [suggested, setSuggested] = useState<SuggestedTopic[]>([])
+  const [suggestion, setSuggestion] = useState<SuggestedPrueba[]>([])
+  // Temas sugeridos de cada prueba creada a partir de la sugerencia (exam_id → temas)
+  const [suggestedByExam, setSuggestedByExam] = useState<Record<number, SuggestedTopic[]>>({})
+  // Pruebas cuyo temario se introduce ahora, y por cuál vamos
+  const [temarioQueue, setTemarioQueue] = useState<Exam[]>([])
+  const [temarioIndex, setTemarioIndex] = useState(0)
+  const [createdCount, setCreatedCount] = useState(0)
   const [loadingTopics, setLoadingTopics] = useState(false)
+  const [applying, setApplying] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -554,11 +633,18 @@ export function Onboarding() {
         resolved = await createOposicion(oposicion.name)
       }
 
+      // Se guarda ya para que el proceso que crean las pruebas quede ligado a la oposición.
+      // La sesión no se refresca hasta el final, así que el usuario sigue en el onboarding.
+      await saveUserOposicion(resolved.id)
       setChosenOposicion(resolved)
 
-      const topics = await fetchSuggestedTopics(resolved.id)
+      const [topics, pruebas] = await Promise.all([
+        fetchSuggestedTopics(resolved.id),
+        fetchSuggestedProcess(resolved.id),
+      ])
       setSuggested(topics)
-      setStep('topics')
+      setSuggestion(pruebas)
+      setStep('pruebas')
     } catch {
       setError('Ocurrió un error. Inténtalo de nuevo.')
     } finally {
@@ -566,33 +652,113 @@ export function Onboarding() {
     }
   }
 
-  async function finish(topicsToCreate: EditableTopic[]) {
-    if (!chosenOposicion) return
+  // Crea las pruebas sugeridas en orden y después enlaza sus inclusiones de temario
+  async function applySuggestion() {
+    setApplying(true)
+    setError('')
+    try {
+      const idByPosition = new Map<number, number>()
+      const byExam: Record<number, SuggestedTopic[]> = {}
+      for (const p of suggestion) {
+        const { exam } = await createExam({
+          name: p.name,
+          type: p.type,
+          exam_date: p.exam_date,
+          is_eliminatory: p.is_eliminatory,
+          topics_per_draw: p.topics_per_draw !== null ? Number(p.topics_per_draw) : null,
+          topics_to_develop: p.topics_to_develop !== null ? Number(p.topics_to_develop) : null,
+          test_question_count: p.test_question_count !== null ? Number(p.test_question_count) : null,
+          test_options_count: p.test_options_count !== null ? Number(p.test_options_count) : null,
+          test_penalty: p.test_penalty !== null ? Number(p.test_penalty) : null,
+          test_duration_minutes: p.test_duration_minutes !== null ? Number(p.test_duration_minutes) : null,
+          test_block_distribution: p.test_block_distribution,
+          config: p.config,
+        })
+        idByPosition.set(p.position, exam.id)
+        byExam[exam.id] = p.topics
+      }
+      for (const p of suggestion) {
+        const includes = p.includes
+          .filter((i) => i.position !== null && idByPosition.has(i.position))
+          .map((i) => ({ exam_id: idByPosition.get(i.position as number) as number, category_id: i.category_id }))
+        if (includes.length > 0) {
+          await updateExam(idByPosition.get(p.position) as number, { includes })
+        }
+      }
+      setSuggestedByExam(byExam)
+      await queryClient.invalidateQueries({ queryKey: ['exams'] })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudieron crear las pruebas.')
+    } finally {
+      setApplying(false)
+    }
+  }
+
+  async function finish() {
+    setSaving(true)
+    await queryClient.invalidateQueries()
+    await refreshSession()
+    navigate('/dashboard')
+  }
+
+  function startTemario(exams: Exam[]) {
+    const queue = exams.filter(needsOwnTemario)
+    if (queue.length === 0) {
+      void finish()
+      return
+    }
+    setTemarioQueue(queue)
+    setTemarioIndex(0)
+    setStep('temario')
+  }
+
+  async function saveTemario(topicsToCreate: EditableTopic[]) {
+    const exam = temarioQueue[temarioIndex]
     setSaving(true)
     setError('')
 
     try {
-      await saveUserOposicion(chosenOposicion.id)
-
       if (topicsToCreate.length > 0) {
         await createTopicsBatch({
+          exam_id: exam.id,
           topics: topicsToCreate.map((t, i) => ({
             title: t.title,
-            topic_number: i + 1,
+            // Numeración continua entre pruebas
+            topic_number: createdCount + i + 1,
             category_id: t.category_id ?? undefined,
             // si no hay category_id pero sí nombre (p.ej. generados por admin), el backend crea el bloque
             category: !t.category_id && t.category_name ? t.category_name : undefined,
           })),
         })
+        setCreatedCount((n) => n + topicsToCreate.length)
       }
 
-      await refreshSession()
-      navigate('/dashboard')
+      if (temarioIndex + 1 < temarioQueue.length) {
+        setTemarioIndex((i) => i + 1)
+        setSaving(false)
+      } else {
+        await finish()
+      }
     } catch {
       setError('No se pudo guardar. Inténtalo de nuevo.')
       setSaving(false)
     }
   }
+
+  const currentExam = step === 'temario' ? temarioQueue[temarioIndex] : null
+  // Sin sugerencia por prueba, los temas sugeridos de la oposición van a la primera
+  const currentSuggested = currentExam
+    ? suggestedByExam[currentExam.id] ?? (temarioIndex === 0 && Object.keys(suggestedByExam).length === 0 ? suggested : [])
+    : []
+
+  const steps: Step[] = ['pick', 'pruebas', 'temario']
+  const stepIndex = steps.indexOf(step)
+
+  const brand = {
+    pick: ['Cuéntanos a qué oposición te presentas.', 'Personalizaremos tu experiencia según tu oposición para ayudarte a prepararte mejor.'],
+    pruebas: ['¿De qué pruebas consta?', 'Cada prueba tiene su fecha, su temario y su forma de practicar. Podrás cambiarlas en cualquier momento desde Mi proceso.'],
+    temario: ['Configura tus temas de estudio.', 'Puedes añadir, modificar o eliminar temas en cualquier momento desde tu panel de temas.'],
+  }[step]
 
   return (
     <div className="bg-surface text-on-surface min-h-screen flex flex-col">
@@ -607,14 +773,10 @@ export function Onboarding() {
                 <span className="text-xl font-extrabold tracking-tight font-headline">OpoTime</span>
               </div>
               <h2 className="font-headline text-4xl md:text-5xl font-extrabold leading-tight mb-6">
-                {step === 'pick'
-                  ? 'Cuéntanos a qué oposición te presentas.'
-                  : 'Configura tus temas de estudio.'}
+                {brand[0]}
               </h2>
               <p className="text-on-primary/80 text-lg leading-relaxed max-w-sm">
-                {step === 'pick'
-                  ? 'Personalizaremos tu experiencia según tu oposición para ayudarte a prepararte mejor.'
-                  : 'Puedes añadir, modificar o eliminar temas en cualquier momento desde tu panel de temas.'}
+                {brand[1]}
               </p>
             </div>
             <div className="absolute -bottom-24 -right-24 w-64 h-64 bg-white/5 rounded-full blur-3xl pointer-events-none" />
@@ -632,20 +794,29 @@ export function Onboarding() {
 
               {/* Progress dots */}
               <div className="flex items-center gap-2 mb-8">
-                <div className={`h-2 w-8 rounded-full transition-colors ${step === 'pick' ? 'bg-primary' : 'bg-primary/30'}`} />
-                <div className={`h-2 w-8 rounded-full transition-colors ${step === 'topics' ? 'bg-primary' : 'bg-surface-container-highest'}`} />
+                {steps.map((s, i) => (
+                  <div key={s} className={`h-2 w-8 rounded-full transition-colors ${
+                    i === stepIndex ? 'bg-primary' : i < stepIndex ? 'bg-primary/30' : 'bg-surface-container-highest'
+                  }`} />
+                ))}
               </div>
 
               <header className="mb-8">
                 <h1 className="font-headline text-3xl font-extrabold text-on-background mb-2">
-                  {step === 'pick' ? '¿A qué oposición te presentas?' : 'Temas de estudio'}
+                  {step === 'pick' && '¿A qué oposición te presentas?'}
+                  {step === 'pruebas' && 'Pruebas de tu oposición'}
+                  {step === 'temario' && currentExam && (temarioQueue.length > 1
+                    ? `Temario de «${currentExam.name}»`
+                    : 'Temas de estudio')}
                 </h1>
                 <p className="text-on-surface-variant text-sm">
                   {step === 'pick'
                     ? 'Selecciona tu oposición de la lista o añade una nueva si no aparece.'
-                    : chosenOposicion
-                      ? `Oposición: ${chosenOposicion.name}`
-                      : ''}
+                    : step === 'temario' && temarioQueue.length > 1
+                      ? `Prueba ${temarioIndex + 1} de ${temarioQueue.length} con temario propio`
+                      : chosenOposicion
+                        ? `Oposición: ${chosenOposicion.name}`
+                        : ''}
                 </p>
               </header>
 
@@ -660,16 +831,26 @@ export function Onboarding() {
               )}
 
               {step === 'pick' && loadingTopics && (
-                <div className="mt-4 text-center text-sm text-outline">Buscando temas sugeridos...</div>
+                <div className="mt-4 text-center text-sm text-outline">Buscando sugerencias...</div>
               )}
 
-              {step === 'topics' && (
+              {step === 'pruebas' && (
+                <PruebasStep
+                  suggestion={suggestion}
+                  onApplySuggestion={applySuggestion}
+                  applying={applying}
+                  onContinue={startTemario}
+                />
+              )}
+
+              {step === 'temario' && currentExam && (
                 <TopicsEditor
-                  suggested={suggested}
+                  key={currentExam.id}
+                  suggested={currentSuggested}
                   saving={saving}
                   isAdmin={isAdmin}
-                  onConfirm={(topics) => finish(topics)}
-                  onSkip={() => finish([])}
+                  onConfirm={(topics) => saveTemario(topics)}
+                  onSkip={() => saveTemario([])}
                 />
               )}
             </div>

@@ -495,7 +495,7 @@ function ExamInfoForm({ onDone }: { onDone: () => void }) {
         {[
           { n: 1, label: 'Temas', done: true },
           { n: 2, label: 'Progreso', done: true },
-          { n: 3, label: 'Examen', active: true },
+          { n: 3, label: 'Pruebas', active: true },
         ].map((s, i, arr) => (
           <div key={s.n} className="flex items-center gap-2">
             <div className="flex items-center gap-1.5">
@@ -628,7 +628,7 @@ function BlockPreferenceScreen({ onDone }: { onDone: () => void }) {
         {[
           { n: 1, label: 'Temas' },
           { n: 2, label: 'Progreso' },
-          { n: 3, label: 'Examen' },
+          { n: 3, label: 'Pruebas' },
           { n: 4, label: 'Método', active: true },
         ].map((s, i, arr) => (
           <div key={s.n} className="flex items-center gap-2">
@@ -1584,14 +1584,14 @@ export function Dashboard() {
       if (topicsError || examsError) setStep('topics')
       return
     }
+    // Progreso inicial: solo para quien aún no ha estudiado nada (las pruebas ya pueden venir del onboarding)
+    const untouched = topicsData.topics.every((t) => t.status === 'not_started' && Number(t.study_count) === 0)
     if (topicsData.total === 0) {
       setStep('topics')
+    } else if (prefsData.initial_progress_done !== '1' && untouched) {
+      setStep('progress')
     } else if (examsData.total === 0) {
-      if (prefsData.initial_progress_done === '1') {
-        setStep('exam')
-      } else {
-        setStep('progress')
-      }
+      setStep('exam')
     } else {
       const today = new Date().toISOString().slice(0, 10)
       const hasBlocksPref = ['0', '1'].includes(prefsData.study_by_blocks ?? '')
@@ -1624,7 +1624,11 @@ export function Dashboard() {
 
   function handleProgressDone() {
     updatePref({ key: 'initial_progress_done', value: '1' })
-    setStep('exam')
+    if ((examsData?.total ?? 0) === 0) {
+      setStep('exam')
+    } else {
+      handleExamDone()
+    }
   }
 
   function goToDone() {

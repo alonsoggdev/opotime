@@ -14,6 +14,8 @@ export interface CreateTopicPayload {
 
 export interface CreateTopicsBatchPayload {
   topics: CreateTopicPayload[]
+  // Prueba por defecto para todos los temas del lote
+  exam_id?: number
 }
 
 export interface UpdateTopicPayload {
