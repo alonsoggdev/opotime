@@ -56,7 +56,7 @@ class UserTopicModel extends Model
             . " AND tr.topic_id = topics.id"
             . " AND tr.reviewed_at >= '{$today} 00:00:00'"
             . " AND tr.reviewed_at <= '{$today} 23:59:59'"
-            . " AND tr.source <> 'test'"
+            . " AND tr.source IN ('self', 'academia')"
             . " ORDER BY tr.reviewed_at DESC LIMIT 1) AS today_score";
 
         $todaySource = "(SELECT tr.source FROM topic_reviews tr"
@@ -64,7 +64,7 @@ class UserTopicModel extends Model
             . " AND tr.topic_id = topics.id"
             . " AND tr.reviewed_at >= '{$today} 00:00:00'"
             . " AND tr.reviewed_at <= '{$today} 23:59:59'"
-            . " AND tr.source <> 'test'"
+            . " AND tr.source IN ('self', 'academia')"
             . " ORDER BY tr.reviewed_at DESC LIMIT 1) AS today_source";
 
         return $this->select("user_topics.*, topics.title, topics.description, topics.topic_number, topics.exam_id, topics.category_id, COALESCE(tc.name, topics.category) AS category, {$mockCount}, {$todayScore}, {$todaySource}")

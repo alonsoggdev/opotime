@@ -66,6 +66,11 @@ $routes->group('api', static function ($routes) {
     $routes->put('exams/(:num)', 'Api\ExamController::update/$1', ['filter' => ['auth', 'access']]);
     $routes->delete('exams/(:num)', 'Api\ExamController::delete/$1', ['filter' => ['auth', 'access']]);
 
+    // Práctica de casos prácticos e idiomas
+    $routes->get('practice', 'Api\PracticeController::index', ['filter' => ['auth', 'access']]);
+    $routes->post('practice', 'Api\PracticeController::create', ['filter' => ['auth', 'access']]);
+    $routes->delete('practice/(:num)', 'Api\PracticeController::delete/$1', ['filter' => ['auth', 'access']]);
+
     // Proceso de oposición activo
     $routes->get('process', 'Api\ProcessController::show', ['filter' => ['auth', 'access']]);
     $routes->put('process', 'Api\ProcessController::update', ['filter' => ['auth', 'access']]);

@@ -98,8 +98,9 @@ class ProcessService
         $includes  = $this->includesByExam($ids);
         $own       = $this->ownTopicsByExam($ids);
         $effective = $this->resolveEffective($ids, $own, $includes);
+        $practice  = $this->practiceByExam($ids);
 
-        return array_map(static function (array $exam) use ($includes, $own, $effective): array {
+        return array_map(static function (array $exam) use ($includes, $own, $effective, $practice): array {
             $id = (int) $exam['id'];
 
             return [
@@ -112,6 +113,8 @@ class ProcessService
                 'includes'            => $includes[$id] ?? [],
                 'own_topic_count'     => count($own[$id] ?? []),
                 'effective_topic_ids' => array_keys($effective[$id] ?? []),
+                'practice_count'      => $practice[$id]['count'] ?? 0,
+                'practice_minutes'    => $practice[$id]['minutes'] ?? 0,
             ];
         }, $exams);
     }
@@ -320,6 +323,24 @@ class ProcessService
                 'exam_id'     => (int) $row['included_exam_id'],
                 'category_id' => $row['category_id'] !== null ? (int) $row['category_id'] : null,
             ];
+        }
+
+        return $map;
+    }
+
+    // Sesiones de práctica registradas por prueba: [exam_id => [count, minutes]]
+    private function practiceByExam(array $examIds): array
+    {
+        $rows = db_connect()->table('practice_sessions')
+            ->select('exam_id, COUNT(*) AS count, COALESCE(SUM(duration_minutes), 0) AS minutes')
+            ->whereIn('exam_id', $examIds)
+            ->groupBy('exam_id')
+            ->get()
+            ->getResultArray();
+
+        $map = [];
+        foreach ($rows as $row) {
+            $map[(int) $row['exam_id']] = ['count' => (int) $row['count'], 'minutes' => (int) $row['minutes']];
         }
 
         return $map;

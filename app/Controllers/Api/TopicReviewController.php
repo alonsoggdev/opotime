@@ -121,7 +121,8 @@ class TopicReviewController extends BaseController
             ->where('user_id', $userId)
             ->where('reviewed_at >=', $todayStart)
             ->where('reviewed_at <=', $todayEnd)
-            ->where('source !=', 'test')
+            // Tests y práctica de casos/idiomas no cuentan como estudio del día
+            ->whereIn('source', ['self', 'academia'])
             ->orderBy('reviewed_at', 'DESC')
             ->get()
             ->getResultArray();
