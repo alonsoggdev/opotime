@@ -51,6 +51,20 @@ class SM2Service
         ];
     }
 
+    // Días hasta el próximo repaso: el intervalo del SM-2, salvo que sobrepase la fecha de la próxima
+    // prueba del tema; entonces se repasa el día antes. Con la prueba a 1 día o menos no se toca.
+    public function daysUntilReview(int $intervalDays, ?string $deadline, ?string $today = null): int
+    {
+        $intervalDays = max(1, $intervalDays);
+        if ($deadline === null) {
+            return $intervalDays;
+        }
+
+        $daysToDeadline = (int) round((strtotime($deadline) - strtotime($today ?? date('Y-m-d'))) / 86400);
+
+        return $daysToDeadline >= 2 && $intervalDays >= $daysToDeadline ? $daysToDeadline - 1 : $intervalDays;
+    }
+
     public function importanceFactor(?int $importance): float
     {
         return self::IMPORTANCE_FACTORS[$importance] ?? 1.0;

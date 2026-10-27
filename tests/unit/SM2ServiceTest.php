@@ -61,4 +61,24 @@ final class SM2ServiceTest extends CIUnitTestCase
         $this->assertSame(1, $this->sm2->calculate(2.5, 20, 1, 5, 1)['new_interval_days']);
         $this->assertSame(5, $this->sm2->calculate(2.5, 20, 1, 5, 1)['new_study_count']);
     }
+
+    public function testReviewKeepsIntervalWithoutDeadline(): void
+    {
+        $this->assertSame(16, $this->sm2->daysUntilReview(16, null, '2027-01-01'));
+    }
+
+    public function testReviewMovesToDayBeforeDeadline(): void
+    {
+        // Prueba en 10 días e intervalo de 16 → repaso a los 9 días (la víspera)
+        $this->assertSame(9, $this->sm2->daysUntilReview(16, '2027-01-11', '2027-01-01'));
+        // Intervalo que ya cae antes de la prueba: no cambia
+        $this->assertSame(6, $this->sm2->daysUntilReview(6, '2027-01-11', '2027-01-01'));
+    }
+
+    public function testReviewUnchangedWhenDeadlineIsImminent(): void
+    {
+        // Prueba mañana (o hoy): no tiene sentido adelantar más
+        $this->assertSame(5, $this->sm2->daysUntilReview(5, '2027-01-02', '2027-01-01'));
+        $this->assertSame(5, $this->sm2->daysUntilReview(5, '2027-01-01', '2027-01-01'));
+    }
 }
