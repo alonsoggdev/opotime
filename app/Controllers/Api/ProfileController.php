@@ -90,7 +90,11 @@ class ProfileController extends BaseController
             'topic_id'
         );
         $examIds = array_column(
-            $db->query('SELECT exam_id FROM user_exams WHERE user_id = ?', [$userId])->getResultArray(),
+            $db->query(
+                'SELECT exam_id FROM user_exams WHERE user_id = ?
+                 UNION SELECT e.id FROM exams e JOIN processes p ON p.id = e.process_id WHERE p.user_id = ?',
+                [$userId, $userId]
+            )->getResultArray(),
             'exam_id'
         );
         $mockExamIds = array_column(
@@ -125,6 +129,7 @@ class ProfileController extends BaseController
             $db->query("DELETE FROM exams WHERE id IN ($placeholders)", $examIds);
         }
 
+        $db->query('DELETE FROM processes WHERE user_id = ?', [$userId]);
         $db->query('DELETE FROM user_preferences WHERE user_id = ?', [$userId]);
         (new \App\Models\UserModel())->update($userId, ['oposicion_id' => null]);
 

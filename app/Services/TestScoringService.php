@@ -120,6 +120,7 @@ class TestScoringService
                 (int)   $userTopic['interval_days'],
                 $score,
                 (int)   $userTopic['study_count'],
+                isset($userTopic['importance']) ? (int) $userTopic['importance'] : null,
             );
 
             $nextReviewAt = date('Y-m-d H:i:s', strtotime("{$now} +{$calc['new_interval_days']} days"));

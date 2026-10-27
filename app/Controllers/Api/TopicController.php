@@ -37,7 +37,13 @@ class TopicController extends BaseController
         $payload = $this->payload();
 
         if (isset($payload['topics']) && is_array($payload['topics'])) {
-            return $this->storeBatch((int) $user['id'], $payload['topics']);
+            // exam_id al nivel del payload = prueba por defecto para todos los temas del lote
+            $items = array_map(
+                static fn ($item) => is_array($item) ? [...['exam_id' => $payload['exam_id'] ?? null], ...$item] : $item,
+                $payload['topics'],
+            );
+
+            return $this->storeBatch((int) $user['id'], $items);
         }
 
         return $this->storeSingle((int) $user['id'], $payload);
@@ -46,13 +52,14 @@ class TopicController extends BaseController
     private function storeSingle(int $userId, array $data): ResponseInterface
     {
         if (! $this->validateData($data, [
-            'title' => 'required|max_length[255]',
+            'title'      => 'required|max_length[255]',
+            'importance' => 'permit_empty|in_list[1,2,3]',
         ])) {
             return $this->failValidationErrors($this->validator->getErrors());
         }
 
         $topicId   = $this->insertTopic($userId, $data);
-        $userTopic = (new UserTopicModel())->findOrCreate($userId, $topicId);
+        $userTopic = $this->linkTopic($userId, $topicId, $data);
 
         return $this->respondCreated(['user_topic' => $userTopic]);
     }
@@ -76,13 +83,46 @@ class TopicController extends BaseController
                 : $nextNumber + $i;
 
             $topicId   = $this->insertTopic($userId, array_merge($item, ['topic_number' => $topicNumber]));
-            $created[] = $userTopicModel->findOrCreate($userId, $topicId);
+            $created[] = $this->linkTopic($userId, $topicId, $item);
         }
 
         return $this->respondCreated([
             'user_topics' => $created,
             'total'       => count($created),
         ]);
+    }
+
+    // Vincula el tema al usuario y guarda la importancia si viene indicada
+    private function linkTopic(int $userId, int $topicId, array $data): array
+    {
+        $userTopicModel = new UserTopicModel();
+        $userTopic      = $userTopicModel->findOrCreate($userId, $topicId);
+        $importance     = $this->parseImportance($data['importance'] ?? null);
+
+        if ($importance !== null) {
+            $userTopicModel->update((int) $userTopic['id'], ['importance' => $importance]);
+            $userTopic['importance'] = $importance;
+        }
+
+        return $userTopic;
+    }
+
+    // 1 = baja, 2 = media, 3 = alta. Cualquier otro valor (o vacío) = sin indicar
+    private function parseImportance(mixed $value): ?int
+    {
+        return in_array((int) $value, [1, 2, 3], true) ? (int) $value : null;
+    }
+
+    // Prueba dueña del tema: la indicada si es del usuario o, si no, la primera del proceso activo
+    private function resolveExamId(int $userId, mixed $examId): ?int
+    {
+        if ($examId !== null && $examId !== '' && service('process')->findOwnedExam($userId, (int) $examId) !== null) {
+            return (int) $examId;
+        }
+
+        $default = service('process')->defaultExam($userId);
+
+        return $default ? (int) $default['id'] : null;
     }
 
     // Elimina prefijos tipo "Tema 1: ", "1. ", "1) " del título
@@ -102,6 +142,7 @@ class TopicController extends BaseController
         $categoryId = $this->resolveCategoryId($data);
 
         $topicModel->insert([
+            'exam_id'      => $this->resolveExamId($userId, $data['exam_id'] ?? null),
             'title'        => $this->cleanTitle((string) $data['title']),
             'description'  => $data['description'] ?? null,
             'topic_number' => $nextNumber,
@@ -129,7 +170,7 @@ class TopicController extends BaseController
         return null;
     }
 
-    // PUT /api/topics/:id — actualizar título, número y categoría de un tema
+    // PUT /api/topics/:id — actualizar título, número, categoría, importancia y prueba de un tema
     public function update(int $id): ResponseInterface
     {
         $user    = $this->request->user;
@@ -149,6 +190,8 @@ class TopicController extends BaseController
             'topic_number' => 'permit_empty|integer|greater_than[0]',
             'category'     => 'permit_empty|max_length[100]',
             'category_id'  => 'permit_empty|integer',
+            'importance'   => 'permit_empty|in_list[1,2,3]',
+            'exam_id'      => 'permit_empty|integer',
         ];
 
         if (! $this->validateData($payload, $rules)) {
@@ -166,9 +209,25 @@ class TopicController extends BaseController
             $update['category']    = null;
         }
 
+        // Prueba a la que pertenece el tema (temario propio de esa prueba)
+        if (! empty($payload['exam_id'])) {
+            if (service('process')->findOwnedExam((int) $user['id'], (int) $payload['exam_id']) === null) {
+                return $this->failNotFound('Prueba no encontrada');
+            }
+            $update['exam_id'] = (int) $payload['exam_id'];
+        }
+
         if (! empty($update)) {
             $update['updated_at'] = date('Y-m-d H:i:s');
             (new TopicModel())->update($id, $update);
+        }
+
+        // La importancia es del usuario (user_topics); null la quita
+        if (array_key_exists('importance', $payload)) {
+            $userTopicModel->update((int) $link['id'], [
+                'importance' => $this->parseImportance($payload['importance']),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
         }
 
         $updated = (new UserTopicModel())->findForUser((int) $user['id']);

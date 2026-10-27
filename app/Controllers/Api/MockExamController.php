@@ -54,6 +54,11 @@ class MockExamController extends BaseController
         $duration        = (int) $data['duration_minutes'];
         $examId          = isset($data['exam_id']) ? (int) $data['exam_id'] : null;
 
+        // Solo se guarda la prueba si es del usuario
+        if ($examId !== null && service('process')->findOwnedExam($userId, $examId) === null) {
+            $examId = null;
+        }
+
         if (count($topicIds) < $topicsPerDraw) {
             return $this->fail('Hay menos temas disponibles que los necesarios para el sorteo.');
         }
@@ -154,6 +159,7 @@ class MockExamController extends BaseController
                     (int)   $userTopic['interval_days'],
                     $score,
                     (int)   $userTopic['study_count'],
+                    isset($userTopic['importance']) ? (int) $userTopic['importance'] : null,
                 );
 
                 $nextReviewAt = date('Y-m-d H:i:s', strtotime("+{$calc['new_interval_days']} days"));

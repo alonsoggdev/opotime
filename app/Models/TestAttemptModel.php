@@ -17,6 +17,7 @@ class TestAttemptModel extends Model
 
     protected $allowedFields = [
         'user_id',
+        'exam_id',
         'mode',
         'question_count',
         'duration_minutes',

@@ -67,7 +67,8 @@ class SendDailyDigest extends BaseCommand
     }
 
     // Mismo criterio de "pendiente hoy" que sortedPlanTopics() en el frontend (modo inteligente):
-    // sin next_review_at (no empezado) o con next_review_at vencido, ordenado por nº de tema.
+    // sin next_review_at (no empezado) o con next_review_at vencido, más importantes primero
+    // (sin importancia indicada = media) y después por nº de tema.
     private function duePending(array $topics): array
     {
         $today = date('Y-m-d');
@@ -76,7 +77,8 @@ class SendDailyDigest extends BaseCommand
             return empty($t['next_review_at']) || substr((string) $t['next_review_at'], 0, 10) <= $today;
         });
 
-        usort($due, static fn (array $a, array $b): int => ((int) $a['topic_number']) <=> ((int) $b['topic_number']));
+        usort($due, static fn (array $a, array $b): int => ((int) ($b['importance'] ?? 2)) <=> ((int) ($a['importance'] ?? 2))
+            ?: ((int) $a['topic_number']) <=> ((int) $b['topic_number']));
 
         return $due;
     }

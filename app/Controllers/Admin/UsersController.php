@@ -341,7 +341,7 @@ class UsersController extends BaseController
             return redirect()->to('/admin/users');
         }
 
-        $studyTables = ['topic_reviews', 'study_sessions', 'user_topics', 'user_exams', 'mock_exams', 'user_preferences', 'admin_messages'];
+        $studyTables = ['topic_reviews', 'study_sessions', 'user_topics', 'user_exams', 'processes', 'mock_exams', 'user_preferences', 'admin_messages'];
         foreach ($studyTables as $table) {
             if ($db->tableExists($table)) {
                 $db->table($table)->where('user_id', $id)->delete();
