@@ -3,6 +3,8 @@ import type { TestAttempt, TestDetail, TestMode, TestStats } from '../types'
 
 export interface CreateTestPayload {
   mode: TestMode
+  // Prueba tipo test (por defecto, la primera del proceso)
+  exam_id?: number
   question_count: number
   duration_minutes?: number | null
   topic_ids?: number[]

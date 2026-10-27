@@ -1,6 +1,6 @@
-import type { Exam, ExamFormat, TestBlockGroup, UserTopic } from '../types'
+import type { Exam, ExamStatus, ExamType, LanguageSkill, TestBlockGroup, UserTopic } from '../types'
 
-// Formato del examen + configuración del ejercicio tipo test (helpers compartidos)
+// Tipo de prueba + configuración del ejercicio tipo test (helpers compartidos)
 
 // Grupo del reparto por bloques mientras se edita (count como texto del input)
 export interface BlockGroupDraft {
@@ -10,7 +10,7 @@ export interface BlockGroupDraft {
 }
 
 export interface ExamFormatValue {
-  exam_format: ExamFormat
+  type: ExamType
   test_question_count: string
   test_options_count: string
   test_penalty: string
@@ -19,10 +19,30 @@ export interface ExamFormatValue {
   distribution: BlockGroupDraft[]
 }
 
-export const FORMAT_OPTIONS: { value: ExamFormat; label: string; icon: string; description: string }[] = [
-  { value: 'desarrollo', label: 'Desarrollo', icon: 'edit_note', description: 'Se sortean temas y desarrollas algunos' },
-  { value: 'test',       label: 'Tipo test',  icon: 'checklist', description: 'Preguntas con varias respuestas' },
-  { value: 'ambos',      label: 'Ambos',      icon: 'library_books', description: 'Un ejercicio test y otro de desarrollo' },
+export const TYPE_OPTIONS: { value: ExamType; label: string; icon: string; description: string }[] = [
+  { value: 'test',          label: 'Tipo test',     icon: 'checklist',     description: 'Preguntas con varias respuestas' },
+  { value: 'desarrollo',    label: 'Desarrollo',    icon: 'edit_note',     description: 'Se sortean temas y desarrollas algunos' },
+  { value: 'mixto',         label: 'Mixta',         icon: 'library_books', description: 'Un mismo ejercicio con parte test y parte de desarrollo' },
+  { value: 'caso_practico', label: 'Caso práctico', icon: 'cases',         description: 'Resolver supuestos aplicando el temario' },
+  { value: 'idiomas',       label: 'Idioma',        icon: 'translate',     description: 'Prueba de nivel de un idioma' },
+]
+
+export function typeLabel(type: ExamType): string {
+  return TYPE_OPTIONS.find((o) => o.value === type)?.label ?? type
+}
+
+export function typeIcon(type: ExamType): string {
+  return TYPE_OPTIONS.find((o) => o.value === type)?.icon ?? 'assignment'
+}
+
+export const LANGUAGE_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']
+
+export const LANGUAGE_SKILL_OPTIONS: { value: LanguageSkill; label: string }[] = [
+  { value: 'reading',   label: 'Comprensión lectora' },
+  { value: 'listening', label: 'Comprensión oral' },
+  { value: 'writing',   label: 'Expresión escrita' },
+  { value: 'speaking',  label: 'Expresión oral' },
+  { value: 'grammar',   label: 'Gramática' },
 ]
 
 // Penalización: fracción de acierto que resta cada fallo
@@ -39,12 +59,22 @@ export function toNumber(value: number | string | null | undefined): number | nu
   return Number.isFinite(n) ? n : null
 }
 
-export function hasTest(format: ExamFormat | null | undefined): boolean {
-  return format === 'test' || format === 'ambos'
+export function hasTest(type: ExamType | null | undefined): boolean {
+  return type === 'test' || type === 'mixto'
 }
 
-export function hasDevelopment(format: ExamFormat | null | undefined): boolean {
-  return (format ?? 'desarrollo') !== 'test'
+export function hasDevelopment(type: ExamType | null | undefined): boolean {
+  return type === 'desarrollo' || type === 'mixto'
+}
+
+// Próxima prueba pendiente con fecha (la más cercana); si ninguna tiene fecha, la primera pendiente
+export function nextExam(exams: Exam[]): Exam | null {
+  const today = new Date().toISOString().slice(0, 10)
+  const pending = exams.filter((e) => e.status === 'pending')
+  const dated = pending
+    .filter((e) => e.exam_date && e.exam_date >= today)
+    .sort((a, b) => (a.exam_date as string).localeCompare(b.exam_date as string))
+  return dated[0] ?? pending[0] ?? null
 }
 
 export function penaltyLabel(penalty: number | string | null | undefined): string {
@@ -84,7 +114,7 @@ export function distributionTotal(groups: { count: string | number }[]): number 
 export function examFormatValueFrom(exam: Exam | null | undefined): ExamFormatValue {
   const penalty = toNumber(exam?.test_penalty)
   return {
-    exam_format: exam?.exam_format ?? 'desarrollo',
+    type: exam?.type ?? 'desarrollo',
     test_question_count: toNumber(exam?.test_question_count)?.toString() ?? '',
     test_options_count: toNumber(exam?.test_options_count)?.toString() ?? '4',
     test_penalty: penalty === null
@@ -99,10 +129,10 @@ export function examFormatValueFrom(exam: Exam | null | undefined): ExamFormatVa
   }
 }
 
-// Payload para la API. Si el examen no tiene test, se limpian sus campos.
+// Payload para la API. Si la prueba no tiene test, se limpian sus campos.
 // Con reparto por bloques, el nº de preguntas es la suma de los grupos.
 export function examFormatPayload(value: ExamFormatValue) {
-  const withTest = hasTest(value.exam_format)
+  const withTest = hasTest(value.type)
   const int = (v: string) => (withTest && v !== '' ? parseInt(v, 10) : null)
   const groups = withTest
     ? value.distribution
@@ -110,11 +140,26 @@ export function examFormatPayload(value: ExamFormatValue) {
         .map((g) => ({ category_ids: g.category_ids, count: parseInt(g.count, 10) }))
     : []
   return {
-    exam_format: value.exam_format,
+    type: value.type,
     test_question_count: groups.length > 0 ? distributionTotal(groups) : int(value.test_question_count),
     test_block_distribution: groups.length > 0 ? groups : null,
     test_options_count: int(value.test_options_count),
     test_penalty: withTest ? Number(value.test_penalty) : null,
     test_duration_minutes: int(value.test_duration_minutes),
   }
+}
+
+export const STATUS_OPTIONS: { value: ExamStatus; label: string; cls: string }[] = [
+  { value: 'pending', label: 'Pendiente',   cls: 'bg-surface-container-high text-on-surface-variant' },
+  { value: 'done',    label: 'Realizada',   cls: 'bg-tertiary-fixed text-on-tertiary-fixed' },
+  { value: 'passed',  label: 'Superada',    cls: 'bg-secondary-container text-on-secondary-container' },
+  { value: 'failed',  label: 'No superada', cls: 'bg-error-container text-on-error-container' },
+]
+
+// Días que faltan hasta una fecha YYYY-MM-DD (negativo si ya pasó)
+export function daysUntil(date: string): number {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const target = new Date(`${date}T00:00:00`)
+  return Math.round((target.getTime() - today.getTime()) / 86_400_000)
 }

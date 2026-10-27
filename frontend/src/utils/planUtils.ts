@@ -1,10 +1,14 @@
 import type { UserTopic } from '../types'
+import { importanceRank } from './importance'
 
 export function sortedPlanTopics(topics: UserTopic[], goal: number, studyByBlocks: boolean): UserTopic[] {
   const todayStr = new Date().toISOString().slice(0, 10)
 
   const due    = topics.filter((t) => !t.next_review_at || t.next_review_at.slice(0, 10) <= todayStr)
   const notDue = topics.filter((t) => t.next_review_at && t.next_review_at.slice(0, 10) > todayStr)
+
+  // Más importante primero (sin importancia indicada = media)
+  const byImportance = (a: UserTopic, b: UserTopic) => importanceRank(b) - importanceRank(a)
 
   // Ordenación SM-2 pura (dentro de cada tier: más urgente primero)
   const byUrgency = (a: UserTopic, b: UserTopic) => {
@@ -17,8 +21,14 @@ export function sortedPlanTopics(topics: UserTopic[], goal: number, studyByBlock
 
   if (!studyByBlocks) {
     // Modo inteligente: SM-2 puro sin restricciones de bloque
-    const byNumber = (a: UserTopic, b: UserTopic) => a.topic_number - b.topic_number
-    return [...due.sort(byNumber), ...notDue.sort(byUrgency)].slice(0, goal)
+    // Pendientes: los importantes primero; próximos: por urgencia, desempatando por importancia
+    const byNumber = (a: UserTopic, b: UserTopic) => byImportance(a, b) || a.topic_number - b.topic_number
+    const byUrgencyThenImportance = (a: UserTopic, b: UserTopic) => {
+      const da = a.next_review_at?.slice(0, 10) ?? ''
+      const db = b.next_review_at?.slice(0, 10) ?? ''
+      return da !== db ? byUrgency(a, b) : byImportance(a, b) || byUrgency(a, b)
+    }
+    return [...due.sort(byNumber), ...notDue.sort(byUrgencyThenImportance)].slice(0, goal)
   }
 
   // Modo bloques: elige el bloque con más temas pendientes (SM-2),
@@ -40,5 +50,13 @@ export function sortedPlanTopics(topics: UserTopic[], goal: number, studyByBlock
     return byUrgency(a, b)
   }
 
-  return [...due.sort(blockAndUrgency), ...notDue.sort(blockAndUrgency)].slice(0, goal)
+  // Pendientes: dentro de cada bloque, los importantes primero
+  const blockAndImportance = (a: UserTopic, b: UserTopic) => {
+    const pa = blockPriority.get(a.category ?? null) ?? 999
+    const pb = blockPriority.get(b.category ?? null) ?? 999
+    if (pa !== pb) return pa - pb
+    return byImportance(a, b) || byUrgency(a, b)
+  }
+
+  return [...due.sort(blockAndImportance), ...notDue.sort(blockAndUrgency)].slice(0, goal)
 }

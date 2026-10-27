@@ -1,8 +1,8 @@
-import { FORMAT_OPTIONS, PENALTY_OPTIONS, distributionTotal, draftKey, hasTest } from '../utils/examFormat'
+import { TYPE_OPTIONS, PENALTY_OPTIONS, distributionTotal, draftKey, hasTest } from '../utils/examFormat'
 import type { BlockGroupDraft, ExamFormatValue } from '../utils/examFormat'
 
-// Formato del examen + configuración del ejercicio tipo test.
-// Se usa en el onboarding (Dashboard → ExamInfoForm) y en la página de Oposición.
+// Tipo de prueba + configuración del ejercicio tipo test.
+// Se usa en el onboarding (Dashboard → ExamInfoForm) y en la página Mi proceso.
 
 const OPTIONS_COUNT = ['2', '3', '4', '5']
 
@@ -132,19 +132,22 @@ function BlockDistribution({
   )
 }
 
-// ─── Campos del formato del examen ────────────────────────────────────────────
+// ─── Tipo de prueba y configuración del test ──────────────────────────────────
 
 export function ExamFormatFields({
   value,
   onChange,
   variant = 'boxed',
   blocks = [],
+  showTypePicker = true,
 }: {
   value: ExamFormatValue
   onChange: (value: ExamFormatValue) => void
   variant?: 'boxed' | 'underline'
   // Bloques del temario del usuario, para el reparto de preguntas
   blocks?: BlockOption[]
+  // Sin selector, solo se muestra la configuración del test (si el tipo la tiene)
+  showTypePicker?: boolean
 }) {
   const byBlocks = value.distribution.length > 0
   const total = distributionTotal(value.distribution)
@@ -182,16 +185,16 @@ export function ExamFormatFields({
 
   return (
     <div className="space-y-5">
-      <div className="space-y-2">
-        <p className={labelClass}>¿Cómo es el examen teórico?</p>
+      {showTypePicker && <div className="space-y-2">
+        <p className={labelClass}>Tipo de prueba</p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          {FORMAT_OPTIONS.map((opt) => {
-            const active = value.exam_format === opt.value
+          {TYPE_OPTIONS.map((opt) => {
+            const active = value.type === opt.value
             return (
               <button
                 key={opt.value}
                 type="button"
-                onClick={() => set('exam_format', opt.value)}
+                onClick={() => set('type', opt.value)}
                 className={`flex sm:flex-col items-center sm:items-start gap-3 sm:gap-1 text-left rounded-xl border px-3 py-3 transition-all active:scale-[0.98] ${
                   active
                     ? 'border-primary bg-primary/5'
@@ -212,9 +215,9 @@ export function ExamFormatFields({
             )
           })}
         </div>
-      </div>
+      </div>}
 
-      {hasTest(value.exam_format) && (
+      {hasTest(value.type) && (
         <div className="space-y-5 rounded-xl bg-surface-container-low/60 p-4">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">

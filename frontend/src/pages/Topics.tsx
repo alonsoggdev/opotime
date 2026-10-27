@@ -1,7 +1,10 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react'
 import { useTopics, useUpdateTopic, useDeleteTopic, useDeleteTopicsBatch, useDeleteAllTopics, useCreateTopic } from '../hooks/useTopics'
 import { BlockSelect } from '../components/BlockSelect'
-import type { UserTopic } from '../types'
+import { ExamSelector } from '../components/ExamSelector'
+import { useExams } from '../hooks/useExams'
+import type { Exam, TopicImportance, UserTopic } from '../types'
+import { IMPORTANCE_NOTE, IMPORTANCE_OPTIONS, importanceOf, importanceRank } from '../utils/importance'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -34,7 +37,7 @@ function masteryPercent(topic: UserTopic): number {
 
 // ─── Ordenación ───────────────────────────────────────────────────────────────
 
-type SortKey = 'number' | 'status' | 'last_studied' | 'next_review' | 'mastery'
+type SortKey = 'number' | 'importance' | 'status' | 'last_studied' | 'next_review' | 'mastery'
 
 const STATUS_ORDER: Record<UserTopic['status'], number> = {
   not_started: 0, in_progress: 1, mastered: 2,
@@ -44,6 +47,7 @@ function sortTopics(topics: UserTopic[], key: SortKey): UserTopic[] {
   return [...topics].sort((a, b) => {
     switch (key) {
       case 'number':  return a.topic_number - b.topic_number
+      case 'importance': return importanceRank(b) - importanceRank(a) || (importanceOf(a) === null ? 1 : 0) - (importanceOf(b) === null ? 1 : 0) || a.topic_number - b.topic_number
       case 'status':  return STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.topic_number - b.topic_number
       case 'mastery': return masteryPercent(a) - masteryPercent(b) || a.topic_number - b.topic_number
       case 'last_studied':
@@ -74,6 +78,67 @@ const STATUS_BADGE: Record<UserTopic['status'], { label: string; cls: string }> 
   not_started: { label: 'Sin empezar', cls: 'bg-surface-container-high text-on-surface-variant' },
   in_progress: { label: 'En progreso', cls: 'bg-primary-fixed text-on-primary-fixed-variant' },
   mastered:    { label: 'Dominado',    cls: 'bg-secondary-container text-on-secondary-container' },
+}
+
+// ─── Importancia ──────────────────────────────────────────────────────────────
+
+function ImportanceBadge({ topic }: { topic: UserTopic }) {
+  const opt = IMPORTANCE_OPTIONS.find((o) => o.value === importanceOf(topic))
+  if (!opt) return null
+  return (
+    <span
+      title={`Importancia ${opt.label.toLowerCase()}`}
+      className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${opt.cls}`}
+    >
+      <span className="material-symbols-outlined text-[12px]">{opt.icon}</span>
+      {opt.label}
+    </span>
+  )
+}
+
+function ImportancePicker({ value, onChange, disabled, size = 'md' }: {
+  value: TopicImportance | null
+  onChange: (value: TopicImportance | null) => void
+  disabled?: boolean
+  size?: 'sm' | 'md'
+}) {
+  const pad = size === 'sm' ? 'px-2 py-1 text-[11px]' : 'px-3 py-1.5 text-xs'
+  const options: { value: TopicImportance | null; label: string; icon?: string; cls: string }[] = [
+    { value: null, label: 'Sin indicar', cls: 'bg-primary text-on-primary' },
+    ...IMPORTANCE_OPTIONS,
+  ]
+  return (
+    <div className="flex items-center gap-1 flex-wrap">
+      {options.map((opt) => {
+        const active = value === opt.value
+        return (
+          <button
+            key={opt.value ?? 'none'}
+            type="button"
+            disabled={disabled}
+            onClick={(e) => { e.stopPropagation(); onChange(opt.value) }}
+            className={`inline-flex items-center gap-1 rounded-full font-semibold transition-all active:scale-[0.97] disabled:opacity-50 ${pad} ${
+              active
+                ? `${opt.cls} ring-2 ring-primary/30`
+                : 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high'
+            }`}
+          >
+            {opt.icon && <span className="material-symbols-outlined text-[13px]">{opt.icon}</span>}
+            {opt.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function ImportanceNote({ className = '' }: { className?: string }) {
+  return (
+    <p className={`flex items-start gap-1.5 text-[11px] leading-snug text-on-surface-variant ${className}`}>
+      <span className="material-symbols-outlined text-[14px] text-primary shrink-0">info</span>
+      {IMPORTANCE_NOTE}
+    </p>
+  )
 }
 
 // ─── Barra de dominio ─────────────────────────────────────────────────────────
@@ -132,6 +197,7 @@ function TopicRow({ topic, expanded, onToggle }: {
 }) {
   const overdue = isDue(topic.next_review_at) && topic.status !== 'not_started'
   const badge   = STATUS_BADGE[topic.status]
+  const updateMutation = useUpdateTopic()
 
   return (
     <tbody>
@@ -143,9 +209,12 @@ function TopicRow({ topic, expanded, onToggle }: {
           <div className="flex items-center gap-4">
             <div className={`w-1 h-10 rounded-full shrink-0 ${accentColor(topic)}`} />
             <div className="min-w-0">
-              <p className="font-headline font-bold text-on-surface truncate">
-                Tema {topic.topic_number}: {topic.title}
-              </p>
+              <div className="flex items-center gap-2 min-w-0">
+                <p className="font-headline font-bold text-on-surface truncate">
+                  Tema {topic.topic_number}: {topic.title}
+                </p>
+                <ImportanceBadge topic={topic} />
+              </div>
               {overdue && (
                 <span className="text-[10px] font-bold text-error flex items-center gap-1 mt-0.5">
                   <span className="material-symbols-outlined text-[12px]">warning</span>
@@ -210,6 +279,15 @@ function TopicRow({ topic, expanded, onToggle }: {
                   value={topic.mock_exam_count > 0 ? topic.mock_exam_count : '—'}
                 />
               </div>
+              <div className="mt-5 pt-4 border-t border-outline-variant/20">
+                <p className="text-xs text-on-surface-variant mb-1.5">Importancia</p>
+                <ImportancePicker
+                  value={importanceOf(topic)}
+                  disabled={updateMutation.isPending}
+                  onChange={(importance) => updateMutation.mutate({ id: topic.topic_id, payload: { importance } })}
+                />
+                <ImportanceNote className="mt-2" />
+              </div>
             </div>
           </td>
         </tr>
@@ -220,10 +298,30 @@ function TopicRow({ topic, expanded, onToggle }: {
 
 // ─── Fila compacta en modo gestión ───────────────────────────────────────────
 
-interface EditState { title: string; topic_number: string; category_id: number | null }
+interface EditState { title: string; topic_number: string; category_id: number | null; importance: TopicImportance | null; exam_id: number | null }
 
-function ManageRow({ topic, selected, onSelect, onSaved, onDeleted }: {
+// Selector de la prueba dueña de un tema (solo con varias pruebas)
+function ExamSelect({ exams, value, onChange, className = '' }: {
+  exams: Exam[]
+  value: number | null
+  onChange: (id: number) => void
+  className?: string
+}) {
+  if (exams.length < 2) return null
+  return (
+    <select
+      value={value ?? ''}
+      onChange={(e) => onChange(Number(e.target.value))}
+      className={`px-3 py-1.5 text-sm bg-surface-container border border-outline-variant rounded-lg ${className}`}
+    >
+      {exams.map((exam) => <option key={exam.id} value={exam.id}>{exam.position}. {exam.name}</option>)}
+    </select>
+  )
+}
+
+function ManageRow({ topic, exams, selected, onSelect, onSaved, onDeleted }: {
   topic: UserTopic
+  exams: Exam[]
   selected: boolean
   onSelect: (checked: boolean) => void
   onSaved: () => void
@@ -234,6 +332,8 @@ function ManageRow({ topic, selected, onSelect, onSaved, onDeleted }: {
     title: topic.title,
     topic_number: String(topic.topic_number),
     category_id: topic.category_id,
+    importance: importanceOf(topic),
+    exam_id: topic.exam_id !== null ? Number(topic.exam_id) : null,
   })
   const [confirmDelete, setConfirmDelete] = useState(false)
   const titleRef = useRef<HTMLInputElement>(null)
@@ -246,7 +346,7 @@ function ManageRow({ topic, selected, onSelect, onSaved, onDeleted }: {
   }, [editing])
 
   function handleEdit() {
-    setForm({ title: topic.title, topic_number: String(topic.topic_number), category_id: topic.category_id })
+    setForm({ title: topic.title, topic_number: String(topic.topic_number), category_id: topic.category_id, importance: importanceOf(topic), exam_id: topic.exam_id !== null ? Number(topic.exam_id) : null })
     setEditing(true)
   }
 
@@ -264,6 +364,8 @@ function ManageRow({ topic, selected, onSelect, onSaved, onDeleted }: {
           title: form.title.trim(),
           topic_number: parseInt(form.topic_number, 10) || topic.topic_number,
           category_id: form.category_id,
+          importance: form.importance,
+          ...(form.exam_id !== null ? { exam_id: form.exam_id } : {}),
         },
       },
       {
@@ -302,6 +404,20 @@ function ManageRow({ topic, selected, onSelect, onSaved, onDeleted }: {
             onKeyDown={(e) => { if (e.key === 'Enter') handleSave(); if (e.key === 'Escape') handleCancel() }}
             className="w-full px-3 py-1.5 text-sm bg-surface-container border border-outline-variant rounded-lg"
           />
+          <div className="mt-2 flex items-center gap-2 flex-wrap">
+            <span className="text-[11px] font-semibold text-on-surface-variant">Importancia:</span>
+            <ImportancePicker
+              size="sm"
+              value={form.importance}
+              onChange={(importance) => setForm((f) => ({ ...f, importance }))}
+            />
+          </div>
+          {exams.length > 1 && (
+            <div className="mt-2 flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] font-semibold text-on-surface-variant">Prueba:</span>
+              <ExamSelect exams={exams} value={form.exam_id} onChange={(exam_id) => setForm((f) => ({ ...f, exam_id }))} />
+            </div>
+          )}
         </td>
         <td className="px-2 py-3 hidden sm:table-cell">
           <BlockSelect
@@ -386,7 +502,15 @@ function ManageRow({ topic, selected, onSelect, onSaved, onDeleted }: {
         </div>
       </td>
       <td className="px-2 py-3">
-        <p className="text-sm font-semibold text-on-surface">{topic.title}</p>
+        <div className="flex items-center gap-2">
+          <p className="text-sm font-semibold text-on-surface">{topic.title}</p>
+          <ImportanceBadge topic={topic} />
+        </div>
+        {exams.length > 1 && (
+          <p className="text-[11px] text-on-surface-variant mt-0.5">
+            {exams.find((e) => e.id === Number(topic.exam_id))?.name ?? 'Sin prueba'}
+          </p>
+        )}
       </td>
       <td className="px-2 py-3 hidden sm:table-cell">
         {topic.category
@@ -424,14 +548,18 @@ function ManageRow({ topic, selected, onSelect, onSaved, onDeleted }: {
 
 // ─── Modal para añadir un tema ────────────────────────────────────────────────
 
-function AddTopicModal({ nextNumber, onClose, onAdded }: {
+function AddTopicModal({ nextNumber, exams, defaultExamId, onClose, onAdded }: {
   nextNumber: number
+  exams: Exam[]
+  defaultExamId: number | null
   onClose: () => void
   onAdded: () => void
 }) {
   const [title, setTitle] = useState('')
   const [number, setNumber] = useState(String(nextNumber))
   const [categoryId, setCategoryId] = useState<number | null>(null)
+  const [importance, setImportance] = useState<TopicImportance | null>(null)
+  const [examId, setExamId] = useState<number | null>(defaultExamId ?? exams[0]?.id ?? null)
   const createMutation = useCreateTopic()
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -445,6 +573,8 @@ function AddTopicModal({ nextNumber, onClose, onAdded }: {
         title: title.trim(),
         topic_number: parseInt(number, 10) || nextNumber,
         category_id: categoryId,
+        importance,
+        exam_id: examId,
       },
       { onSuccess: () => { onAdded(); onClose() } }
     )
@@ -488,6 +618,17 @@ function AddTopicModal({ nextNumber, onClose, onAdded }: {
               onChange={(id) => setCategoryId(id)}
               placeholder="Selecciona o crea un bloque"
             />
+          </div>
+          <div>
+            {exams.length > 1 && (
+              <div className="mb-3">
+                <label className="text-xs font-semibold text-on-surface-variant mb-1 block">Prueba</label>
+                <ExamSelect exams={exams} value={examId} onChange={setExamId} className="w-full rounded-xl py-2" />
+              </div>
+            )}
+            <label className="text-xs font-semibold text-on-surface-variant mb-1 block">Importancia (opcional)</label>
+            <ImportancePicker value={importance} onChange={setImportance} />
+            <ImportanceNote className="mt-2" />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-semibold rounded-xl bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest active:scale-[0.97] transition-all">
@@ -553,6 +694,7 @@ function BlockHeader({ name, count, mastered }: { name: string | null; count: nu
 
 const SORT_OPTIONS: { key: SortKey; label: string }[] = [
   { key: 'number',       label: 'Nº'            },
+  { key: 'importance',   label: 'Importancia'   },
   { key: 'status',       label: 'Estado'         },
   { key: 'mastery',      label: 'Dominio'        },
   { key: 'last_studied', label: 'Último estudio' },
@@ -572,6 +714,9 @@ export function Topics() {
   const [selected, setSelected]     = useState<Set<number>>(new Set())
   const [showAddModal, setShowAddModal] = useState(false)
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false)
+  const [filterExam, setFilterExam] = useState<number | null>(null)
+  const { data: examsData } = useExams()
+  const exams = useMemo(() => examsData?.exams ?? [], [examsData])
 
   const topics = data?.topics ?? []
 
@@ -604,8 +749,13 @@ export function Topics() {
     if (filterBlock !== 'all') {
       base = base.filter((t) => (t.category ?? null) === filterBlock)
     }
+    // Temario de una prueba: sus temas propios y los que incluye de otras
+    const exam = exams.find((e) => e.id === filterExam)
+    if (exam) {
+      base = base.filter((t) => exam.effective_topic_ids.includes(Number(t.topic_id)))
+    }
     return sortTopics(base, sortKey)
-  }, [topics, sortKey, search, filterBlock])
+  }, [topics, sortKey, search, filterBlock, exams, filterExam])
 
   // Group filtered topics by block when not searching and not filtering by specific block
   const showGrouped = sortKey === 'number' && !search && filterBlock === 'all' && hasBlocks && !manageMode
@@ -712,6 +862,8 @@ export function Topics() {
           <MetricCard label="Progreso global" value={`${progress}%`} />
         </div>
       )}
+
+      <ExamSelector exams={exams} value={filterExam} onChange={setFilterExam} allLabel="Todas" className="mb-4" />
 
       {/* Tabla */}
       <div className="bg-surface-container-lowest rounded-2xl overflow-hidden border border-outline-variant/10">
@@ -890,6 +1042,7 @@ export function Topics() {
                     <ManageRow
                       key={topic.id}
                       topic={topic}
+                      exams={exams}
                       selected={selected.has(topic.topic_id)}
                       onSelect={(checked) => toggleSelect(topic.topic_id, checked)}
                       onSaved={() => {}}
@@ -967,6 +1120,8 @@ export function Topics() {
       {showAddModal && (
         <AddTopicModal
           nextNumber={topics.length + 1}
+          exams={exams}
+          defaultExamId={filterExam}
           onClose={() => setShowAddModal(false)}
           onAdded={() => {}}
         />

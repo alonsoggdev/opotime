@@ -10,7 +10,7 @@ const NAV = [
   { label: 'Temas',      icon: 'menu_book',        path: '/topics'     },
   { label: 'Simulacros', icon: 'quiz',             path: '/mock-exams' },
   { label: 'Tests',      icon: 'checklist',        path: '/tests'      },
-  { label: 'Oposición',  icon: 'school',           path: '/oposicion'  },
+  { label: 'Mi proceso', icon: 'school',           path: '/oposicion'  },
   { label: 'Ayuda',      icon: 'help',             path: '/help'       },
   { label: 'Ajustes',    icon: 'manage_accounts',  path: '/settings'   },
 ]
@@ -20,11 +20,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname()
   const { data: examsData } = useExams()
 
-  // Los simulacros de desarrollo y los tests solo se muestran si el formato del examen los incluye
-  const examFormat = examsData?.exams[0]?.exam_format
+  // Los simulacros de desarrollo y los tests solo se muestran si alguna prueba del proceso los incluye
+  const examTypes = (examsData?.exams ?? []).map((e) => e.type)
   const nav = NAV.filter((item) => {
-    if (item.path === '/mock-exams') return hasDevelopment(examFormat)
-    if (item.path === '/tests') return hasTest(examFormat) || pathname === '/tests'
+    if (item.path === '/mock-exams') return examTypes.some(hasDevelopment)
+    if (item.path === '/tests') return examTypes.some(hasTest) || pathname === '/tests'
     return true
   })
 

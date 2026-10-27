@@ -3,6 +3,8 @@ import { useTopics } from '../hooks/useTopics'
 import { useExams } from '../hooks/useExams'
 import { useMockExams, useCreateMockExam, useCompleteMockExam } from '../hooks/useMockExams'
 import { TopicPicker } from '../components/TopicPicker'
+import { ExamSelector } from '../components/ExamSelector'
+import { hasDevelopment, toNumber } from '../utils/examFormat'
 import type { MockExam, UserTopic } from '../types'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -174,11 +176,13 @@ const DURATION_OPTIONS = [
 
 function ConfigStep({
   topics,
+  examId,
   topicsPerDraw,
   topicsToDevelop,
   onStart,
 }: {
   topics: UserTopic[]
+  examId: number | null
   topicsPerDraw: number
   topicsToDevelop: number
   onStart: (mock: MockExam, endsAt: number) => void
@@ -194,6 +198,7 @@ function ConfigStep({
     mutate(
       {
         topic_ids: [...selected],
+        exam_id: examId ?? undefined,
         topics_per_draw: topicsPerDraw,
         topics_to_develop: topicsToDevelop,
         duration_minutes: durationMin,
@@ -515,14 +520,19 @@ function MockExamCard({ mock }: { mock: MockExam }) {
 export function MockExams() {
   const { data: topicsData, isLoading: topicsLoading } = useTopics()
   const { data: examsData, isLoading: examsLoading } = useExams()
-  const topics = topicsData?.topics ?? []
-  const exams  = examsData?.exams  ?? []
+  const allTopics = topicsData?.topics ?? []
   const { data: mocks = [], isLoading: mocksLoading } = useMockExams()
   const [view, setView] = useState<View>({ state: 'list' })
+  const [examId, setExamId] = useState<number | null>(null)
 
-  const exam = exams[0] ?? null
-  const topicsPerDraw   = exam?.topics_per_draw   ?? 3
-  const topicsToDevelop = exam?.topics_to_develop ?? 1
+  // Pruebas con desarrollo de temas sorteados; el sorteo sale del temario de la elegida
+  const exams = (examsData?.exams ?? []).filter((e) => hasDevelopment(e.type))
+  const exam  = exams.find((e) => e.id === examId) ?? exams[0] ?? null
+  const topics = exam
+    ? allTopics.filter((t) => exam.effective_topic_ids.includes(Number(t.topic_id)))
+    : allTopics
+  const topicsPerDraw   = toNumber(exam?.topics_per_draw)   ?? 3
+  const topicsToDevelop = toNumber(exam?.topics_to_develop) ?? 1
 
   const isLoading = topicsLoading || examsLoading || mocksLoading
 
@@ -538,6 +548,7 @@ export function MockExams() {
     return (
       <ConfigStep
         topics={topics}
+        examId={exam?.id ?? null}
         topicsPerDraw={topicsPerDraw}
         topicsToDevelop={topicsToDevelop}
         onStart={(mock, endsAt) => setView({ state: 'drawing', mock, endsAt })}
@@ -586,7 +597,7 @@ export function MockExams() {
             </p>
           )}
           {!exam && (
-            <p className="text-sm text-error mt-1">Configura tu examen primero para establecer el formato del sorteo.</p>
+            <p className="text-sm text-error mt-1">Añade una prueba de desarrollo en Mi proceso para establecer el formato del sorteo.</p>
           )}
         </div>
         <button
@@ -599,6 +610,8 @@ export function MockExams() {
           Nuevo
         </button>
       </div>
+
+      <ExamSelector exams={exams} value={exam?.id ?? null} onChange={setExamId} className="mb-6" />
 
       {mocks.length === 0 ? (
         <div className="flex flex-col items-center py-20 text-center">

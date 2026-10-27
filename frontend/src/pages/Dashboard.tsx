@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useTopics, useCreateTopic, useCreateTopicsBatch } from '../hooks/useTopics'
 import { useExams, useCreateExam } from '../hooks/useExams'
 import { ExamFormatFields } from '../components/ExamFormatFields'
-import { blocksFromTopics, examFormatPayload, examFormatValueFrom, hasDevelopment } from '../utils/examFormat'
+import { blocksFromTopics, examFormatPayload, examFormatValueFrom, hasDevelopment, nextExam, toNumber } from '../utils/examFormat'
 import type { ExamFormatValue } from '../utils/examFormat'
 import { useStartSession, useCreateReview } from '../hooks/useStudySession'
 import { usePreferences, useUpdatePreference } from '../hooks/usePreferences'
@@ -472,13 +472,14 @@ function ExamInfoForm({ onDone }: { onDone: () => void }) {
   const { mutate, isPending, error } = useCreateExam()
   const { data: topicsData } = useTopics()
   const blocks = useMemo(() => blocksFromTopics(topicsData?.topics ?? []), [topicsData])
-  const withDevelopment = hasDevelopment(format.exam_format)
+  const withDevelopment = hasDevelopment(format.type)
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     mutate(
       {
-        name:               name.trim(),
+        // El nombre es el de la convocatoria (proceso); la prueba toma el de su tipo
+        process_name:       name.trim(),
         exam_date:          examDate || undefined,
         topics_per_draw:    withDevelopment && topicsPerDraw   !== '' ? parseInt(topicsPerDraw, 10)   : undefined,
         topics_to_develop:  withDevelopment && topicsToDevelop !== '' ? parseInt(topicsToDevelop, 10) : undefined,
@@ -513,17 +514,18 @@ function ExamInfoForm({ onDone }: { onDone: () => void }) {
         calendar_month
       </span>
       <h2 className="font-headline text-2xl font-extrabold text-on-surface mb-2 text-center">
-        ¿Cuándo es tu examen?
+        ¿Cuándo es tu primera prueba?
       </h2>
       <p className="text-on-surface-variant text-center max-w-sm mb-10">
         Con esta información el sistema puede calcular cuánto tiempo tienes para prepararte.
+        Podrás añadir el resto de pruebas de tu oposición en Mi proceso.
       </p>
 
       <div className="w-full max-w-lg bg-surface-container-lowest rounded-xl editorial-shadow overflow-hidden">
         <form onSubmit={handleSubmit} className="p-8 space-y-7">
           <div className="space-y-1.5">
             <label className="block text-sm font-semibold text-on-surface">
-              Nombre del examen
+              Nombre de la convocatoria
             </label>
             <input
               type="text"
@@ -1570,6 +1572,12 @@ export function Dashboard() {
 
   const isLoading = topicsLoading || examsLoading || prefsLoading
 
+  // Hasta tener contadores por prueba: la próxima prueba da la fecha, y la probabilidad de sorteo
+  // sale de la primera prueba con desarrollo (preferentemente la próxima)
+  const exams = examsData?.exams ?? []
+  const upcomingExam = nextExam(exams)
+  const drawExam = hasDevelopment(upcomingExam?.type) ? upcomingExam : exams.find((e) => hasDevelopment(e.type)) ?? null
+
   useEffect(() => {
     if (step !== null) return
     if (topicsData === undefined || examsData === undefined || prefsData === undefined) {
@@ -1750,9 +1758,9 @@ export function Dashboard() {
       {step === 'done' && topicsData && (
         <MainDashboard
           topics={topicsData.topics}
-          examDate={examsData?.exams[0]?.exam_date ?? null}
-          topicsPerDraw={examsData?.exams[0]?.topics_per_draw ?? null}
-          topicsToDevelop={examsData?.exams[0]?.topics_to_develop ?? null}
+          examDate={upcomingExam?.exam_date ?? null}
+          topicsPerDraw={toNumber(drawExam?.topics_per_draw)}
+          topicsToDevelop={toNumber(drawExam?.topics_to_develop)}
           planTopics={currentPlan}
           completedToday={completedToday}
           academiaToday={academiaToday}

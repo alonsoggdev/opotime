@@ -52,12 +52,18 @@ export interface TopicCategory {
   updated_at: string
 }
 
+export type TopicImportance = 1 | 2 | 3
+
 export interface UserTopic {
   // user_topics columns
   id: number
   user_id: number
   topic_id: number
+  // Prueba dueña del tema (temario propio de esa prueba)
+  exam_id: number | string | null
   status: 'not_started' | 'in_progress' | 'mastered'
+  // importancia opcional: 1 baja, 2 media, 3 alta (llega como string desde la API)
+  importance: TopicImportance | `${TopicImportance}` | null
   study_count: number
   last_studied_at: string | null
   next_review_at: string | null
@@ -118,19 +124,57 @@ export interface UserPreferences {
   [key: string]: string | undefined
 }
 
-// Formato del examen teórico: desarrollo (sorteo de temas), test o ambos ejercicios
-export type ExamFormat = 'desarrollo' | 'test' | 'ambos'
+// Tipo de prueba de un proceso de oposición. mixto = un ejercicio con parte test y parte desarrollo
+export type ExamType = 'test' | 'desarrollo' | 'mixto' | 'caso_practico' | 'idiomas'
 
+// Estado de la prueba real: pendiente, realizada (sin nota aún), superada o no superada
+export type ExamStatus = 'pending' | 'done' | 'passed' | 'failed'
+
+export interface CasePracticeConfig {
+  cases_count: number | null
+  cases_to_choose: number | null
+  duration_minutes: number | null
+}
+
+export type LanguageSkill = 'reading' | 'listening' | 'writing' | 'speaking' | 'grammar'
+
+export interface LanguageConfig {
+  language: string
+  level: string | null
+  skills: LanguageSkill[]
+  duration_minutes: number | null
+}
+
+// Temario que una prueba toma de otra: entera (category_id null) o solo un bloque
+export interface ExamInclude {
+  exam_id: number
+  category_id: number | null
+}
+
+export interface Process {
+  id: number | string
+  user_id: number | string
+  oposicion_id: number | string | null
+  name: string
+  is_active: number | string
+  finished_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+// Prueba de un proceso (tabla exams)
 export interface Exam {
   id: number
-  // Presente cuando el resultado viene del join con user_exams (GET /api/exams)
-  exam_id?: number
+  process_id: number
   name: string
+  type: ExamType
+  position: number
+  is_eliminatory: boolean
   description: string | null
   exam_date: string | null
-  exam_format: ExamFormat
-  topics_per_draw: number | null
-  topics_to_develop: number | null
+  // Sorteo de temas (desarrollo y mixto)
+  topics_per_draw: number | string | null
+  topics_to_develop: number | string | null
   // Configuración del ejercicio tipo test (la API devuelve los numéricos como string)
   test_question_count: number | string | null
   test_options_count: number | string | null
@@ -138,6 +182,14 @@ export interface Exam {
   test_duration_minutes: number | string | null
   // Reparto de preguntas por bloques (JSON de TestBlockGroup[]) o null
   test_block_distribution: string | null
+  // Configuración propia de caso práctico / idiomas
+  config: CasePracticeConfig | LanguageConfig | null
+  status: ExamStatus
+  result_score: number | string | null
+  includes: ExamInclude[]
+  own_topic_count: number
+  // Temas propios + los de las pruebas (o bloques) que incluye
+  effective_topic_ids: number[]
   is_active: number
   created_at: string
   updated_at: string
@@ -217,6 +269,8 @@ export type AnswerResult = 'correct' | 'wrong' | 'blank'
 export interface TestAttempt {
   id: number
   user_id: number
+  // Prueba tipo test a la que pertenece (null en tests anteriores a los procesos)
+  exam_id: number | string | null
   mode: TestMode
   question_count: number
   duration_minutes: number | null

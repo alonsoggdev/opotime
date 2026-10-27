@@ -1,5 +1,5 @@
 import { apiFetch } from './api'
-import type { TopicsResponse, UserTopic } from '../types'
+import type { TopicImportance, TopicsResponse, UserTopic } from '../types'
 
 export interface CreateTopicPayload {
   title: string
@@ -7,6 +7,9 @@ export interface CreateTopicPayload {
   category_id?: number | null
   category?: string
   description?: string
+  importance?: TopicImportance | null
+  // Prueba dueña del tema (por defecto, la primera del proceso)
+  exam_id?: number | null
 }
 
 export interface CreateTopicsBatchPayload {
@@ -18,6 +21,8 @@ export interface UpdateTopicPayload {
   topic_number?: number
   category_id?: number | null
   category?: string | null
+  importance?: TopicImportance | null
+  exam_id?: number
 }
 
 export async function fetchTopics(): Promise<TopicsResponse> {

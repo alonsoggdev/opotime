@@ -7,6 +7,7 @@ import { fetchTest } from '../services/tests'
 import { QuestionBank, QuestionLinkChip } from '../components/QuestionBank'
 import { TopicPicker } from '../components/TopicPicker'
 import { Countdown } from './MockExams'
+import { ExamSelector } from '../components/ExamSelector'
 import { blocksFromTopics, hasTest, parseDistribution, penaltyLabel, toNumber } from '../utils/examFormat'
 import { navigate } from '../router'
 import type { AccuracyStat, TestAttempt, TestBlockGroup, TestDetail, TestMode, TestQuestion, TestStats, UserTopic } from '../types'
@@ -88,13 +89,16 @@ type View =
 
 function ConfigStep({
   topics,
+  examId,
   examQuestions,
   examDuration,
   distribution,
   onStart,
   onCancel,
 }: {
+  // Temario efectivo de la prueba
   topics: UserTopic[]
+  examId: number | null
   examQuestions: number | null
   examDuration: number | null
   // Reparto por bloques del examen real (vacío si no hay)
@@ -141,14 +145,15 @@ function ConfigStep({
   // Preguntas disponibles con la selección actual (las falladas las calcula el servidor)
   const available = useMemo(() => {
     if (onlyFailed) return null
-    if (everything) return questions.length
+    // Todo: preguntas del temario de la prueba y las que no tienen tema
+    if (everything) return questions.filter((q) => !q.topic_id || topics.some((t) => Number(t.topic_id) === Number(q.topic_id))).length
     const blocks = new Set(fullBlocks)
     return questions.filter((q) => {
       if (q.topic_id) return selected.has(Number(q.topic_id))
       if (q.category_id) return blocks.has(Number(q.category_id))
       return includeUntagged
     }).length
-  }, [onlyFailed, everything, questions, selected, fullBlocks, includeUntagged])
+  }, [onlyFailed, everything, questions, topics, selected, fullBlocks, includeUntagged])
 
   // Reparto del examen real: preguntas disponibles en cada grupo de bloques.
   // El bloque de una pregunta es el suyo o, si no tiene, el de su tema.
@@ -178,6 +183,7 @@ function ConfigStep({
     mutate(
       {
         mode,
+        exam_id: examId ?? undefined,
         question_count: countNum,
         duration_minutes: minutes,
         // Sin filtro si entra todo el banco (o si se usa el reparto del examen)
@@ -936,9 +942,16 @@ export function Tests() {
   )
   const [view, setView] = useState<View>({ state: 'list' })
   const [opening, setOpening] = useState(false)
+  const [examId, setExamId] = useState<number | null>(null)
 
-  const topics = useMemo(() => topicsData?.topics ?? [], [topicsData])
-  const exam = examsData?.exams[0] ?? null
+  // Pruebas con ejercicio tipo test; los tests usan la configuración y el temario de la elegida
+  const testExams = useMemo(() => (examsData?.exams ?? []).filter((e) => hasTest(e.type)), [examsData])
+  const exam = testExams.find((e) => e.id === examId) ?? testExams[0] ?? null
+  const allTopics = useMemo(() => topicsData?.topics ?? [], [topicsData])
+  const topics = useMemo(
+    () => exam ? allTopics.filter((t) => exam.effective_topic_ids.includes(Number(t.topic_id))) : allTopics,
+    [allTopics, exam],
+  )
   const examQuestions = toNumber(exam?.test_question_count)
   const examDuration = toNumber(exam?.test_duration_minutes)
   const examOptions = toNumber(exam?.test_options_count) ?? 4
@@ -977,9 +990,10 @@ export function Tests() {
     return (
       <ConfigStep
         topics={topics}
+        examId={exam?.id ?? null}
         examQuestions={examQuestions}
         examDuration={examDuration}
-        distribution={hasTest(exam?.exam_format) ? parseDistribution(exam?.test_block_distribution) : []}
+        distribution={parseDistribution(exam?.test_block_distribution)}
         onStart={(detail, endsAt) => setView({ state: 'active', detail, endsAt })}
         onCancel={() => setView({ state: 'list' })}
       />
@@ -998,7 +1012,7 @@ export function Tests() {
   }
 
   if (view.state === 'results') {
-    return <ResultsStep detail={view.detail} topics={topics} onBack={() => setView({ state: 'list' })} />
+    return <ResultsStep detail={view.detail} topics={allTopics} onBack={() => setView({ state: 'list' })} />
   }
 
   const isLoading = examsLoading || testsLoading || questionsLoading
@@ -1008,7 +1022,7 @@ export function Tests() {
       <div className="flex items-start justify-between gap-4 mb-6">
         <div>
           <h1 className="text-3xl font-extrabold font-headline text-on-surface tracking-tight">Tests</h1>
-          {exam && hasTest(exam.exam_format) ? (
+          {exam ? (
             <p className="text-sm text-on-surface-variant mt-1">
               {[
                 examQuestions && `${examQuestions} preguntas`,
@@ -1018,7 +1032,7 @@ export function Tests() {
             </p>
           ) : (
             <button type="button" onClick={() => navigate('/oposicion')} className="text-sm text-primary hover:underline underline-offset-4 mt-1 text-left">
-              Configura el ejercicio tipo test de tu examen
+              Añade una prueba tipo test en Mi proceso
             </button>
           )}
         </div>
@@ -1035,6 +1049,10 @@ export function Tests() {
           </button>
         )}
       </div>
+
+      {tab === 'tests' && (
+        <ExamSelector exams={testExams} value={exam?.id ?? null} onChange={setExamId} className="mb-4" />
+      )}
 
       <div className="flex rounded-xl overflow-hidden border border-outline-variant/50 mb-6">
         {([
