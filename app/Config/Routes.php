@@ -115,6 +115,7 @@ $routes->group('api', static function ($routes) {
     $routes->get('oposiciones/search', 'Api\OposicionController::search', ['filter' => 'auth']);
     $routes->post('oposiciones', 'Api\OposicionController::create', ['filter' => 'auth']);
     $routes->get('oposiciones/(:num)/suggested-topics', 'Api\OposicionController::suggestedTopics/$1', ['filter' => 'auth']);
+    $routes->get('oposiciones/(:num)/suggested-process', 'Api\OposicionController::suggestedProcess/$1', ['filter' => 'auth']);
 
     // Perfil
     $routes->patch('profile/oposicion', 'Api\ProfileController::updateOposicion', ['filter' => 'auth']);
