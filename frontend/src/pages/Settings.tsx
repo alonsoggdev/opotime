@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext'
 import { changePassword, resetAllData } from '../services/profile'
 import { usePreferences, useUpdatePreference } from '../hooks/usePreferences'
 import { useTopics } from '../hooks/useTopics'
+import { useExams } from '../hooks/useExams'
 import { sortedPlanTopics } from '../utils/planUtils'
 import { ApiError } from '../services/api'
 
@@ -14,6 +15,7 @@ export function Settings() {
   const { data: prefs } = usePreferences()
   const { mutate: updatePref } = useUpdatePreference()
   const { data: topicsData } = useTopics()
+  const { data: examsData } = useExams()
   const studyByBlocks = prefs?.study_by_blocks === '1'
   // La opción de modo de estudio solo se muestra si el usuario tiene algún bloque asignado
   const hasBlocks = topicsData?.topics.some((t) => t.category !== null) ?? false
@@ -39,7 +41,7 @@ export function Settings() {
         // Solo recalcular si el plan es de hoy
         if (prefs?.daily_plan_date !== today) return
         const goal = parseInt(prefs?.daily_topics_goal ?? '3', 10) || 3
-        const newIds = sortedPlanTopics(topicsData.topics, goal, newMode === '1').map((t) => t.topic_id)
+        const newIds = sortedPlanTopics(topicsData.topics, goal, newMode === '1', examsData?.exams).map((t) => t.topic_id)
         updatePref({ key: 'daily_plan_ids', value: JSON.stringify(newIds) })
       },
     })
@@ -57,7 +59,7 @@ export function Settings() {
         const today = new Date().toISOString().slice(0, 10)
         // Solo recalcular si el plan es de hoy
         if (prefs?.daily_plan_date !== today) return
-        const newIds = sortedPlanTopics(topicsData.topics, goal, studyByBlocks).map((t) => t.topic_id)
+        const newIds = sortedPlanTopics(topicsData.topics, goal, studyByBlocks, examsData?.exams).map((t) => t.topic_id)
         updatePref({ key: 'daily_plan_ids', value: JSON.stringify(newIds) })
       },
     })

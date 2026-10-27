@@ -4,7 +4,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useTopics, useCreateTopic, useCreateTopicsBatch } from '../hooks/useTopics'
 import { useExams, useCreateExam } from '../hooks/useExams'
 import { ExamFormatFields } from '../components/ExamFormatFields'
-import { blocksFromTopics, examFormatPayload, examFormatValueFrom, hasDevelopment, nextExam, toNumber } from '../utils/examFormat'
+import {
+  STATUS_OPTIONS, blocksFromTopics, examFormatPayload, examFormatValueFrom, hasDevelopment, nextExam, toNumber, typeIcon, typeLabel,
+} from '../utils/examFormat'
 import type { ExamFormatValue } from '../utils/examFormat'
 import { useStartSession, useCreateReview } from '../hooks/useStudySession'
 import { usePreferences, useUpdatePreference } from '../hooks/usePreferences'
@@ -16,7 +18,7 @@ import { StudyTimer } from '../components/StudyTimer'
 import { RatingModal } from '../components/RatingModal'
 import { parseTopicList } from '../utils/parseTopicList'
 import type { ParsedTopic } from '../utils/parseTopicList'
-import type { UserTopic } from '../types'
+import type { Exam, UserTopic } from '../types'
 import { navigate } from '../router'
 import { startSession as startSessionApi } from '../services/studySessions'
 import { createReview as createReviewApi } from '../services/topicReviews'
@@ -1179,7 +1181,13 @@ function CompletedTopicCard({ topic, score, showBlocks, isAcademia }: { topic: U
   )
 }
 
-function TopicPlanCard({ topic, onStudy, showBlocks }: { topic: UserTopic; onStudy: (t: UserTopic) => void; showBlocks: boolean }) {
+function TopicPlanCard({ topic, onStudy, showBlocks, examNames }: {
+  topic: UserTopic
+  onStudy: (t: UserTopic) => void
+  showBlocks: boolean
+  // Pruebas pendientes para las que cuenta el tema (solo con varias pruebas)
+  examNames?: string
+}) {
   const label = blockLabel(topic, showBlocks)
   return (
     <div className="bg-surface-container-lowest rounded-xl flex items-stretch overflow-hidden group transition-all hover:shadow-lg hover:shadow-primary/5 hover:-translate-y-0.5">
@@ -1193,6 +1201,12 @@ function TopicPlanCard({ topic, onStudy, showBlocks }: { topic: UserTopic; onStu
               <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant text-[10px] font-semibold">
                 <span className="material-symbols-outlined text-[10px]" style={{ fontVariationSettings: "'FILL' 1" }}>layers</span>
                 {label}
+              </span>
+            )}
+            {examNames && (
+              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[10px] font-semibold">
+                <span className="material-symbols-outlined text-[10px]">event</span>
+                {examNames}
               </span>
             )}
           </div>
@@ -1212,13 +1226,75 @@ function TopicPlanCard({ topic, onStudy, showBlocks }: { topic: UserTopic; onStu
   )
 }
 
+// ─── Pruebas del proceso ──────────────────────────────────────────────────────
+
+// % del temario consolidado: dominados + peso de los que están en progreso según su intervalo
+function consolidation(topics: UserTopic[]) {
+  const mastered = topics.filter((t) => t.status === 'mastered').length
+  const inProgress = topics.filter((t) => t.status === 'in_progress')
+  const effectiveMastered = mastered + inProgress.reduce((sum, t) => sum + Math.min(t.interval_days / 21, 0.9), 0)
+  const percentage = topics.length > 0 ? Math.round((effectiveMastered / topics.length) * 100) : 0
+  return { mastered, inProgress, effectiveMastered, percentage }
+}
+
+function ExamProgressCard({ exam, topics, highlighted }: { exam: Exam; topics: UserTopic[]; highlighted: boolean }) {
+  const examTopics = topics.filter((t) => exam.effective_topic_ids.includes(Number(t.topic_id)))
+  const { percentage } = consolidation(examTopics)
+  const days = exam.exam_date ? calcDaysRemaining(exam.exam_date) : null
+  const status = STATUS_OPTIONS.find((s) => s.value === exam.status)
+  const finished = exam.status !== 'pending'
+
+  return (
+    <div className={`bg-surface-container-lowest p-5 rounded-xl flex flex-col gap-3 ${highlighted ? 'ring-2 ring-primary/40' : ''} ${finished ? 'opacity-70' : ''}`}>
+      <div className="flex items-start gap-2">
+        <span className="material-symbols-outlined text-primary text-xl shrink-0">{typeIcon(exam.type)}</span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold text-on-surface truncate">{exam.position}. {exam.name}</p>
+          <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+            <span className="text-[11px] text-on-surface-variant">{typeLabel(exam.type)}</span>
+            {exam.is_eliminatory && (
+              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-error-container text-on-error-container">Eliminatoria</span>
+            )}
+            {finished && status && (
+              <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${status.cls}`}>{status.label}</span>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          {!finished && days !== null && days >= 0 ? (
+            <>
+              <span className="text-3xl font-black font-headline text-on-surface tracking-tighter">{days}</span>
+              <span className="text-xs font-semibold text-primary ml-1">{days === 1 ? 'día' : 'días'}</span>
+            </>
+          ) : (
+            <span className="text-xs text-on-surface-variant">
+              {finished ? 'Prueba realizada' : exam.exam_date ? 'Fecha pasada' : 'Sin fecha'}
+            </span>
+          )}
+        </div>
+        {examTopics.length > 0 && (
+          <div className="text-right">
+            <span className="text-xl font-black font-headline text-on-surface">{percentage}%</span>
+            <p className="text-[10px] text-on-surface-variant">consolidado</p>
+          </div>
+        )}
+      </div>
+      {examTopics.length > 0 && (
+        <div className="w-full h-1.5 bg-surface-container-high rounded-full">
+          <div className="h-full bg-primary rounded-full transition-all duration-700" style={{ width: `${percentage}%` }} />
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ─── Vista principal del dashboard ────────────────────────────────────────────
 
 function MainDashboard({
   topics,
-  examDate,
-  topicsPerDraw,
-  topicsToDevelop,
+  exams,
   planTopics,
   completedToday,
   academiaToday,
@@ -1232,9 +1308,7 @@ function MainDashboard({
   onOpenAcademia,
 }: {
   topics: UserTopic[]
-  examDate: string | null
-  topicsPerDraw: number | null
-  topicsToDevelop: number | null
+  exams: Exam[]
   planTopics: UserTopic[]
   completedToday: Map<number, number>
   academiaToday: Set<number>
@@ -1247,12 +1321,32 @@ function MainDashboard({
   onCustomizePlan: () => void
   onOpenAcademia: () => void
 }) {
-  const mastered    = topics.filter((t) => t.status === 'mastered').length
-  const inProgress  = topics.filter((t) => t.status === 'in_progress')
-  const inProgressWeight = inProgress.reduce((sum, t) => sum + Math.min(t.interval_days / 21, 0.9), 0)
-  const effectiveMastered = mastered + inProgressWeight
-  const percentage  = topics.length > 0 ? Math.round((effectiveMastered / topics.length) * 100) : 0
-  const daysLeft    = examDate ? calcDaysRemaining(examDate) : null
+  const { mastered, inProgress, percentage } = consolidation(topics)
+
+  // La próxima prueba da el contador principal; la probabilidad de sorteo sale de la prueba con
+  // desarrollo más cercana y de su temario
+  const upcoming   = nextExam(exams)
+  const examDate   = upcoming?.exam_date ?? null
+  const daysLeft   = examDate ? calcDaysRemaining(examDate) : null
+  const multiExam  = exams.length > 1
+  const drawExam   = hasDevelopment(upcoming?.type)
+    ? upcoming
+    : exams.find((e) => hasDevelopment(e.type) && e.status === 'pending') ?? null
+  const drawTopics = drawExam ? topics.filter((t) => drawExam.effective_topic_ids.includes(Number(t.topic_id))) : topics
+  const drawStats  = consolidation(drawTopics)
+  const topicsPerDraw   = toNumber(drawExam?.topics_per_draw)
+  const topicsToDevelop = toNumber(drawExam?.topics_to_develop)
+
+  // Pruebas pendientes para las que cuenta cada tema del plan
+  const examNamesByTopic = new Map<number, string>()
+  if (multiExam) {
+    for (const exam of exams.filter((e) => e.status === 'pending')) {
+      for (const id of exam.effective_topic_ids) {
+        const current = examNamesByTopic.get(id)
+        examNamesByTopic.set(id, current ? `${current} · ${exam.name}` : exam.name)
+      }
+    }
+  }
 
   const pendingCount   = planTopics.filter((t) => !completedToday.has(t.topic_id)).length
   const allCompleted   = planTopics.length > 0 && pendingCount === 0
@@ -1263,7 +1357,7 @@ function MainDashboard({
   const showBlocks     = studyByBlocks && hasBlocks
 
   const successProb = (topicsPerDraw && topicsToDevelop)
-    ? calcSuccessProb(topics.length, Math.round(effectiveMastered), topicsPerDraw, topicsToDevelop)
+    ? calcSuccessProb(drawTopics.length, Math.round(drawStats.effectiveMastered), topicsPerDraw, topicsToDevelop)
     : null
 
   return (
@@ -1337,11 +1431,13 @@ function MainDashboard({
               <span className="text-6xl font-black font-headline text-on-surface tracking-tighter mb-2">
                 {Math.max(daysLeft, 0)}
               </span>
-              <p className="text-lg font-bold text-primary">días para el examen</p>
+              <p className="text-lg font-bold text-primary">
+                {multiExam && upcoming ? `días para «${upcoming.name}»` : 'días para el examen'}
+              </p>
               {examDate && (
                 <div className="mt-6 pt-6 border-t border-outline-variant/30">
                   <p className="text-sm text-on-surface-variant">
-                    Examen el {formatExamDate(examDate)}
+                    {multiExam ? 'Prueba' : 'Examen'} el {formatExamDate(examDate)}
                   </p>
                 </div>
               )}
@@ -1371,7 +1467,8 @@ function MainDashboard({
                   <span className="text-sm font-bold text-on-surface-variant">de sacar un tema que sabes</span>
                 </div>
                 <p className="text-xs text-on-surface-variant">
-                  {mastered} dominados · {inProgress.length} en progreso · {topicsPerDraw} salen · {topicsToDevelop} a desarrollar · {topics.length} totales
+                  {multiExam && drawExam ? `${drawExam.name}: ` : ''}
+                  {drawStats.mastered} dominados · {drawStats.inProgress.length} en progreso · {topicsPerDraw} salen · {topicsToDevelop} a desarrollar · {drawTopics.length} totales
                 </p>
               </div>
               <div className="flex flex-col items-center gap-1 shrink-0">
@@ -1395,6 +1492,18 @@ function MainDashboard({
         )}
 
       </section>
+
+      {/* Pruebas del proceso */}
+      {multiExam && (
+        <section className="mb-12">
+          <h3 className="text-2xl font-bold font-headline text-on-surface mb-4">Tus pruebas</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {exams.map((exam) => (
+              <ExamProgressCard key={exam.id} exam={exam} topics={topics} highlighted={exam.id === upcoming?.id} />
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Plan del día */}
       {planTopics.length > 0 && (
@@ -1454,7 +1563,7 @@ function MainDashboard({
               const score = completedToday.get(topic.topic_id)
               return score !== undefined
                 ? <CompletedTopicCard key={topic.id} topic={topic} score={score} showBlocks={showBlocks} isAcademia={academiaToday.has(topic.topic_id)} />
-                : <TopicPlanCard key={topic.id} topic={topic} onStudy={onStudy} showBlocks={showBlocks} />
+                : <TopicPlanCard key={topic.id} topic={topic} onStudy={onStudy} showBlocks={showBlocks} examNames={examNamesByTopic.get(Number(topic.topic_id))} />
             })}
 
             {allCompleted && canAddMore && (
@@ -1572,11 +1681,7 @@ export function Dashboard() {
 
   const isLoading = topicsLoading || examsLoading || prefsLoading
 
-  // Hasta tener contadores por prueba: la próxima prueba da la fecha, y la probabilidad de sorteo
-  // sale de la primera prueba con desarrollo (preferentemente la próxima)
   const exams = examsData?.exams ?? []
-  const upcomingExam = nextExam(exams)
-  const drawExam = hasDevelopment(upcomingExam?.type) ? upcomingExam : exams.find((e) => hasDevelopment(e.type)) ?? null
 
   useEffect(() => {
     if (step !== null) return
@@ -1615,12 +1720,12 @@ export function Dashboard() {
 
   useEffect(() => {
     if (step === 'done' && topicsData && frozenPlanIds === null) {
-      const ids = sortedPlanTopics(topicsData.topics, dailyGoal, studyByBlocks).map((t) => t.topic_id)
+      const ids = sortedPlanTopics(topicsData.topics, dailyGoal, studyByBlocks, examsData?.exams).map((t) => t.topic_id)
       setFrozenPlanIds(ids)
       updatePref({ key: 'daily_plan_date', value: new Date().toISOString().slice(0, 10) })
       updatePref({ key: 'daily_plan_ids', value: JSON.stringify(ids) })
     }
-  }, [step, topicsData, dailyGoal, frozenPlanIds, updatePref, studyByBlocks])
+  }, [step, topicsData, examsData, dailyGoal, frozenPlanIds, updatePref, studyByBlocks])
 
   function handleProgressDone() {
     updatePref({ key: 'initial_progress_done', value: '1' })
@@ -1738,7 +1843,7 @@ export function Dashboard() {
     )
   }
 
-  const currentPlan = frozenPlan ?? (topicsData ? sortedPlanTopics(topicsData.topics, dailyGoal, studyByBlocks) : [])
+  const currentPlan = frozenPlan ?? (topicsData ? sortedPlanTopics(topicsData.topics, dailyGoal, studyByBlocks, examsData?.exams) : [])
 
   return (
     <>
@@ -1762,9 +1867,7 @@ export function Dashboard() {
       {step === 'done' && topicsData && (
         <MainDashboard
           topics={topicsData.topics}
-          examDate={upcomingExam?.exam_date ?? null}
-          topicsPerDraw={toNumber(drawExam?.topics_per_draw)}
-          topicsToDevelop={toNumber(drawExam?.topics_to_develop)}
+          exams={exams}
           planTopics={currentPlan}
           completedToday={completedToday}
           academiaToday={academiaToday}
