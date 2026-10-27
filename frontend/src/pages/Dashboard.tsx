@@ -5,7 +5,7 @@ import { useTopics, useCreateTopic, useCreateTopicsBatch } from '../hooks/useTop
 import { useExams, useCreateExam } from '../hooks/useExams'
 import { ExamFormatFields } from '../components/ExamFormatFields'
 import {
-  STATUS_OPTIONS, blocksFromTopics, examFormatPayload, examFormatValueFrom, hasDevelopment, nextExam, toNumber, typeIcon, typeLabel,
+  STATUS_OPTIONS, blocksFromTopics, examFormatPayload, examFormatValueFrom, formatMinutes, hasDevelopment, nextExam, toNumber, typeIcon, typeLabel,
 } from '../utils/examFormat'
 import type { ExamFormatValue } from '../utils/examFormat'
 import { useStartSession, useCreateReview } from '../hooks/useStudySession'
@@ -1274,13 +1274,23 @@ function ExamProgressCard({ exam, topics, highlighted }: { exam: Exam; topics: U
             </span>
           )}
         </div>
-        {examTopics.length > 0 && (
+        {examTopics.length > 0 ? (
           <div className="text-right">
             <span className="text-xl font-black font-headline text-on-surface">{percentage}%</span>
             <p className="text-[10px] text-on-surface-variant">consolidado</p>
           </div>
+        ) : exam.practice_minutes > 0 && (
+          <div className="text-right">
+            <span className="text-base font-black font-headline text-on-surface">{formatMinutes(exam.practice_minutes)}</span>
+            <p className="text-[10px] text-on-surface-variant">de práctica</p>
+          </div>
         )}
       </div>
+      {exam.type === 'caso_practico' && exam.practice_count > 0 && (
+        <p className="text-[11px] text-on-surface-variant">
+          {exam.practice_count} {exam.practice_count === 1 ? 'caso resuelto' : 'casos resueltos'}
+        </p>
+      )}
       {examTopics.length > 0 && (
         <div className="w-full h-1.5 bg-surface-container-high rounded-full">
           <div className="h-full bg-primary rounded-full transition-all duration-700" style={{ width: `${percentage}%` }} />

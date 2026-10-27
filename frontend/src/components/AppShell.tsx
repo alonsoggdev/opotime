@@ -10,6 +10,7 @@ const NAV = [
   { label: 'Temas',      icon: 'menu_book',        path: '/topics'     },
   { label: 'Simulacros', icon: 'quiz',             path: '/mock-exams' },
   { label: 'Tests',      icon: 'checklist',        path: '/tests'      },
+  { label: 'Práctica',   icon: 'cases',            path: '/practica'   },
   { label: 'Mi proceso', icon: 'school',           path: '/oposicion'  },
   { label: 'Ayuda',      icon: 'help',             path: '/help'       },
   { label: 'Ajustes',    icon: 'manage_accounts',  path: '/settings'   },
@@ -25,6 +26,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const nav = NAV.filter((item) => {
     if (item.path === '/mock-exams') return examTypes.some(hasDevelopment)
     if (item.path === '/tests') return examTypes.some(hasTest) || pathname === '/tests'
+    if (item.path === '/practica') return examTypes.some((t) => t === 'caso_practico' || t === 'idiomas')
     return true
   })
 

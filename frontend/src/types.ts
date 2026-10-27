@@ -151,6 +151,28 @@ export interface ExamInclude {
   category_id: number | null
 }
 
+// Caso práctico resuelto o sesión de idioma
+export interface PracticeSession {
+  id: number | string
+  exam_id: number | string
+  kind: 'caso_practico' | 'idiomas'
+  title: string | null
+  skill: LanguageSkill | null
+  duration_minutes: number | string | null
+  score: number | string | null
+  notes: string | null
+  practiced_at: string
+  topics: { topic_id: number | string; score: number | string; title: string; topic_number: number | string }[]
+}
+
+export interface PracticeStats {
+  count: number
+  minutes: number
+  minutes_week: number
+  minutes_by_skill: Partial<Record<LanguageSkill, number>> | []
+  avg_score: number | null
+}
+
 export interface Process {
   id: number | string
   user_id: number | string
@@ -190,6 +212,9 @@ export interface Exam {
   own_topic_count: number
   // Temas propios + los de las pruebas (o bloques) que incluye
   effective_topic_ids: number[]
+  // Sesiones de práctica registradas (casos prácticos e idiomas)
+  practice_count: number
+  practice_minutes: number
   is_active: number
   created_at: string
   updated_at: string

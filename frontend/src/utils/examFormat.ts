@@ -163,3 +163,11 @@ export function daysUntil(date: string): number {
   const target = new Date(`${date}T00:00:00`)
   return Math.round((target.getTime() - today.getTime()) / 86_400_000)
 }
+
+// "2 h 15 min", "45 min"
+export function formatMinutes(minutes: number): string {
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  if (h === 0) return `${m} min`
+  return m === 0 ? `${h} h` : `${h} h ${m} min`
+}
