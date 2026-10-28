@@ -18,6 +18,8 @@ class TopicController extends BaseController
 
     protected $format = 'json';
 
+    private const TITLE_MAX_LENGTH = 255;
+
     // GET /api/topics — temas del usuario autenticado
     public function index(): ResponseInterface
     {
@@ -58,7 +60,12 @@ class TopicController extends BaseController
             return $this->failValidationErrors($this->validator->getErrors());
         }
 
-        $topicId   = $this->insertTopic($userId, $data);
+        $topicId = $this->insertTopic($userId, $data);
+
+        if ($topicId === null) {
+            return $this->failValidationErrors(['title' => 'No se pudo guardar el tema']);
+        }
+
         $userTopic = $this->linkTopic($userId, $topicId, $data);
 
         return $this->respondCreated(['user_topic' => $userTopic]);
@@ -66,7 +73,7 @@ class TopicController extends BaseController
 
     private function storeBatch(int $userId, array $items): ResponseInterface
     {
-        $items = array_filter($items, static fn($i) => ! empty($i['title']));
+        $items = array_filter($items, static fn($i) => is_array($i) && ! empty($i['title']) && is_string($i['title']));
 
         if (empty($items)) {
             return $this->fail('No se recibieron temas válidos');
@@ -77,19 +84,43 @@ class TopicController extends BaseController
         $nextNumber     = count($existing) + 1;
         $created        = [];
 
-        foreach (array_values($items) as $i => $item) {
-            $topicNumber = isset($item['topic_number']) && is_numeric($item['topic_number'])
-                ? (int) $item['topic_number']
-                : $nextNumber + $i;
+        $db = db_connect();
+        $db->transStart();
 
-            $topicId   = $this->insertTopic($userId, array_merge($item, ['topic_number' => $topicNumber]));
+        foreach (array_values($items) as $i => $item) {
+            $topicNumber = $this->validTopicNumber($item['topic_number'] ?? null) ?? $nextNumber + $i;
+
+            $topicId = $this->insertTopic($userId, array_merge($item, ['topic_number' => $topicNumber]));
+
+            if ($topicId === null) {
+                $db->transRollback();
+
+                return $this->failValidationErrors([
+                    'topics' => 'No se pudo guardar el tema ' . ($i + 1) . ': ' . mb_substr((string) $item['title'], 0, 80),
+                ]);
+            }
+
             $created[] = $this->linkTopic($userId, $topicId, $item);
         }
+
+        $db->transComplete();
 
         return $this->respondCreated([
             'user_topics' => $created,
             'total'       => count($created),
         ]);
+    }
+
+    // Número de tema válido para la columna (SMALLINT UNSIGNED, > 0) o null
+    private function validTopicNumber(mixed $value): ?int
+    {
+        if (! is_numeric($value)) {
+            return null;
+        }
+
+        $number = (int) $value;
+
+        return ($number > 0 && $number <= 65535) ? $number : null;
     }
 
     // Vincula el tema al usuario y guarda la importancia si viene indicada
@@ -132,19 +163,30 @@ class TopicController extends BaseController
         return ($clean !== null && $clean !== '') ? $clean : trim($title);
     }
 
-    private function insertTopic(int $userId, array $data): int
+    private function insertTopic(int $userId, array $data): ?int
     {
         $topicModel = new TopicModel();
-        $userTopics = (new UserTopicModel())->findForUser($userId);
-        $nextNumber = (int) ($data['topic_number'] ?? count($userTopics) + 1);
+        $nextNumber = $this->validTopicNumber($data['topic_number'] ?? null)
+            ?? count((new UserTopicModel())->findForUser($userId)) + 1;
         $now        = date('Y-m-d H:i:s');
 
-        $categoryId = $this->resolveCategoryId($data);
+        $categoryId  = $this->resolveCategoryId($data);
+        $title       = $this->cleanTitle((string) $data['title']);
+        $description = $data['description'] ?? null;
 
-        $topicModel->insert([
+        // Los títulos de temario oficial pueden superar los 255 caracteres de la columna:
+        // se recorta el título y el texto completo se conserva en la descripción
+        if (mb_strlen($title) > self::TITLE_MAX_LENGTH) {
+            if (empty($description)) {
+                $description = $title;
+            }
+            $title = rtrim(mb_substr($title, 0, self::TITLE_MAX_LENGTH - 1)) . '…';
+        }
+
+        $inserted = $topicModel->insert([
             'exam_id'      => $this->resolveExamId($userId, $data['exam_id'] ?? null),
-            'title'        => $this->cleanTitle((string) $data['title']),
-            'description'  => $data['description'] ?? null,
+            'title'        => $title,
+            'description'  => $description,
             'topic_number' => $nextNumber,
             'category'     => null,
             'category_id'  => $categoryId,
@@ -153,7 +195,7 @@ class TopicController extends BaseController
             'updated_at'   => $now,
         ]);
 
-        return (int) $topicModel->getInsertID();
+        return $inserted === false ? null : (int) $topicModel->getInsertID();
     }
 
     private function resolveCategoryId(array $data): ?int
@@ -163,7 +205,7 @@ class TopicController extends BaseController
         }
 
         if (! empty($data['category']) && is_string($data['category'])) {
-            $cat = (new TopicCategoryModel())->findOrCreateByName($data['category']);
+            $cat = (new TopicCategoryModel())->findOrCreateByName(mb_substr(trim($data['category']), 0, 100));
             return (int) $cat['id'];
         }
 
