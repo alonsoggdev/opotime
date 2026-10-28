@@ -3,7 +3,7 @@ name: PHPUnit
 on:
   pull_request:
     branches:
-      - develop
+      - main
 
 permissions:
   contents: read
@@ -17,6 +17,31 @@ jobs:
         php-versions: ['8.2', '8.5']
 
     runs-on: ubuntu-24.04
+
+    # Las migraciones usan sintaxis de MySQL, así que los tests de base de datos necesitan un MySQL real
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: tests
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    env:
+      database_tests_hostname: 127.0.0.1
+      database_tests_database: tests
+      database_tests_username: root
+      database_tests_password: root
+      database_tests_DBDriver: MySQLi
+      database_tests_DBPrefix: ''
+      database_tests_port: 3306
+
     if: (! contains(github.event.pull_request.title, '[ci skip]'))
 
     steps:
