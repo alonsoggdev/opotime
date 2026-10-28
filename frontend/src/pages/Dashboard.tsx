@@ -134,7 +134,14 @@ function BulkTopicForm({ onDone }: { onDone: () => void }) {
 
   function handleImport() {
     if (!parsed) return
-    mutate({ topics: parsed }, { onSuccess: () => onDone() })
+    setParseError(null)
+    mutate(
+      { topics: parsed },
+      {
+        onSuccess: () => onDone(),
+        onError: (err) => setParseError(err instanceof Error && err.message ? err.message : 'No se pudieron importar los temas. Inténtalo de nuevo.'),
+      },
+    )
   }
 
   return (
