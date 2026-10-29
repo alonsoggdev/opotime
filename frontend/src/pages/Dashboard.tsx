@@ -151,7 +151,7 @@ function BulkTopicForm({ onDone }: { onDone: () => void }) {
         <code className="bg-surface-container px-1 rounded text-primary font-mono">1. 2. 3.</code>
         {' '}o viñetas{' '}
         <code className="bg-surface-container px-1 rounded text-primary font-mono">- • *</code>
-        {' '}para separar los temas.
+        {' '}para separar los temas. Si hay cabeceras de bloque entre ellos, cada tema irá a su bloque.
       </p>
 
       <textarea
@@ -192,7 +192,12 @@ function BulkTopicForm({ onDone }: { onDone: () => void }) {
             {parsed.map((t, i) => (
               <li key={i} className="flex items-center gap-3 px-4 py-2.5 bg-surface-container-lowest">
                 <span className="text-xs font-bold text-primary w-6 shrink-0">{t.topic_number}</span>
-                <span className="text-sm text-on-surface truncate">{t.title}</span>
+                <span className="flex-1 min-w-0 text-sm text-on-surface truncate">{t.title}</span>
+                {t.category && (
+                  <span className="max-w-[40%] shrink-0 truncate rounded-full bg-surface-container px-2 py-0.5 text-[11px] text-on-surface-variant" title={t.category}>
+                    {t.category}
+                  </span>
+                )}
               </li>
             ))}
           </ul>

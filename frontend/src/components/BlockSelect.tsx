@@ -8,9 +8,11 @@ interface Props {
   placeholder?: string
   className?: string
   size?: 'sm' | 'md'
+  // Nombre a mostrar cuando el bloque aún no existe (lo crea el backend al guardar)
+  fallbackName?: string
 }
 
-export function BlockSelect({ value, onChange, placeholder = 'Bloque (opcional)', className = '', size = 'md' }: Props) {
+export function BlockSelect({ value, onChange, placeholder = 'Bloque (opcional)', className = '', size = 'md', fallbackName }: Props) {
   const { data: categories = [], isLoading } = useTopicCategories()
   const createMutation = useCreateTopicCategory()
 
@@ -22,14 +24,15 @@ export function BlockSelect({ value, onChange, placeholder = 'Bloque (opcional)'
   const selected = categories.find((c) => c.id === value) ?? null
 
   // Display the selected name or the query
+  const shownName = selected?.name ?? (fallbackName || null)
   const displayValue = open ? query : (selected?.name ?? '')
 
   useEffect(() => {
     if (open) {
-      setQuery(selected?.name ?? '')
+      setQuery(shownName ?? '')
       setTimeout(() => inputRef.current?.select(), 0)
     }
-  }, [open, selected?.name])
+  }, [open, shownName])
 
   // Close on outside click
   useEffect(() => {
@@ -83,10 +86,10 @@ export function BlockSelect({ value, onChange, placeholder = 'Bloque (opcional)'
         className={`${inputCls} flex items-center gap-2 cursor-text`}
         onClick={() => { if (!open) setOpen(true) }}
       >
-        {selected && !open && (
+        {shownName && !open && (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold shrink-0">
             <span className="material-symbols-outlined text-[11px]" style={{ fontVariationSettings: "'FILL' 1" }}>layers</span>
-            {selected.name}
+            {shownName}
           </span>
         )}
         <input
@@ -99,12 +102,12 @@ export function BlockSelect({ value, onChange, placeholder = 'Bloque (opcional)'
             if (e.key === 'Escape') { setOpen(false); setQuery('') }
             if (e.key === 'Enter' && showCreate) { e.preventDefault(); handleCreate() }
           }}
-          placeholder={selected ? '' : placeholder}
+          placeholder={shownName ? '' : placeholder}
           className="flex-1 min-w-0 bg-transparent outline-none text-on-surface placeholder:text-outline-variant"
           style={{ fontSize: 'inherit' }}
         />
         <div className="flex items-center gap-1 shrink-0">
-          {selected && (
+          {shownName && (
             <button
               type="button"
               onClick={handleClear}

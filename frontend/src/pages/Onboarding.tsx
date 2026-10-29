@@ -15,6 +15,7 @@ import { createExam, updateExam } from '../services/exams'
 import { useExams } from '../hooks/useExams'
 import { PruebasList } from '../components/PruebasEditor'
 import { parseTopicList } from '../utils/parseTopicList'
+import type { ParsedTopic } from '../utils/parseTopicList'
 import { typeLabel } from '../utils/examFormat'
 import { BlockSelect } from '../components/BlockSelect'
 import { buildDemoTopics } from '../data/demoTopics'
@@ -269,7 +270,7 @@ function TopicsEditor({
 
   // ── Paste mode state ──────────────────────────────────────────────────────
   const [pasteText, setPasteText] = useState('')
-  const [parsed, setParsed] = useState<{ title: string; topic_number: number }[] | null>(null)
+  const [parsed, setParsed] = useState<ParsedTopic[] | null>(null)
   const [parseError, setParseError] = useState<string | null>(null)
 
   // ── Quick mode state ──────────────────────────────────────────────────────
@@ -294,7 +295,7 @@ function TopicsEditor({
 
   function handleImportParsed() {
     if (!parsed) return
-    setTopics(parsed.map((t) => ({ localId: uid(), title: t.title, category_id: null, category_name: '' })))
+    setTopics(parsed.map((t) => ({ localId: uid(), title: t.title, category_id: null, category_name: t.category ?? '' })))
     setParsed(null)
     setPasteText('')
     setParseError(null)
@@ -459,6 +460,7 @@ function TopicsEditor({
                     />
                     <BlockSelect
                       value={topic.category_id}
+                      fallbackName={topic.category_name}
                       onChange={(id, name) => updateBlock(topic.localId, id, name)}
                       placeholder="Bloque (opcional)"
                       size="sm"
