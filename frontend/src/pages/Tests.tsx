@@ -111,8 +111,12 @@ function ConfigStep({
   const [selected, setSelected] = useState<Set<number>>(() => new Set(topics.map((t) => Number(t.topic_id))))
   const [includeUntagged, setIncludeUntagged] = useState(true)
   const [onlyFailed, setOnlyFailed] = useState(false)
-  const [count, setCount] = useState(() => String(Math.min(examQuestions ?? 20, Math.max(questions.length, 1))))
+  // Por defecto, las mismas preguntas y el mismo tiempo que el examen real
+  const [count, setCount] = useState(() => String(examQuestions ?? 20))
   const [timed, setTimed] = useState(examDuration !== null)
+  // Tiempo proporcional al del examen real (solo si la prueba tiene preguntas y duración)
+  const canProportional = (examQuestions ?? 0) > 0 && (examDuration ?? 0) > 0
+  const [proportional, setProportional] = useState(canProportional)
   const [duration, setDuration] = useState(String(examDuration ?? 30))
   const { mutate, isPending, error } = useCreateTest()
 
@@ -175,12 +179,23 @@ function ConfigStep({
   const examAvailable = examGroups.reduce((sum, g) => sum + Math.min(g.available, g.count), 0)
 
   const countNum = asExam ? examTotal : parseInt(count, 10)
+  // Preguntas que tendrá de verdad el test (si no hay bastantes, se usan las disponibles)
+  const effectiveCount = asExam
+    ? examAvailable
+    : available !== null && countNum > available ? available : countNum
+  // Minutos manteniendo la proporción preguntas/tiempo del examen real (p. ej. 130 preg./120 min → 60 preg./55 min)
+  const proportionalMinutes = canProportional && effectiveCount > 0
+    ? Math.max(1, Math.round((effectiveCount * (examDuration as number)) / (examQuestions as number)))
+    : null
+  const useProportional = proportional && canProportional
+  const minutesValue = useProportional ? proportionalMinutes : parseInt(duration, 10)
+  const validTime = !timed || (minutesValue ?? 0) > 0
   const canStart = asExam
-    ? examAvailable > 0 && (!timed || parseInt(duration, 10) > 0)
-    : !nothing && countNum > 0 && (available === null || available > 0) && (!timed || parseInt(duration, 10) > 0)
+    ? examAvailable > 0 && validTime
+    : !nothing && countNum > 0 && (available === null || available > 0) && validTime
 
   function handleStart() {
-    const minutes = timed ? parseInt(duration, 10) : null
+    const minutes = timed ? minutesValue : null
     const mode: TestMode = asExam ? 'exam' : onlyFailed ? 'failed' : everything ? 'full' : 'topics'
     mutate(
       {
@@ -310,11 +325,29 @@ function ConfigStep({
           <input
             type="number"
             min="1"
-            value={duration}
+            value={useProportional ? String(proportionalMinutes ?? '') : duration}
             disabled={!timed}
+            readOnly={useProportional}
             onChange={(e) => setDuration(e.target.value)}
-            className="w-full bg-surface border border-outline-variant rounded-xl px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary disabled:opacity-40"
+            className={`w-full bg-surface border border-outline-variant rounded-xl px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary disabled:opacity-40 ${timed && useProportional ? 'opacity-60 cursor-not-allowed' : ''}`}
           />
+          {timed && canProportional && (
+            <label className="flex items-start gap-2 pt-1 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={proportional}
+                onChange={() => {
+                  // Al pasar a personalizado se parte del tiempo proporcional calculado
+                  if (proportional && proportionalMinutes) setDuration(String(proportionalMinutes))
+                  setProportional(!proportional)
+                }}
+                className="mt-0.5 w-4 h-4 accent-primary shrink-0"
+              />
+              <span className="text-xs text-on-surface-variant leading-snug">
+                Proporcional al examen real ({examQuestions} preg. en {examDuration} min)
+              </span>
+            </label>
+          )}
         </div>
       </div>
 
