@@ -4,3 +4,8 @@ import { navigate } from '../router'
 export function practiceTopics(topicIds: number[]) {
   navigate(`/tests?practice=${topicIds.join(',')}`)
 }
+
+// Abre directamente un test (p. ej. el que ha preparado el asistente de IA)
+export function openTestInApp(testId: number) {
+  navigate(`/tests?open=${testId}`)
+}

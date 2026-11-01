@@ -977,6 +977,27 @@ function TestCard({ test, onOpen, onDiscard }: { test: TestAttempt; onOpen: () =
 
 // ─── Página principal ─────────────────────────────────────────────────────────
 
+// Lee ?open=ID (test preparado por el asistente de IA) y lo quita de la URL
+function takeOpenParam(): number | null {
+  const params = new URLSearchParams(window.location.search)
+  const id = Number(params.get('open'))
+  if (!params.has('open')) return null
+  params.delete('open')
+  const rest = params.toString()
+  window.history.replaceState({}, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`)
+  return Number.isInteger(id) && id > 0 ? id : null
+}
+
+// Vista para un test ya cargado: el resultado si está corregido o la realización si está en curso
+function viewForDetail(detail: TestDetail): View {
+  if (detail.test.status === 'completed') return { state: 'results', detail }
+  const saved = loadProgress(Number(detail.test.id))
+  const minutes = toNumber(detail.test.duration_minutes)
+  // Si no hay progreso guardado en este navegador, el temporizador vuelve a empezar
+  const endsAt = saved?.endsAt ?? (minutes ? Date.now() + minutes * 60_000 : null)
+  return { state: 'active', detail, endsAt }
+}
+
 // Lee ?practice=1,2 y lo quita de la URL para que no se repita al volver
 function practiceView(): View | null {
   const params = new URLSearchParams(window.location.search)
@@ -1015,9 +1036,23 @@ export function Tests() {
   const examOptions = toNumber(exam?.test_options_count) ?? 4
   const tests = testsData?.tests ?? []
 
-  // "Test de repaso" desde Oppy: /tests?practice=1,2,3 (también si ya estamos en /tests)
+  // Desde Oppy: "Test de repaso" (/tests?practice=1,2,3) o abrir un test preparado (/tests?open=ID),
+  // también si ya estamos en /tests
+  const [openError, setOpenError] = useState<string | null>(null)
   useEffect(() => {
-    const handler = () => { const v = practiceView(); if (v) setView(v) }
+    const openFromUrl = () => {
+      const id = takeOpenParam()
+      if (id === null) return
+      fetchTest(id)
+        .then((detail) => { setOpenError(null); setView(viewForDetail(detail)) })
+        .catch(() => setOpenError('No se ha encontrado ese test. Puede que se haya borrado.'))
+    }
+    const handler = () => {
+      const v = practiceView()
+      if (v) setView(v)
+      openFromUrl()
+    }
+    openFromUrl()
     window.addEventListener('popstate', handler)
     return () => window.removeEventListener('popstate', handler)
   }, [])
@@ -1027,16 +1062,7 @@ export function Tests() {
   async function openTest(test: TestAttempt) {
     setOpening(true)
     try {
-      const detail = await fetchTest(Number(test.id))
-      if (detail.test.status === 'completed') {
-        setView({ state: 'results', detail })
-      } else {
-        const saved = loadProgress(Number(test.id))
-        const minutes = toNumber(detail.test.duration_minutes)
-        // Si no hay progreso guardado en este navegador, el temporizador vuelve a empezar
-        const endsAt = saved?.endsAt ?? (minutes ? Date.now() + minutes * 60_000 : null)
-        setView({ state: 'active', detail, endsAt })
-      }
+      setView(viewForDetail(await fetchTest(Number(test.id))))
     } finally {
       setOpening(false)
     }
@@ -1118,6 +1144,10 @@ export function Tests() {
 
       {tab === 'tests' && (
         <ExamSelector exams={testExams} value={exam?.id ?? null} onChange={setExamId} className="mb-4" />
+      )}
+
+      {openError && (
+        <p className="mb-4 text-sm text-error">{openError}</p>
       )}
 
       <div className="flex rounded-xl overflow-hidden border border-outline-variant/50 mb-6">
