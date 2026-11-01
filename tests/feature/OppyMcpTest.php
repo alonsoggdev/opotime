@@ -249,4 +249,44 @@ final class OppyMcpTest extends CIUnitTestCase
         $this->withHeaders($auth)->delete('api/oppy/ai')->assertOK();
         $this->assertSame(0, $this->db->table('user_ai_settings')->countAllResults());
     }
+
+    // Claude y ChatGPT envían /oauth/token como formulario (RFC 6749), no como JSON
+    public function testTokenEndpointAcceptsRealFormUrlencodedBody(): void
+    {
+        $register = $this->withBodyFormat('json')->post('oauth/register', [
+            'client_name' => 'Claude', 'redirect_uris' => ['https://claude.ai/api/mcp/auth_callback'], 'token_endpoint_auth_method' => 'none',
+        ]);
+        $clientId = json_decode($register->getJSON(), true)['client_id'];
+
+        $verifier  = rtrim(strtr(base64_encode(random_bytes(48)), '+/', '-_'), '=');
+        $challenge = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
+        $params    = [
+            'response_type' => 'code', 'client_id' => $clientId, 'redirect_uri' => 'https://claude.ai/api/mcp/auth_callback',
+            'code_challenge' => $challenge, 'code_challenge_method' => 'S256', 'state' => 's1',
+        ];
+        $consent = $this->withHeaders(['Authorization' => 'Bearer ' . $this->appToken])
+            ->withBodyFormat('json')->post('api/oauth/authorize', [...$params, 'approve' => true]);
+        parse_str((string) parse_url(json_decode($consent->getJSON(), true)['redirect_url'], PHP_URL_QUERY), $query);
+
+        // Cuerpo real application/x-www-form-urlencoded, sin rellenar $_POST
+        $form = http_build_query([
+            'grant_type' => 'authorization_code', 'code' => $query['code'], 'client_id' => $clientId,
+            'redirect_uri' => $params['redirect_uri'], 'code_verifier' => $verifier,
+            'resource' => 'http://localhost:8080/mcp',
+        ]);
+        // withBodyFormat('') para no arrastrar el formato JSON de las llamadas anteriores del test
+        $token = $this->withBodyFormat('')
+            ->withHeaders(['Content-Type' => 'application/x-www-form-urlencoded'])
+            ->withBody($form)
+            ->post('oauth/token');
+
+        $token->assertOK();
+        $tokens = json_decode($token->getJSON(), true);
+        $this->assertStringStartsWith('opo_at_', $tokens['access_token']);
+
+        $refresh = $this->withHeaders(['Content-Type' => 'application/x-www-form-urlencoded'])
+            ->withBody(http_build_query(['grant_type' => 'refresh_token', 'refresh_token' => $tokens['refresh_token'], 'client_id' => $clientId]))
+            ->post('oauth/token');
+        $refresh->assertOK();
+    }
 }
