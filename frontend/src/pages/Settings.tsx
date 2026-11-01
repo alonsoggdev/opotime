@@ -6,6 +6,7 @@ import { useTopics } from '../hooks/useTopics'
 import { useExams } from '../hooks/useExams'
 import { sortedPlanTopics } from '../utils/planUtils'
 import { ApiError } from '../services/api'
+import { OppySettings } from '../components/OppySettings'
 
 const QUICK_GOAL_OPTIONS = [1, 2, 3, 5, 8, 10]
 
@@ -415,6 +416,11 @@ export function Settings() {
           </div>
         </div>
       )}
+
+      {/* Oppy y asistentes de IA */}
+      <div className="mt-6">
+        <OppySettings />
+      </div>
 
       {/* Borrar datos */}
       <div className="bg-surface-container-lowest border border-error/30 rounded-2xl p-5 mt-6">

@@ -8,6 +8,7 @@ import { QuestionBank, QuestionLinkChip } from '../components/QuestionBank'
 import { TopicPicker } from '../components/TopicPicker'
 import { Countdown } from './MockExams'
 import { ExamSelector } from '../components/ExamSelector'
+import { OppyTestCard } from '../components/Oppy'
 import { blocksFromTopics, hasTest, parseDistribution, penaltyLabel, toNumber } from '../utils/examFormat'
 import { navigate } from '../router'
 import type { AccuracyStat, TestAttempt, TestBlockGroup, TestDetail, TestMode, TestQuestion, TestStats, UserTopic } from '../types'
@@ -81,7 +82,8 @@ function clearProgress(testId: number) {
 
 type View =
   | { state: 'list' }
-  | { state: 'config' }
+  // presetTopicIds: temas ya marcados (test de repaso que propone Oppy)
+  | { state: 'config'; presetTopicIds?: number[] }
   | { state: 'active'; detail: TestDetail; endsAt: number | null }
   | { state: 'results'; detail: TestDetail }
 
@@ -93,6 +95,7 @@ function ConfigStep({
   examQuestions,
   examDuration,
   distribution,
+  presetTopicIds,
   onStart,
   onCancel,
 }: {
@@ -103,13 +106,18 @@ function ConfigStep({
   examDuration: number | null
   // Reparto por bloques del examen real (vacío si no hay)
   distribution: TestBlockGroup[]
+  presetTopicIds?: number[]
   onStart: (detail: TestDetail, endsAt: number | null) => void
   onCancel: () => void
 }) {
   const { data: questions = [] } = useQuestions()
-  const [asExam, setAsExam] = useState(distribution.length > 0)
-  const [selected, setSelected] = useState<Set<number>>(() => new Set(topics.map((t) => Number(t.topic_id))))
-  const [includeUntagged, setIncludeUntagged] = useState(true)
+  // Con temas sugeridos se empieza en personalizado, solo con esos temas
+  const preset = presetTopicIds?.filter((id) => topics.some((t) => Number(t.topic_id) === id)) ?? []
+  const [asExam, setAsExam] = useState(distribution.length > 0 && preset.length === 0)
+  const [selected, setSelected] = useState<Set<number>>(() =>
+    new Set(preset.length > 0 ? preset : topics.map((t) => Number(t.topic_id))),
+  )
+  const [includeUntagged, setIncludeUntagged] = useState(preset.length === 0)
   const [onlyFailed, setOnlyFailed] = useState(false)
   // Por defecto, las mismas preguntas y el mismo tiempo que el examen real
   const [count, setCount] = useState(() => String(examQuestions ?? 20))
@@ -796,6 +804,9 @@ function ResultsStep({ detail, topics, onBack }: { detail: TestDetail; topics: U
         <p className="text-xs text-on-surface-variant">{t.question_count} preguntas · {penaltyLabel(t.penalty)}</p>
       </div>
 
+      {/* Oppy: en qué has fallado y qué repasar */}
+      <OppyTestCard testId={Number(t.id)} />
+
       {/* Efecto en el plan de repasos (solo justo tras corregir) */}
       {summary && (
         <div className="bg-surface-container-lowest rounded-2xl p-5 space-y-3">
@@ -966,6 +977,18 @@ function TestCard({ test, onOpen, onDiscard }: { test: TestAttempt; onOpen: () =
 
 // ─── Página principal ─────────────────────────────────────────────────────────
 
+// Lee ?practice=1,2 y lo quita de la URL para que no se repita al volver
+function practiceView(): View | null {
+  const params = new URLSearchParams(window.location.search)
+  const raw = params.get('practice')
+  if (!raw) return null
+  const ids = raw.split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0)
+  params.delete('practice')
+  const rest = params.toString()
+  window.history.replaceState({}, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`)
+  return ids.length > 0 ? { state: 'config', presetTopicIds: ids } : null
+}
+
 export function Tests() {
   const { data: examsData, isLoading: examsLoading } = useExams()
   const { data: topicsData } = useTopics()
@@ -975,7 +998,7 @@ export function Tests() {
   const [tab, setTab] = useState<'tests' | 'questions'>(() =>
     new URLSearchParams(window.location.search).get('tab') === 'preguntas' ? 'questions' : 'tests',
   )
-  const [view, setView] = useState<View>({ state: 'list' })
+  const [view, setView] = useState<View>(() => practiceView() ?? { state: 'list' })
   const [opening, setOpening] = useState(false)
   const [examId, setExamId] = useState<number | null>(null)
 
@@ -991,6 +1014,13 @@ export function Tests() {
   const examDuration = toNumber(exam?.test_duration_minutes)
   const examOptions = toNumber(exam?.test_options_count) ?? 4
   const tests = testsData?.tests ?? []
+
+  // "Test de repaso" desde Oppy: /tests?practice=1,2,3 (también si ya estamos en /tests)
+  useEffect(() => {
+    const handler = () => { const v = practiceView(); if (v) setView(v) }
+    window.addEventListener('popstate', handler)
+    return () => window.removeEventListener('popstate', handler)
+  }, [])
 
   const finish = useCallback((detail: TestDetail) => setView({ state: 'results', detail }), [])
 
@@ -1029,6 +1059,7 @@ export function Tests() {
         examQuestions={examQuestions}
         examDuration={examDuration}
         distribution={parseDistribution(exam?.test_block_distribution)}
+        presetTopicIds={view.presetTopicIds}
         onStart={(detail, endsAt) => setView({ state: 'active', detail, endsAt })}
         onCancel={() => setView({ state: 'list' })}
       />
