@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Services;
 
 use Anthropic\Client as AnthropicClient;
+use Anthropic\Core\Exceptions\AnthropicException;
 use Anthropic\Core\Exceptions\APIConnectionException;
+use Anthropic\Core\Exceptions\APITimeoutException;
 use Anthropic\Core\Exceptions\APIStatusException;
 use Anthropic\Core\Exceptions\AuthenticationException;
 use Anthropic\Core\Exceptions\PermissionDeniedException;
@@ -131,7 +133,7 @@ class AiChatService
 
     private function anthropic(string $apiKey, string $model, string $system, array $messages): array|string
     {
-        $client = new AnthropicClient(apiKey: $apiKey, requestOptions: ['timeout' => 90, 'maxRetries' => 1]);
+        $client = new AnthropicClient(apiKey: $apiKey, requestOptions: ['timeout' => 110, 'maxRetries' => 0]);
 
         // Los modelos de la generación 5 admiten effort; para chat basta con 'low'
         $outputConfig = preg_match('/^claude-(opus|sonnet|haiku|fable)-5/', $model) ? ['effort' => 'low'] : null;
@@ -155,9 +157,18 @@ class AiChatService
         } catch (APIStatusException $e) {
             log_message('warning', 'Oppy Anthropic {status}: {msg}', ['status' => $e->getCode(), 'msg' => $e->getMessage()]);
 
-            return 'Anthropic ha devuelto un error. Revisa que el modelo de Ajustes exista y tu cuenta tenga saldo.';
-        } catch (APIConnectionException) {
+            return 'Anthropic ha devuelto un error: ' . $this->apiErrorMessage($e->getMessage())
+                . '. Revisa que el modelo de Ajustes exista y tu cuenta tenga saldo.';
+        } catch (APITimeoutException) {
+            return 'Anthropic ha tardado demasiado en responder. Prueba de nuevo o elige un modelo más rápido en Ajustes.';
+        } catch (APIConnectionException $e) {
+            log_message('warning', 'Oppy Anthropic conexión: {msg}', ['msg' => $e->getMessage()]);
+
             return 'No se ha podido conectar con Anthropic. Prueba de nuevo.';
+        } catch (AnthropicException $e) {
+            log_message('error', 'Oppy Anthropic {class}: {msg}', ['class' => $e::class, 'msg' => $e->getMessage()]);
+
+            return 'Error inesperado al hablar con Anthropic: ' . mb_substr($e->getMessage(), 0, 200);
         }
 
         if ($message->stopReason === 'refusal') {
@@ -177,7 +188,7 @@ class AiChatService
     private function openai(string $apiKey, string $model, string $system, array $messages): array|string
     {
         try {
-            $response = service('curlrequest', ['timeout' => 90, 'http_errors' => false], null, null, false)
+            $response = service('curlrequest', ['timeout' => 110, 'http_errors' => false], null, null, false)
                 ->post('https://api.openai.com/v1/chat/completions', [
                     'headers' => ['Authorization' => 'Bearer ' . $apiKey, 'Content-Type' => 'application/json'],
                     'body'    => json_encode([
@@ -248,6 +259,16 @@ class AiChatService
         }
 
         return $clean;
+    }
+
+    // Mensaje legible del error de la API (el SDK incluye el JSON de la respuesta)
+    private function apiErrorMessage(string $raw): string
+    {
+        if (preg_match('/"message"\s*:\s*"((?:[^"\\\\]|\\\\.)*)"/', $raw, $m)) {
+            $raw = stripcslashes($m[1]);
+        }
+
+        return mb_substr(trim($raw), 0, 200);
     }
 
     private function encryptionAvailable(): bool

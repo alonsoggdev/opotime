@@ -289,4 +289,23 @@ final class OppyMcpTest extends CIUnitTestCase
             ->post('oauth/token');
         $refresh->assertOK();
     }
+
+    // Un error inesperado en el chat no puede acabar en un 500 sin explicación
+    public function testChatUnexpectedErrorIsReportedNot500(): void
+    {
+        $failing = new class () extends \App\Services\AiChatService {
+            public function chat(int $userId, array $messages, ?int $testId = null): array|string
+            {
+                throw new \RuntimeException('algo raro');
+            }
+        };
+        \Config\Services::injectMock('aiChat', $failing);
+
+        $response = $this->withHeaders(['Authorization' => 'Bearer ' . $this->appToken])
+            ->withBodyFormat('json')
+            ->post('api/oppy/chat', ['messages' => [['role' => 'user', 'content' => 'hola']]]);
+
+        $response->assertStatus(502);
+        $this->assertStringContainsString('RuntimeException: algo raro', $response->getJSON());
+    }
 }

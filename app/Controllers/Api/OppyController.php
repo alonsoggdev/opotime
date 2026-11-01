@@ -101,12 +101,28 @@ class OppyController extends BaseController
     // POST /api/oppy/chat — { messages: [{role, content}], test_id? }
     public function chat(): ResponseInterface
     {
-        $data   = $this->payload();
-        $result = service('aiChat')->chat(
-            $this->userId(),
-            (array) ($data['messages'] ?? []),
-            isset($data['test_id']) && $data['test_id'] !== '' ? (int) $data['test_id'] : null,
-        );
+        // La respuesta del modelo puede tardar más que el límite por defecto de PHP (30 s en Apache)
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(150);
+        }
+
+        $data = $this->payload();
+
+        try {
+            $result = service('aiChat')->chat(
+                $this->userId(),
+                (array) ($data['messages'] ?? []),
+                isset($data['test_id']) && $data['test_id'] !== '' ? (int) $data['test_id'] : null,
+            );
+        } catch (\Throwable $e) {
+            // Nunca un 500 mudo: se registra la causa y se le cuenta al usuario
+            log_message('error', 'Oppy chat: {class}: {msg} en {file}:{line}', [
+                'class' => $e::class, 'msg' => $e->getMessage(), 'file' => $e->getFile(), 'line' => $e->getLine(),
+            ]);
+
+            return $this->fail('Oppy no ha podido responder (' . (new \ReflectionClass($e))->getShortName() . ': '
+                . mb_substr($e->getMessage(), 0, 200) . ')', 502);
+        }
 
         return is_string($result) ? $this->fail($result) : $this->respond($result);
     }
