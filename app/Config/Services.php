@@ -48,6 +48,24 @@ class Services extends BaseService
         return new \App\Services\ProcessService();
     }
 
+    public static function questions(bool $getShared = true)
+    {
+        if ($getShared) {
+            return static::getSharedInstance('questions');
+        }
+
+        return new \App\Services\QuestionService();
+    }
+
+    public static function tests(bool $getShared = true)
+    {
+        if ($getShared) {
+            return static::getSharedInstance('tests');
+        }
+
+        return new \App\Services\TestService();
+    }
+
     public static function studyInsights(bool $getShared = true)
     {
         if ($getShared) {

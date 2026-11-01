@@ -308,4 +308,86 @@ final class OppyMcpTest extends CIUnitTestCase
         $response->assertStatus(502);
         $this->assertStringContainsString('RuntimeException: algo raro', $response->getJSON());
     }
+
+    private function mcpTool(string $token, string $name, array $args): array
+    {
+        return json_decode($this->withHeaders(['Authorization' => 'Bearer ' . $token])
+            ->withBodyFormat('json')
+            ->post('mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => $name, 'arguments' => $args]])
+            ->getJSON(), true)['result'];
+    }
+
+    // El asistente prepara un simulacro de unos temas o bloques con N preguntas y X minutos
+    public function testMcpCreatesPracticeTestByTopicsAndBlocks(): void
+    {
+        $token = service('oauth')->createPersonalToken($this->userId, 'Claude')['token'];
+
+        $test = $this->mcpTool($token, 'create_practice_test', [
+            'topic_ids' => [$this->topicIds[1]], 'question_count' => 5, 'duration_minutes' => 7,
+        ])['structuredContent'];
+        $this->assertSame(3, $test['question_count']);   // solo hay 3 preguntas del tema 1
+        $this->assertSame(7, $test['duration_minutes']);
+        $this->assertStringContainsString('/tests?open=' . $test['test_id'], $test['app_url']);
+        $this->assertArrayNotHasKey('questions', $test);   // las preguntas se hacen en la app
+
+        $attempt = $this->db->table('test_attempts')->where('id', $test['test_id'])->get()->getRowArray();
+        $this->assertSame('in_progress', $attempt['status']);
+        $this->assertSame(7, (int) $attempt['duration_minutes']);
+
+        // Oppy avisa en la app con el test enlazado
+        $note = $this->db->table('oppy_notes')->get()->getRowArray();
+        $this->assertSame($test['test_id'], (int) $note['test_attempt_id']);
+
+        // Por bloque: el tema 2 está en el bloque B
+        $this->db->table('topic_categories')->insert(['name' => 'Bloque B', 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+        $blockId = (int) $this->db->insertID();
+        $this->db->table('topics')->where('id', $this->topicIds[2])->update(['category_id' => $blockId]);
+
+        $byBlock = $this->mcpTool($token, 'create_practice_test', ['block_ids' => [$blockId], 'question_count' => 10, 'notify' => false])['structuredContent'];
+        $this->assertSame(3, $byBlock['question_count']);
+        $this->assertSame(['Procedimiento administrativo'], $byBlock['topics']);
+        $this->assertSame(1, $this->db->table('oppy_notes')->countAllResults());
+
+        $this->assertTrue($this->mcpTool($token, 'create_practice_test', ['topic_ids' => [999999]])['isError']);
+    }
+
+    // Preguntas leídas de otra web: se limpian numeración y letras, y no se duplican
+    public function testMcpAddsQuestionsWithoutDuplicates(): void
+    {
+        $token     = service('oauth')->createPersonalToken($this->userId, 'Claude')['token'];
+        $questions = [
+            ['statement' => '1. ¿Cuántos artículos tiene la Constitución?', 'explanation' => 'Del 1 al 169.', 'options' => [
+                ['text' => 'a) 169', 'is_correct' => true], ['text' => 'b) 150', 'is_correct' => false],
+            ]],
+            ['statement' => '2) ¿En qué año se aprobó?', 'options' => [
+                ['text' => 'A. 1978', 'is_correct' => true], ['text' => 'B. 1980', 'is_correct' => false],
+            ]],
+        ];
+
+        $added = $this->mcpTool($token, 'add_questions', [
+            'topic_id' => $this->topicIds[1], 'source' => 'https://ejemplo.test/test-5', 'questions' => $questions,
+        ])['structuredContent'];
+        $this->assertSame(2, $added['added']);
+        $this->assertSame(0, $added['duplicates']);
+
+        $row = $this->db->table('questions')->where('statement', '¿Cuántos artículos tiene la Constitución?')->get()->getRowArray();
+        $this->assertSame($this->topicIds[1], (int) $row['topic_id']);
+        $this->assertStringContainsString('Fuente: https://ejemplo.test/test-5', $row['explanation']);
+        $options = $this->db->table('question_options')->where('question_id', $row['id'])->orderBy('position')->get()->getResultArray();
+        $this->assertSame(['169', '150'], array_column($options, 'text'));
+        $this->assertSame('1', (string) $options[0]['is_correct']);
+
+        // Repetir la importación no duplica
+        $again = $this->mcpTool($token, 'add_questions', ['topic_id' => $this->topicIds[1], 'questions' => $questions])['structuredContent'];
+        $this->assertSame(0, $again['added']);
+        $this->assertSame(2, $again['duplicates']);
+
+        // Sin respuesta correcta o con un tema ajeno, error y no se inserta nada
+        $before = $this->db->table('questions')->countAllResults();
+        $this->assertTrue($this->mcpTool($token, 'add_questions', ['questions' => [
+            ['statement' => 'Sin correcta', 'options' => [['text' => 'x', 'is_correct' => false], ['text' => 'y', 'is_correct' => false]]],
+        ]])['isError']);
+        $this->assertTrue($this->mcpTool($token, 'add_questions', ['topic_id' => 999999, 'questions' => $questions])['isError']);
+        $this->assertSame($before, $this->db->table('questions')->countAllResults());
+    }
 }

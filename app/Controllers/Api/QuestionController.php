@@ -7,8 +7,6 @@ namespace App\Controllers\Api;
 use App\Controllers\BaseController;
 use App\Models\QuestionModel;
 use App\Models\QuestionOptionModel;
-use App\Models\TopicCategoryModel;
-use App\Models\UserTopicModel;
 use CodeIgniter\API\ResponseTrait;
 use CodeIgniter\HTTP\ResponseInterface;
 
@@ -19,8 +17,7 @@ class QuestionController extends BaseController
 
     protected $format = 'json';
 
-    private const MAX_OPTIONS = 10;
-    private const MAX_IMPORT  = 1000;
+    private const MAX_IMPORT  = \App\Services\QuestionService::MAX_IMPORT;
 
     // GET /api/questions
     public function index(): ResponseInterface
@@ -174,112 +171,30 @@ class QuestionController extends BaseController
             return $this->fail('Máximo ' . self::MAX_IMPORT . ' preguntas por importación');
         }
 
-        $defaultTopic    = $this->nullableId($data['topic_id'] ?? null);
-        $defaultCategory = $this->nullableId($data['category_id'] ?? null);
-        $defaultExam     = $this->nullableId($data['exam_id'] ?? null);
-
-        // Validar todo antes de insertar nada
-        foreach ($questions as $i => &$question) {
-            $question = (array) $question;
-            $question['topic_id']    ??= $defaultTopic;
-            $question['category_id'] ??= $defaultCategory;
-            $question['exam_id']     ??= $defaultExam;
-
-            $error = $this->validateQuestion($userId, $question);
-            if ($error !== null) {
-                return $this->fail('Pregunta ' . ($i + 1) . ': ' . $error);
-            }
-        }
-        unset($question);
-
-        $now = date('Y-m-d H:i:s');
-        $db  = db_connect();
-        $db->transStart();
-        foreach ($questions as $question) {
-            $this->insertQuestion($userId, $question, $now);
-        }
-        $db->transComplete();
-
-        if ($db->transStatus() === false) {
-            return $this->failServerError('No se pudieron importar las preguntas');
+        $result = service('questions')->import($userId, $questions, $data);
+        if (is_string($result)) {
+            return $this->fail($result);
         }
 
-        return $this->respondCreated(['imported' => count($questions)]);
+        return $this->respondCreated(['imported' => $result['imported']]);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
 
     private function insertQuestion(int $userId, array $data, string $now): int
     {
-        $model = new QuestionModel();
-        $model->insert([
-            'user_id'     => $userId,
-            'exam_id'     => $this->nullableId($data['exam_id'] ?? null),
-            'statement'   => trim((string) $data['statement']),
-            'explanation' => $this->nullableText($data['explanation'] ?? null),
-            'topic_id'    => $this->nullableId($data['topic_id'] ?? null),
-            'category_id' => $this->nullableId($data['category_id'] ?? null),
-            'created_at'  => $now,
-            'updated_at'  => $now,
-        ]);
-        $id = (int) $model->getInsertID();
-
-        (new QuestionOptionModel())->replaceForQuestion($id, (array) $data['options']);
-
-        return $id;
+        return service('questions')->insertQuestion($userId, $data, $now);
     }
 
     // Devuelve un mensaje de error o null si la pregunta es válida
     private function validateQuestion(int $userId, array $data, bool $checkOptions = true): ?string
     {
-        if (trim((string) ($data['statement'] ?? '')) === '') {
-            return 'El enunciado es obligatorio';
-        }
-
-        if ($checkOptions) {
-            $options = $data['options'] ?? null;
-            if (! is_array($options) || count($options) < 2) {
-                return 'Cada pregunta necesita al menos 2 respuestas';
-            }
-            if (count($options) > self::MAX_OPTIONS) {
-                return 'Máximo ' . self::MAX_OPTIONS . ' respuestas por pregunta';
-            }
-
-            $hasCorrect = false;
-            foreach ($options as $option) {
-                $option = (array) $option;
-                if (trim((string) ($option['text'] ?? '')) === '') {
-                    return 'Hay respuestas vacías';
-                }
-                $hasCorrect = $hasCorrect || ! empty($option['is_correct']);
-            }
-            if (! $hasCorrect) {
-                return 'Marca al menos una respuesta correcta';
-            }
-        }
-
-        $examId = $this->nullableId($data['exam_id'] ?? null);
-        if ($examId !== null && service('process')->findOwnedExam($userId, $examId) === null) {
-            return 'La prueba no existe';
-        }
-
-        return $this->validateLinks(
-            $userId,
-            $this->nullableId($data['topic_id'] ?? null),
-            $this->nullableId($data['category_id'] ?? null),
-        );
+        return service('questions')->validateQuestion($userId, $data, $checkOptions);
     }
 
     private function validateLinks(int $userId, ?int $topicId, ?int $categoryId): ?string
     {
-        if ($topicId !== null && (new UserTopicModel())->findByUserAndTopic($userId, $topicId) === null) {
-            return 'El tema no existe';
-        }
-        if ($categoryId !== null && (new TopicCategoryModel())->find($categoryId) === null) {
-            return 'El bloque no existe';
-        }
-
-        return null;
+        return service('questions')->validateLinks($userId, $topicId, $categoryId);
     }
 
     private function loadOne(int $userId, int $id): ?array
