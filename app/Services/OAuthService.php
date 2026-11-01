@@ -83,10 +83,8 @@ class OAuthService
             }
         }
 
-        $authMethod = (string) ($data['token_endpoint_auth_method'] ?? 'none');
-        if ($authMethod !== 'none') {
-            return 'Solo se admiten clientes públicos (token_endpoint_auth_method = none) con PKCE';
-        }
+        // Todos los clientes son públicos con PKCE: si piden otro método de autenticación se registran
+        // igualmente y la respuesta indica 'none' (RFC 7591 permite al servidor cambiar lo pedido).
 
         $name     = mb_substr(trim((string) ($data['client_name'] ?? '')), 0, 150) ?: 'Asistente de IA';
         $clientId = 'opo_' . bin2hex(random_bytes(16));

@@ -71,6 +71,13 @@ class OAuthController extends BaseController
         $oauth = service('oauth');
         $grant = (string) ($data['grant_type'] ?? '');
 
+        // client_secret_basic: el client_id llega en la cabecera Authorization (el secreto se ignora)
+        if (($data['client_id'] ?? '') === ''
+            && preg_match('/^Basic\s+(.+)$/i', $this->request->getHeaderLine('Authorization'), $m)
+            && ($decoded = base64_decode($m[1], true)) !== false) {
+            $data['client_id'] = urldecode(explode(':', $decoded, 2)[0]);
+        }
+
         $result = match ($grant) {
             'authorization_code' => $oauth->exchangeCode(
                 (string) ($data['code'] ?? ''),
@@ -103,15 +110,28 @@ class OAuthController extends BaseController
     // ── Helpers ──────────────────────────────────────────────────────────────
 
     // Acepta application/x-www-form-urlencoded (lo normal en OAuth) y JSON
+    // Ojo: getJSON() lanza una excepción si el cuerpo no es JSON, así que solo se usa con ese Content-Type.
     private function body(): array
     {
-        $json = $this->request->getJSON(true);
-        if (is_array($json)) {
-            return $json;
-        }
-        $post = $this->request->getPost();
+        if (str_contains(strtolower($this->request->getHeaderLine('Content-Type')), 'json')) {
+            try {
+                $json = $this->request->getJSON(true);
+            } catch (\Throwable) {
+                $json = null;
+            }
 
-        return is_array($post) ? $post : [];
+            return is_array($json) ? $json : [];
+        }
+
+        $post = $this->request->getPost();
+        if (is_array($post) && $post !== []) {
+            return $post;
+        }
+
+        // Formulario en el cuerpo sin $_POST (p. ej. PUT o peticiones internas)
+        parse_str((string) $this->request->getBody(), $parsed);
+
+        return $parsed;
     }
 
     private function json(array $data, int $status = 200): ResponseInterface
