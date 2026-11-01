@@ -4,7 +4,7 @@ import { useDeleteOppyNote, useMarkOppyNotesRead, useOppy, useTestInsights } fro
 import { chatWithOppy } from '../services/oppy'
 import type { ChatMessage, OppyNote } from '../services/oppy'
 import { navigate, usePathname } from '../router'
-import { practiceTopics } from '../utils/practice'
+import { openTestInApp, practiceTopics } from '../utils/practice'
 
 // Oppy: la mascota de OpoTime que guía el estudio.
 // - Sin IA: consejos a partir de los tests (en qué temas y preguntas fallas más).
@@ -359,6 +359,16 @@ function NoteCard({ note, onDismiss }: { note: OppyNote; onDismiss: () => void }
           <span className="material-symbols-outlined text-base">close</span>
         </button>
       </div>
+      {note.test_attempt_id !== null && (
+        <button
+          type="button"
+          onClick={() => openTestInApp(note.test_attempt_id as number)}
+          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary text-on-primary inline-flex items-center gap-1 hover:opacity-90"
+        >
+          <span className="material-symbols-outlined text-sm">play_arrow</span>
+          Abrir el test
+        </button>
+      )}
       {note.topic_ids.length > 0 && (
         <button type="button" onClick={() => practiceTopics(note.topic_ids)} className="text-xs font-semibold text-primary hover:underline underline-offset-4">
           Hacer un test de {note.topic_ids.length === 1 ? 'ese tema' : `esos ${note.topic_ids.length} temas`}

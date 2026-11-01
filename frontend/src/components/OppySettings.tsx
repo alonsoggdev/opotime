@@ -10,11 +10,12 @@ const PROVIDERS: { value: AiProvider; label: string; keyHelp: string; keyUrl: st
   { value: 'openai',    label: 'ChatGPT (OpenAI)',  keyHelp: 'Empieza por sk-',     keyUrl: 'https://platform.openai.com/api-keys' },
 ]
 
-function CopyField({ value, label }: { value: string; label?: string }) {
+// wrap: muestra el texto completo en varias líneas (para frases de ejemplo)
+function CopyField({ value, label, wrap = false }: { value: string; label?: string; wrap?: boolean }) {
   const [copied, setCopied] = useState(false)
   return (
     <div className="flex items-center gap-2">
-      <code className="flex-1 min-w-0 truncate text-xs bg-surface-container px-3 py-2 rounded-lg text-on-surface" title={value}>{value}</code>
+      <code className={`flex-1 min-w-0 text-xs bg-surface-container px-3 py-2 rounded-lg text-on-surface ${wrap ? 'whitespace-normal break-words font-sans leading-snug' : 'truncate'}`} title={value}>{value}</code>
       <button
         type="button"
         onClick={() => { void navigator.clipboard?.writeText(value); setCopied(true); setTimeout(() => setCopied(false), 1500) }}
@@ -41,6 +42,7 @@ export function OppySettings() {
         </div>
       </div>
       <McpSection />
+      <AssistantUsesSection />
       <ApiKeySection />
     </section>
   )
@@ -154,6 +156,70 @@ function McpSection() {
           ))}
         </div>
       )}
+    </div>
+  )
+}
+
+// Qué puede hacer el asistente conectado: importar preguntas de otra web y preparar tests
+function AssistantUsesSection() {
+  const [client, setClient] = useState<'claude' | 'chatgpt'>('claude')
+
+  return (
+    <div className="space-y-3 pt-2 border-t border-outline-variant/30">
+      <div className="pt-4">
+        <h3 className="font-semibold text-on-surface">Qué puedes pedirle a tu asistente</h3>
+        <p className="text-sm text-on-surface-variant">Con OpoTime conectado, tu Claude o ChatGPT puede añadir preguntas a tu banco y prepararte tests.</p>
+      </div>
+
+      <div className="space-y-2">
+        <p className="text-sm font-semibold text-on-surface">Importar las preguntas de un test de otra web</p>
+        <div className="flex gap-2">
+          {([
+            { key: 'claude' as const, label: 'Claude' },
+            { key: 'chatgpt' as const, label: 'ChatGPT' },
+          ]).map((c) => (
+            <button
+              key={c.key}
+              type="button"
+              onClick={() => setClient(c.key)}
+              className={`text-xs font-semibold px-3 py-1.5 rounded-full border ${client === c.key ? 'border-primary bg-primary/10 text-primary' : 'border-outline-variant text-on-surface-variant hover:bg-surface-container'}`}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
+        {client === 'claude' ? (
+          <>
+            <ol className="list-decimal pl-5 text-sm text-on-surface-variant space-y-1">
+              <li>Instala la extensión <b>Claude in Chrome</b> e inicia sesión con tu cuenta de Claude.</li>
+              <li>Abre en Chrome la web del test (con tu sesión iniciada) y deja la pestaña abierta.</li>
+              <li>En Claude, con el conector OpoTime activo, pídele algo como esto. Claude te pedirá permiso para usar el navegador.</li>
+            </ol>
+            <CopyField value="Abre la pestaña del test, pulsa «Corregir» y añade a OpoTime todas las preguntas con su respuesta correcta en el tema 5." label="Copiar ejemplo" wrap />
+          </>
+        ) : (
+          <>
+            <ol className="list-decimal pl-5 text-sm text-on-surface-variant space-y-1">
+              <li>En ChatGPT, con el conector OpoTime activo, usa el <b>modo agente</b> (o el navegador de ChatGPT).</li>
+              <li>El agente abre la web en su propio navegador, no ve tus pestañas: dale la dirección del test. Si la web pide iniciar sesión, te dejará hacerlo tú.</li>
+              <li>Pídele algo como esto:</li>
+            </ol>
+            <CopyField value="Entra en <dirección del test>, pulsa «Corregir» y añade a OpoTime todas las preguntas con su respuesta correcta en el tema 5." label="Copiar ejemplo" wrap />
+          </>
+        )}
+        <p className="text-xs text-on-surface-variant">
+          Las preguntas que ya tengas en tu banco no se duplican. Si no dices el tema, te lo preguntará. Revisa después las preguntas en Tests → Preguntas.
+        </p>
+      </div>
+
+      <div className="space-y-2">
+        <p className="text-sm font-semibold text-on-surface">Prepararte un simulacro</p>
+        <p className="text-sm text-on-surface-variant">
+          Elige temas o bloques, número de preguntas y tiempo; si no dices el tiempo, usa el proporcional al examen real.
+          El test te aparece en Tests y Oppy te avisa con un botón para empezarlo.
+        </p>
+        <CopyField value="Prepárame en OpoTime un test de 40 preguntas de los temas 3 y 5 y del bloque II, con 35 minutos." label="Copiar ejemplo" wrap />
+      </div>
     </div>
   )
 }
