@@ -48,6 +48,33 @@ class Services extends BaseService
         return new \App\Services\ProcessService();
     }
 
+    public static function studyInsights(bool $getShared = true)
+    {
+        if ($getShared) {
+            return static::getSharedInstance('studyInsights');
+        }
+
+        return new \App\Services\StudyInsightsService();
+    }
+
+    public static function oauth(bool $getShared = true)
+    {
+        if ($getShared) {
+            return static::getSharedInstance('oauth');
+        }
+
+        return new \App\Services\OAuthService();
+    }
+
+    public static function aiChat(bool $getShared = true)
+    {
+        if ($getShared) {
+            return static::getSharedInstance('aiChat');
+        }
+
+        return new \App\Services\AiChatService();
+    }
+
     /*
      * public static function example($getShared = true)
      * {
