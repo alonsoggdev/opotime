@@ -1,0 +1,323 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Models\QuestionModel;
+use App\Models\TestAttemptModel;
+
+// Creación y corrección de simulacros tipo test. Lo usan la app (TestController) y el servidor MCP,
+// para que un test preparado por el asistente de IA del usuario funcione igual que uno de la app.
+class TestService
+{
+    // Genera un simulacro con preguntas aleatorias. $data ya validado:
+    // { mode: full|topics|failed|exam, question_count, duration_minutes?, topic_ids?, category_ids?, include_untagged?, exam_id? }
+    // 'failed' admite el mismo filtro por temas que 'topics'. exam_id es la prueba tipo test (por defecto,
+    // la primera del proceso): da la penalización y el reparto, y en 'full' limita las preguntas a su temario.
+    // Devuelve el detalle del test (con 'shortfall') o un mensaje de error.
+    public function create(int $userId, array $data): array|string
+    {
+        $exam  = $this->testExam($userId, $data['exam_id'] ?? null);
+        $mode  = (string) $data['mode'];
+        $count = (int) $data['question_count'];
+
+        // Huecos del reparto por bloques que no se han podido cubrir (modo 'exam')
+        $shortfall = [];
+
+        if ($mode === 'exam') {
+            $picked = $this->pickByDistribution($userId, $exam);
+            if (is_string($picked)) {
+                return ($picked);
+            }
+            [$questionIds, $shortfall] = $picked;
+        } else {
+            $builder = db_connect()->table('questions q')
+                ->select('q.id')
+                ->join('topics t', 't.id = q.topic_id', 'left')
+                ->where('q.user_id', $userId);
+
+            // Filtro por temas: obligatorio en modo 'topics' y opcional en 'failed'
+            // (si no llega ningún campo de filtro, las falladas salen de todo el banco)
+            $hasFilter = array_key_exists('topic_ids', $data)
+                || array_key_exists('category_ids', $data)
+                || array_key_exists('include_untagged', $data);
+
+            if ($mode === 'topics' || ($mode === 'failed' && $hasFilter)) {
+                $topicIds        = array_map('intval', (array) ($data['topic_ids'] ?? []));
+                $categoryIds     = array_map('intval', (array) ($data['category_ids'] ?? []));
+                $includeUntagged = ! empty($data['include_untagged']);
+
+                if ($topicIds === [] && $categoryIds === [] && ! $includeUntagged) {
+                    return ('Elige al menos un tema o bloque');
+                }
+
+                $builder->groupStart();
+                // Condición neutra para poder encadenar orWhere* sin preocuparse del primero
+                $builder->where('1 = 0', null, false);
+                if ($topicIds !== []) {
+                    $builder->orWhereIn('q.topic_id', $topicIds);
+                }
+                if ($categoryIds !== []) {
+                    $builder->orWhereIn('q.category_id', $categoryIds)
+                        ->orWhereIn('t.category_id', $categoryIds);
+                }
+                if ($includeUntagged) {
+                    $builder->orGroupStart()
+                        ->where('q.topic_id', null)
+                        ->where('q.category_id', null);
+                    $this->onlyExamUntagged($builder, $exam);
+                    $builder->groupEnd();
+                }
+                $builder->groupEnd();
+            }
+
+            // Test completo de una prueba: preguntas de su temario efectivo y las que no tienen tema
+            if ($mode === 'full' && $exam !== null) {
+                $topicIds = service('process')->effectiveTopicIds((int) $exam['id']);
+                $builder->groupStart()->groupStart()->where('q.topic_id', null);
+                $this->onlyExamUntagged($builder, $exam);
+                $builder->groupEnd();
+                if ($topicIds !== []) {
+                    $builder->orWhereIn('q.topic_id', $topicIds);
+                }
+                $builder->groupEnd();
+            }
+
+            if ($mode === 'failed') {
+                // Preguntas cuya última respuesta (en un test completado) fue fallo o blanco
+                $builder->where("(SELECT taa.result FROM test_attempt_answers taa
+                    JOIN test_attempts ta ON ta.id = taa.test_attempt_id
+                    WHERE taa.question_id = q.id AND ta.status = 'completed' AND taa.result IS NOT NULL
+                    ORDER BY ta.completed_at DESC, taa.id DESC LIMIT 1) IN ('wrong', 'blank')", null, false);
+            }
+
+            $questionIds = array_map(
+                'intval',
+                array_column($builder->orderBy('RAND()', '', false)->limit($count)->get()->getResultArray(), 'id'),
+            );
+        }
+
+        if ($questionIds === []) {
+            return (match ($mode) {
+                'failed' => 'No tienes preguntas falladas pendientes',
+                'topics' => 'No hay preguntas para esa selección',
+                'exam'   => 'No tienes preguntas en los bloques del reparto',
+                default  => 'Aún no tienes preguntas en tu banco',
+            });
+        }
+
+        $now          = date('Y-m-d H:i:s');
+        $attemptModel = new TestAttemptModel();
+        $attemptModel->insert([
+            'user_id'          => $userId,
+            'exam_id'          => $exam ? (int) $exam['id'] : null,
+            'mode'             => $mode,
+            'question_count'   => count($questionIds),
+            'duration_minutes' => ($data['duration_minutes'] ?? '') !== '' ? (int) $data['duration_minutes'] : null,
+            'penalty'          => round((float) ($exam['test_penalty'] ?? 0), 4),
+            'status'           => 'in_progress',
+            'started_at'       => $now,
+            'created_at'       => $now,
+            'updated_at'       => $now,
+        ]);
+        $attemptId = (int) $attemptModel->getInsertID();
+
+        $db = db_connect();
+        foreach ($questionIds as $i => $questionId) {
+            $db->table('test_attempt_answers')->insert([
+                'test_attempt_id' => $attemptId,
+                'question_id'     => $questionId,
+                'position'        => $i + 1,
+                'created_at'      => $now,
+            ]);
+        }
+
+        return [
+            ...$this->detail($attemptModel->find($attemptId)),
+            'shortfall' => $shortfall,
+        ];
+    }
+
+    // Corrige, guarda la nota y actualiza el SM-2 de los temas. El test debe existir, ser del usuario y estar en curso.
+    // $answers: [{ question_id, option_ids: [], possible_option_ids?: [] }]
+    // possible_option_ids son las opciones entre las que se dudó; no afectan a la nota.
+    public function complete(int $userId, array $attempt, array $answers): array
+    {
+        $id           = (int) $attempt['id'];
+        $attemptModel = new TestAttemptModel();
+        $selectedByQuestion = [];
+        $possibleByQuestion = [];
+        foreach ($answers as $answer) {
+            $answer     = (array) $answer;
+            $questionId = (int) ($answer['question_id'] ?? 0);
+            $selectedByQuestion[$questionId] = array_map('intval', (array) ($answer['option_ids'] ?? []));
+            $possibleByQuestion[$questionId] = array_map('intval', (array) ($answer['possible_option_ids'] ?? []));
+        }
+
+        $scoring = service('testScoring');
+        $rows    = (new QuestionModel())->attachOptions(
+            // Preguntas borradas desde que empezó el test no se pueden corregir: se ignoran
+            array_values(array_filter(
+                array_map(static fn ($row) => [...$row, 'id' => $row['question_id']], $attemptModel->findAnswers($id)),
+                static fn ($row) => $row['statement'] !== null,
+            )),
+        );
+
+        $db     = db_connect();
+        $graded = [];
+        $counts = ['correct' => 0, 'wrong' => 0, 'blank' => 0];
+
+        foreach ($rows as $row) {
+            $validIds   = array_map(static fn ($o) => (int) $o['id'], $row['options']);
+            $correctIds = array_map(
+                static fn ($o) => (int) $o['id'],
+                array_filter($row['options'], static fn ($o) => (int) $o['is_correct'] === 1),
+            );
+            // Ignorar IDs que no pertenecen a la pregunta
+            $selected = array_values(array_intersect($selectedByQuestion[(int) $row['question_id']] ?? [], $validIds));
+            // Solo hay dudas si se contestó algo; las posibles no pueden repetir las contestadas
+            $possible = $selected === [] ? [] : array_values(array_diff(
+                array_intersect($possibleByQuestion[(int) $row['question_id']] ?? [], $validIds),
+                $selected,
+            ));
+            $result = $scoring->gradeQuestion($correctIds, $selected);
+
+            $counts[$result]++;
+            $graded[] = ['topic_id' => $row['topic_id'], 'result' => $result];
+
+            $db->table('test_attempt_answers')
+                ->where('test_attempt_id', $id)
+                ->where('question_id', (int) $row['question_id'])
+                ->update([
+                    'selected_option_ids' => $selected === [] ? null : json_encode($selected),
+                    'possible_option_ids' => $possible === [] ? null : json_encode(array_values(array_unique($possible))),
+                    'result'              => $result,
+                ]);
+        }
+
+        $now   = date('Y-m-d H:i:s');
+        $total = count($rows);
+
+        $attemptModel->update($id, [
+            'status'         => 'completed',
+            'question_count' => $total,
+            'correct_count'  => $counts['correct'],
+            'wrong_count'    => $counts['wrong'],
+            'blank_count'    => $counts['blank'],
+            'score'          => $scoring->score($counts['correct'], $counts['wrong'], $total, (float) $attempt['penalty']),
+            'completed_at'   => $now,
+            'updated_at'     => $now,
+        ]);
+
+        $topicSummary = $scoring->applyToTopics($userId, $scoring->groupByTopic($graded), $now);
+
+        return [
+            ...$this->detail($attemptModel->find($id)),
+            'topic_summary' => $topicSummary,
+        ];
+    }
+
+    // Simulacro con sus preguntas. Mientras está en curso no se envía qué opción es correcta.
+    public function detail(array $attempt): array
+    {
+        $completed = $attempt['status'] === 'completed';
+        $rows      = (new TestAttemptModel())->findAnswers((int) $attempt['id']);
+
+        $questions = (new QuestionModel())->attachOptions(
+            array_map(static fn ($row) => [...$row, 'id' => $row['question_id']], $rows),
+        );
+
+        $questions = array_map(static function (array $q) use ($completed): array {
+            foreach (['selected_option_ids', 'possible_option_ids'] as $field) {
+                $q[$field] = $q[$field] !== null
+                    ? array_map('intval', (array) json_decode((string) $q[$field], true))
+                    : [];
+            }
+            // Se indica si hay varias correctas (para elegir casillas o radio), pero no cuáles
+            $q['is_multiple'] = count(array_filter($q['options'], static fn ($o) => (int) $o['is_correct'] === 1)) > 1;
+            if (! $completed) {
+                $q['options'] = array_map(static function (array $o): array {
+                    unset($o['is_correct']);
+
+                    return $o;
+                }, $q['options']);
+                unset($q['explanation']);
+            }
+            unset($q['id']);
+
+            return $q;
+        }, $questions);
+
+        return ['test' => $attempt, 'questions' => $questions];
+    }
+
+    // Preguntas sin tema: las de la prueba y las que no son de ninguna
+    private function onlyExamUntagged($builder, ?array $exam): void
+    {
+        if ($exam !== null) {
+            $builder->groupStart()
+                ->where('q.exam_id', null)
+                ->orWhere('q.exam_id', (int) $exam['id'])
+                ->groupEnd();
+        }
+    }
+
+    // Prueba tipo test (o mixta) del usuario: la indicada o la primera del proceso activo
+    private function testExam(int $userId, mixed $examId): ?array
+    {
+        if ($examId !== null && $examId !== '') {
+            $exam = service('process')->findOwnedExam($userId, (int) $examId);
+            if ($exam !== null && in_array($exam['type'], ProcessService::TEST_TYPES, true)) {
+                return $exam;
+            }
+        }
+
+        return service('process')->defaultExam($userId, ProcessService::TEST_TYPES);
+    }
+
+    // Elige preguntas al azar según el reparto por bloques de la prueba.
+    // El bloque de una pregunta es el suyo o, si no tiene, el de su tema.
+    // Devuelve [ids en orden de los grupos, huecos sin cubrir] o un mensaje de error.
+    private function pickByDistribution(int $userId, ?array $exam): array|string
+    {
+        $groups = json_decode((string) ($exam['test_block_distribution'] ?? ''), true);
+
+        if (! is_array($groups) || $groups === []) {
+            return 'Esta prueba no tiene reparto de preguntas por bloques';
+        }
+
+        $ids       = [];
+        $shortfall = [];
+
+        foreach ($groups as $group) {
+            $categoryIds = array_map('intval', (array) ($group['category_ids'] ?? []));
+            $count       = (int) ($group['count'] ?? 0);
+            if ($categoryIds === [] || $count <= 0) {
+                continue;
+            }
+
+            $builder = db_connect()->table('questions q')
+                ->select('q.id')
+                ->join('topics t', 't.id = q.topic_id', 'left')
+                ->where('q.user_id', $userId)
+                ->whereIn('COALESCE(q.category_id, t.category_id)', $categoryIds, false);
+            if ($ids !== []) {
+                $builder->whereNotIn('q.id', $ids);
+            }
+
+            $found = array_map(
+                'intval',
+                array_column($builder->orderBy('RAND()', '', false)->limit($count)->get()->getResultArray(), 'id'),
+            );
+
+            if (count($found) < $count) {
+                $shortfall[] = ['category_ids' => $categoryIds, 'requested' => $count, 'available' => count($found)];
+            }
+
+            $ids = [...$ids, ...$found];
+        }
+
+        return [$ids, $shortfall];
+    }
+}

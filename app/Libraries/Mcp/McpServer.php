@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Libraries\Mcp;
 
 use App\Models\OppyNoteModel;
+use App\Models\TestAttemptModel;
+use App\Models\TopicCategoryModel;
+use App\Services\ProcessService;
 use App\Models\UserTopicModel;
 use App\Services\StudyInsightsService;
 
@@ -79,7 +82,8 @@ class McpServer
             'instructions'    => 'Datos de estudio de un opositor en OpoTime: sus tests corregidos, los temas y preguntas en '
                 . 'los que más falla y su temario. Úsalos para guiarle como un tutor: explica sus fallos, propón qué '
                 . 'repasar y, cuando tengas una recomendación concreta, déjasela con send_oppy_message para que '
-                . 'Oppy, la mascota de la app, se la muestre. Responde en español.',
+                . 'Oppy, la mascota de la app, se la muestre. Puedes prepararle simulacros con create_practice_test '
+                . 'y añadir a su banco preguntas que leas de otras webs con add_questions. Responde en español.',
         ];
     }
 
@@ -150,7 +154,7 @@ class McpServer
             [
                 'name'        => 'list_topics',
                 'title'       => 'Temario',
-                'description' => 'Temas del opositor con su número, título, bloque, estado de estudio y próxima fecha de repaso.',
+                'description' => 'Temas del opositor (topic_id, número, título, bloque con block_id, estado de estudio y próxima fecha de repaso) y la lista de bloques.',
                 'inputSchema' => ['type' => 'object', 'properties' => new \stdClass(), 'additionalProperties' => false],
                 'annotations' => $readOnly,
             ],
@@ -170,6 +174,75 @@ class McpServer
                     'additionalProperties' => false,
                 ],
                 'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => false],
+            ],
+            [
+                'name'        => 'create_practice_test',
+                'title'       => 'Preparar un simulacro tipo test',
+                'description' => 'Crea un simulacro tipo test en OpoTime con preguntas al azar del banco del opositor, de los '
+                    . 'temas y/o bloques que elijas (ver list_topics), con N preguntas y X minutos. Sin temas ni bloques, entra '
+                    . 'todo el temario. Sin duration_minutes, el tiempo es proporcional al del examen real (0 = sin límite). '
+                    . 'El test queda listo en la app y Oppy le avisa con un botón para empezarlo; las soluciones no se devuelven.',
+                'inputSchema' => [
+                    'type'       => 'object',
+                    'properties' => [
+                        'topic_ids'        => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 100, 'description' => 'Temas del test (topic_id de list_topics)'],
+                        'block_ids'        => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 50, 'description' => 'Bloques enteros del test (block_id de list_topics)'],
+                        'question_count'   => ['type' => 'integer', 'minimum' => 1, 'maximum' => 200, 'description' => 'Número de preguntas (por defecto, las del examen real o 20)'],
+                        'duration_minutes' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 600, 'description' => 'Tiempo límite en minutos. Por defecto, proporcional al examen real; 0 = sin límite'],
+                        'only_failed'      => ['type' => 'boolean', 'description' => 'Solo preguntas que falló o dejó en blanco la última vez'],
+                        'notify'           => ['type' => 'boolean', 'description' => 'Avisar al opositor en la app con Oppy (por defecto, sí)'],
+                    ],
+                    'additionalProperties' => false,
+                ],
+                'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => false],
+            ],
+            [
+                'name'        => 'add_questions',
+                'title'       => 'Añadir preguntas al banco',
+                'description' => 'Añade preguntas tipo test al banco del opositor, asignadas a un tema o bloque. Úsalo, por '
+                    . 'ejemplo, tras leer en el navegador un test ya corregido de otra web: copia cada enunciado y sus '
+                    . 'opciones tal cual, marca con is_correct la respuesta correcta (o varias, si la pregunta tiene más de una) '
+                    . 'e incluye la explicación si la web la muestra. Pregunta al opositor a qué tema corresponde si no lo '
+                    . 'ha dicho. Las preguntas cuyo enunciado ya existe en su banco se omiten. Máximo 200 por llamada.',
+                'inputSchema' => [
+                    'type'       => 'object',
+                    'properties' => [
+                        'topic_id'  => ['type' => 'integer', 'description' => 'Tema de las preguntas (topic_id de list_topics)'],
+                        'block_id'  => ['type' => 'integer', 'description' => 'Bloque, si las preguntas no son de un tema concreto'],
+                        'source'    => ['type' => 'string', 'maxLength' => 300, 'description' => 'De dónde salen (URL o nombre de la web), para la explicación'],
+                        'questions' => [
+                            'type'     => 'array',
+                            'minItems' => 1,
+                            'maxItems' => 200,
+                            'items'    => [
+                                'type'       => 'object',
+                                'properties' => [
+                                    'statement'   => ['type' => 'string', 'description' => 'Enunciado, sin el número de pregunta'],
+                                    'options'     => [
+                                        'type'     => 'array',
+                                        'minItems' => 2,
+                                        'maxItems' => 10,
+                                        'items'    => [
+                                            'type'       => 'object',
+                                            'properties' => [
+                                                'text'       => ['type' => 'string', 'description' => 'Texto de la opción, sin la letra (a), b)…)'],
+                                                'is_correct' => ['type' => 'boolean'],
+                                            ],
+                                            'required'             => ['text', 'is_correct'],
+                                            'additionalProperties' => false,
+                                        ],
+                                    ],
+                                    'explanation' => ['type' => 'string', 'description' => 'Explicación o artículo de referencia, si lo hay'],
+                                ],
+                                'required'             => ['statement', 'options'],
+                                'additionalProperties' => false,
+                            ],
+                        ],
+                    ],
+                    'required'             => ['questions'],
+                    'additionalProperties' => false,
+                ],
+                'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => true, 'openWorldHint' => false],
             ],
         ];
     }
@@ -193,8 +266,10 @@ class McpServer
             )],
             'list_tests'                => ['tests' => $this->insights->recentTests($this->userId, $this->intArg($args, 'limit', 10, 1, 50))],
             'get_test_analysis'         => $this->testAnalysis($args),
-            'list_topics'               => ['topics' => $this->topics()],
+            'list_topics'               => $this->topics(),
             'send_oppy_message'         => $this->sendOppyMessage($args),
+            'create_practice_test'      => $this->createPracticeTest($args),
+            'add_questions'             => $this->addQuestions($args),
             default                     => throw new \InvalidArgumentException("Unknown tool: {$name}"),
         };
 
@@ -221,16 +296,28 @@ class McpServer
 
     private function topics(): array
     {
-        return array_map(static fn (array $t) => [
-            'topic_id'       => (int) $t['topic_id'],
-            'topic_number'   => $t['topic_number'] !== null ? (int) $t['topic_number'] : null,
-            'title'          => $t['title'],
-            'block'          => $t['category'],
-            'status'         => $t['status'],
-            'study_count'    => (int) $t['study_count'],
-            'last_studied_at' => $t['last_studied_at'],
-            'next_review_at' => $t['next_review_at'],
-        ], (new UserTopicModel())->findForUser($this->userId));
+        $rows   = (new UserTopicModel())->findForUser($this->userId);
+        $blocks = [];
+        foreach ($rows as $t) {
+            if ($t['category_id'] !== null) {
+                $blocks[(int) $t['category_id']] = ['block_id' => (int) $t['category_id'], 'name' => $t['category']];
+            }
+        }
+
+        return [
+            'topics' => array_map(static fn (array $t) => [
+                'topic_id'        => (int) $t['topic_id'],
+                'topic_number'    => $t['topic_number'] !== null ? (int) $t['topic_number'] : null,
+                'title'           => $t['title'],
+                'block_id'        => $t['category_id'] !== null ? (int) $t['category_id'] : null,
+                'block'           => $t['category'],
+                'status'          => $t['status'],
+                'study_count'     => (int) $t['study_count'],
+                'last_studied_at' => $t['last_studied_at'],
+                'next_review_at'  => $t['next_review_at'],
+            ], $rows),
+            'blocks' => array_values($blocks),
+        ];
     }
 
     private function sendOppyMessage(array $args): array|string
@@ -258,6 +345,133 @@ class McpServer
         );
 
         return ['sent' => true, 'message_id' => $id, 'topic_ids' => $topicIds];
+    }
+
+    private function createPracticeTest(array $args): array|string
+    {
+        $exam      = service('process')->defaultExam($this->userId, ProcessService::TEST_TYPES);
+        $examCount = (int) ($exam['test_question_count'] ?? 0);
+        $examTime  = (int) ($exam['test_duration_minutes'] ?? 0);
+        $count     = $this->intArg($args, 'question_count', $examCount > 0 ? $examCount : 20, 1, 200);
+
+        // Solo temas del propio usuario
+        $ownTopics = array_map(static fn ($t) => (int) $t['topic_id'], (new UserTopicModel())->findForUser($this->userId));
+        $requested = array_map('intval', (array) ($args['topic_ids'] ?? []));
+        $topicIds  = array_values(array_intersect($requested, $ownTopics));
+        if ($requested !== [] && $topicIds === []) {
+            return 'Ninguno de esos temas es del opositor. Consulta list_topics.';
+        }
+        $blockIds = array_values(array_filter(
+            array_unique(array_map('intval', (array) ($args['block_ids'] ?? []))),
+            static fn (int $id) => $id > 0 && (new TopicCategoryModel())->find($id) !== null,
+        ));
+        if (($args['block_ids'] ?? []) !== [] && $blockIds === []) {
+            return 'Esos bloques no existen. Consulta list_topics.';
+        }
+        $filtered = $topicIds !== [] || $blockIds !== [];
+
+        $data = [
+            'mode'           => ! empty($args['only_failed']) ? 'failed' : ($filtered ? 'topics' : 'full'),
+            'question_count' => $count,
+            'exam_id'        => $exam['id'] ?? null,
+        ];
+        if ($filtered) {
+            $data['topic_ids']    = $topicIds;
+            $data['category_ids'] = $blockIds;
+        }
+
+        $result = service('tests')->create($this->userId, $data);
+        if (is_string($result)) {
+            return $result;
+        }
+
+        // Tiempo: el indicado o proporcional al del examen real (con el nº real de preguntas del test)
+        $real    = (int) $result['test']['question_count'];
+        $minutes = array_key_exists('duration_minutes', $args)
+            ? max(0, (int) $args['duration_minutes'])
+            : ($examCount > 0 && $examTime > 0 ? max(1, (int) round($real * $examTime / $examCount)) : 0);
+        $testId = (int) $result['test']['id'];
+        (new TestAttemptModel())->update($testId, ['duration_minutes' => $minutes > 0 ? $minutes : null]);
+
+        $url = service('oauth')->frontendUrl() . '/tests?open=' . $testId;
+        if (($args['notify'] ?? true) !== false) {
+            (new OppyNoteModel())->add(
+                $this->userId,
+                $this->connectionName,
+                'Tienes un test preparado',
+                sprintf('%d preguntas%s. ¡A por ello!', $real, $minutes > 0 ? " en {$minutes} minutos" : ', sin límite de tiempo'),
+                [],
+                $testId,
+            );
+        }
+
+        return [
+            'test_id'          => $testId,
+            'question_count'   => $real,
+            'duration_minutes' => $minutes ?: null,
+            'penalty'          => (float) $result['test']['penalty'],
+            'app_url'          => $url,
+            'topics'           => array_values(array_unique(array_filter(array_map(
+                static fn ($q) => $q['topic_title'] ?? null,
+                $result['questions'],
+            )))),
+        ];
+    }
+
+    private function addQuestions(array $args): array|string
+    {
+        $questionsService = service('questions');
+        $topicId          = $questionsService->nullableId($args['topic_id'] ?? null);
+        $blockId          = $questionsService->nullableId($args['block_id'] ?? null);
+        if (($error = $questionsService->validateLinks($this->userId, $topicId, $blockId)) !== null) {
+            return $error . '. Consulta list_topics.';
+        }
+        // Las preguntas sin tema ni bloque se quedan en la prueba tipo test principal
+        $examId = $topicId === null && $blockId === null
+            ? (service('process')->defaultExam($this->userId, ProcessService::TEST_TYPES)['id'] ?? null)
+            : null;
+
+        $source = trim((string) ($args['source'] ?? ''));
+        $items  = (array) ($args['questions'] ?? []);
+        if (count($items) > 200) {
+            return 'Máximo 200 preguntas por llamada; envíalas en varios lotes.';
+        }
+
+        $questions = [];
+        foreach ($items as $item) {
+            $item        = (array) $item;
+            $explanation = trim((string) ($item['explanation'] ?? ''));
+            if ($source !== '') {
+                $explanation = trim($explanation . "\n\nFuente: " . mb_substr($source, 0, 300));
+            }
+            $questions[] = [
+                // Sin numeración inicial ("12. ") ni letras en las opciones ("a) ")
+                'statement'   => preg_replace('/^\s*\d+\s*[\.\)\-:]\s*/u', '', trim((string) ($item['statement'] ?? ''))) ?? '',
+                'explanation' => $explanation,
+                'options'     => array_map(static fn ($o) => [
+                    'text'       => preg_replace('/^\s*[a-jA-J]\s*[\)\.\-:]\s+/u', '', trim((string) (((array) $o)['text'] ?? ''))) ?? '',
+                    'is_correct' => ! empty(((array) $o)['is_correct']),
+                ], (array) ($item['options'] ?? [])),
+            ];
+        }
+
+        $result = $questionsService->import(
+            $this->userId,
+            $questions,
+            ['topic_id' => $topicId, 'category_id' => $blockId, 'exam_id' => $examId],
+            true,
+        );
+        if (is_string($result)) {
+            return $result;
+        }
+
+        return [
+            'added'      => $result['imported'],
+            'duplicates' => $result['skipped'],
+            'topic_id'   => $topicId,
+            'block_id'   => $blockId,
+            'total_in_bank' => (int) db_connect()->table('questions')->where('user_id', $this->userId)->countAllResults(),
+        ];
     }
 
     private function intArg(array $args, string $key, int $default, int $min, int $max): int
