@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.1",
+    "date": "Noviembre 2026",
+    "description": "Te presentamos a Oppy, tu mascota de estudio. Después de cada test te dice en qué temas y preguntas fallas más y te propone un test de repaso. Además, puedes conectar tu propio Claude o ChatGPT a OpoTime (en Ajustes → Oppy e IA) para que analice tus fallos y te deje recomendaciones, o usar tu clave de API para hablar con Oppy dentro de la app."
+  },
+  {
     "version": "2.0",
     "date": "Octubre 2026",
     "description": "Tu oposición ahora es un proceso con todas sus pruebas: test, desarrollo, mixta, caso práctico o idioma, cada una con su fecha, su temario y si es eliminatoria. Gestiónalas en «Mi proceso». Además, puedes marcar la importancia de cada tema para que se repase más o menos a menudo."

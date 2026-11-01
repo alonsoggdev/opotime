@@ -13,6 +13,7 @@ import { Register } from './pages/Register'
 import { Subscription } from './pages/Subscription'
 import { Onboarding } from './pages/Onboarding'
 import { OposicionSettings } from './pages/OposicionSettings'
+import { OAuthAuthorize } from './pages/OAuthAuthorize'
 
 export function navigate(path: string) {
   if (window.location.pathname === path) {
@@ -34,6 +35,24 @@ export function usePathname() {
   }, [])
 
   return pathname
+}
+
+// Página a la que volver tras iniciar sesión (p. ej. la aprobación de un asistente de IA)
+const AFTER_LOGIN_KEY = 'after_login_path'
+
+function rememberAfterLogin(path: string) {
+  try { sessionStorage.setItem(AFTER_LOGIN_KEY, path) } catch { /* sin almacenamiento */ }
+}
+
+function takeAfterLogin(): string | null {
+  try {
+    const path = sessionStorage.getItem(AFTER_LOGIN_KEY)
+    sessionStorage.removeItem(AFTER_LOGIN_KEY)
+    // Solo rutas internas
+    return path && path.startsWith('/') && !path.startsWith('//') ? path : null
+  } catch {
+    return null
+  }
 }
 
 function LoadingScreen() {
@@ -58,10 +77,21 @@ export function AppRouter() {
     }
 
     if (!token) {
+      if (pathname === '/oauth/authorize') {
+        rememberAfterLogin(pathname + window.location.search)
+      }
       if (pathname !== '/login' && pathname !== '/register') {
         navigate('/login')
       }
       return
+    }
+
+    if (access?.has_access && !needsOnboarding) {
+      const pending = takeAfterLogin()
+      if (pending) {
+        navigate(pending)
+        return
+      }
     }
 
     if (access && !access.has_access && pathname !== '/subscription') {
@@ -110,6 +140,10 @@ export function AppRouter() {
 
   if (pathname === '/subscription') {
     return <Subscription />
+  }
+
+  if (pathname === '/oauth/authorize') {
+    return <OAuthAuthorize />
   }
 
   if (pathname === '/oposicion') {
