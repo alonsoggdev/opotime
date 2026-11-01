@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { useDeleteOppyNote, useMarkOppyNotesRead, useOppy, useTestInsights } from '../hooks/useOppy'
 import { chatWithOppy } from '../services/oppy'
 import type { ChatMessage, OppyNote } from '../services/oppy'
-import { navigate } from '../router'
+import { navigate, usePathname } from '../router'
 import { practiceTopics } from '../utils/practice'
 
 // Oppy: la mascota de OpoTime que guía el estudio.
@@ -166,15 +166,113 @@ export function OppyTestCard({ testId }: { testId: number }) {
   )
 }
 
-// ─── En el panel de hoy ───────────────────────────────────────────────────────
+// ─── Globo flotante (siempre visible, en todas las pestañas) ──────────────────
 
-export function OppyDashboardCard() {
+// Alto del temporizador de estudio (si está abierto), para colocar el globo encima y no taparlo
+function useStudyTimerHeight() {
+  const [height, setHeight] = useState(0)
+  useEffect(() => {
+    let current: Element | null = null
+    let resize: ResizeObserver | null = null
+    const attach = () => {
+      const el = document.getElementById('study-timer')
+      if (el === current) return
+      resize?.disconnect()
+      current = el
+      if (el) {
+        resize = new ResizeObserver(() => setHeight(el.getBoundingClientRect().height))
+        resize.observe(el)
+      } else {
+        setHeight(0)
+      }
+    }
+    const mutations = new MutationObserver(attach)
+    mutations.observe(document.body, { childList: true, subtree: true })
+    const first = requestAnimationFrame(attach)
+    return () => { cancelAnimationFrame(first); mutations.disconnect(); resize?.disconnect() }
+  }, [])
+  return height
+}
+
+export function OppyFloating() {
+  const pathname = usePathname()
+  const { data } = useOppy()
+  // El panel se cierra solo al cambiar de pestaña: está abierto mientras siga en la ruta donde se abrió
+  const [openOn, setOpenOn] = useState<string | null>(null)
+  const open = openOn === pathname
+  const rootRef = useRef<HTMLDivElement>(null)
+  const timerHeight = useStudyTimerHeight()
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpenOn(null) }
+    const onClick = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpenOn(null)
+    }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('mousedown', onClick)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('mousedown', onClick)
+    }
+  }, [open])
+
+  const unread = data?.notes.filter((n) => !n.read_at).length ?? 0
+  const lift = timerHeight > 0 ? `${Math.round(timerHeight) + 12}px` : '0px'
+
+  return (
+    <div
+      ref={rootRef}
+      style={{ '--oppy-lift': lift } as CSSProperties}
+      className="fixed z-40 right-4 md:right-6 bottom-[calc(1rem+var(--oppy-lift))] md:bottom-[calc(1.5rem+var(--oppy-lift))] transition-[bottom] duration-300"
+    >
+      {/* Panel: se mantiene montado (oculto) para no perder la conversación del chat */}
+      <div
+        role="dialog"
+        aria-label="Oppy"
+        aria-hidden={!open}
+        className={`absolute right-0 bottom-[calc(100%+12px)] w-[min(400px,calc(100vw-2rem))] max-h-[min(640px,calc(100dvh-8rem-var(--oppy-lift)))] overflow-y-auto overscroll-contain bg-surface rounded-2xl shadow-2xl shadow-on-surface/15 border border-outline-variant/50 origin-bottom-right transition-all duration-200 ${
+          open ? 'opacity-100 scale-100' : 'opacity-0 scale-95 pointer-events-none invisible'
+        }`}
+      >
+        <div className="sticky top-0 z-10 flex items-center justify-between px-4 py-2.5 bg-surface/95 backdrop-blur border-b border-outline-variant/40">
+          <span className="font-headline font-bold text-on-surface">Oppy</span>
+          <button type="button" onClick={() => setOpenOn(null)} className="text-outline hover:text-on-surface" aria-label="Cerrar">
+            <span className="material-symbols-outlined text-xl">close</span>
+          </button>
+        </div>
+        <OppyPanel />
+      </div>
+
+      <button
+        type="button"
+        onClick={() => setOpenOn(open ? null : pathname)}
+        aria-label={open ? 'Cerrar Oppy' : unread > 0 ? `Abrir Oppy (${unread} mensajes nuevos)` : 'Abrir Oppy'}
+        aria-expanded={open}
+        className="relative w-16 h-16 rounded-full bg-surface-container-lowest border border-primary/25 shadow-xl shadow-primary/20 flex items-center justify-center transition-transform hover:scale-105 active:scale-95"
+      >
+        {unread > 0 && !open && <span className="absolute inset-0 rounded-full ring-2 ring-primary/50 animate-ping" />}
+        <OppyAvatar size={50} mood={unread > 0 ? 'happy' : 'neutral'} />
+        {unread > 0 && (
+          <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-error text-on-error text-[11px] font-bold flex items-center justify-center">
+            {unread > 9 ? '9+' : unread}
+          </span>
+        )}
+      </button>
+    </div>
+  )
+}
+
+// Contenido del globo: consejos, mensajes de la IA del usuario y chat
+function OppyPanel() {
   const { data, isLoading } = useOppy()
   const markRead = useMarkOppyNotesRead()
   const deleteNote = useDeleteOppyNote()
   const [chatOpen, setChatOpen] = useState(false)
 
-  if (isLoading || !data) return null
+  if (isLoading || !data) {
+    return <p className="p-4 text-sm text-on-surface-variant">Cargando…</p>
+  }
 
   const { overview, notes, ai } = data
   // Solo se señalan como flojos los temas por debajo del 70 % de aciertos
@@ -185,7 +283,7 @@ export function OppyDashboardCard() {
     : (weak[0]?.accuracy ?? 100) < 50 ? 'worried' : 'happy'
 
   return (
-    <section className="mb-8 bg-primary/5 rounded-2xl p-4 sm:p-5 space-y-4">
+    <div className="p-4 space-y-4">
       <OppySays mood={mood} title="Hola, soy Oppy">
         <ul className="space-y-1">
           {overview.tips.map((tip, i) => <li key={i} className="text-sm text-on-surface-variant leading-snug">{tip}</li>)}
@@ -243,7 +341,7 @@ export function OppyDashboardCard() {
       </div>
 
       {chatOpen && <OppyChat />}
-    </section>
+    </div>
   )
 }
 

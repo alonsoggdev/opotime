@@ -113,7 +113,7 @@ export function StudyTimer({ session, isPaused, onFinish, onDiscard }: Props) {
   }
 
   return (
-    <div className="fixed bottom-4 left-4 right-4 md:left-auto md:right-6 md:bottom-6 md:w-72 z-40">
+    <div id="study-timer" className="fixed bottom-4 left-4 right-4 md:left-auto md:right-6 md:bottom-6 md:w-72 z-40">
       <div
         className={`relative bg-surface-container-lowest rounded-2xl shadow-2xl shadow-on-surface/10 border overflow-hidden transition-colors ${
           isBreak ? 'border-tertiary/30' : 'border-outline-variant/50'

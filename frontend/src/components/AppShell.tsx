@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { navigate, usePathname } from '../router'
 import { WhatsNewModal } from './WhatsNewModal'
+import { OppyFloating } from './Oppy'
 import { useExams } from '../hooks/useExams'
 import { hasDevelopment, hasTest } from '../utils/examFormat'
 
@@ -138,10 +139,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1">
+        {/* pb-28: hueco para que el globo de Oppy no tape el final de la página */}
+        <main className="flex-1 pb-28">
           {children}
         </main>
       </div>
+
+      {/* Oppy, la mascota que guía el estudio: siempre a mano en la esquina */}
+      <OppyFloating />
 
       <WhatsNewModal />
     </div>
