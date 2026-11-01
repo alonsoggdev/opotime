@@ -41,6 +41,24 @@ $routes->post('admin/users/(:num)/subscription',         'Admin\UsersController:
 $routes->post('admin/users/(:num)/subscription/cancel',  'Admin\UsersController::cancelSubscription/$1',   ['filter' => 'adminAuth']);
 $routes->post('admin/users/(:num)/toggle-vip',           'Admin\UsersController::toggleVip/$1',            ['filter' => 'adminAuth']);
 
+// MCP de OpoTime para los asistentes de IA de cada usuario (Claude, ChatGPT…) + OAuth 2.1
+$routes->get('.well-known/oauth-authorization-server', 'Mcp\OAuthController::authorizationServer');
+$routes->get('.well-known/oauth-protected-resource', 'Mcp\OAuthController::protectedResource');
+$routes->get('.well-known/oauth-protected-resource/mcp', 'Mcp\OAuthController::protectedResource');
+$routes->post('oauth/register', 'Mcp\OAuthController::register');
+$routes->get('oauth/authorize', 'Mcp\OAuthController::authorize');
+$routes->post('oauth/token', 'Mcp\OAuthController::token');
+$routes->post('oauth/revoke', 'Mcp\OAuthController::revoke');
+$routes->post('mcp', 'Mcp\McpController::handle');
+$routes->get('mcp', 'Mcp\McpController::notAllowed');
+$routes->delete('mcp', 'Mcp\McpController::notAllowed');
+$routes->options('(oauth/(:any)|mcp|\.well-known/(:any))', static function () {
+    return response()->setStatusCode(204)
+        ->setHeader('Access-Control-Allow-Origin', '*')
+        ->setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS')
+        ->setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Mcp-Protocol-Version, Mcp-Session-Id');
+});
+
 $routes->options('api/(:any)', function () {
     return response()->setStatusCode(200);
 });
@@ -104,6 +122,24 @@ $routes->group('api', static function ($routes) {
     $routes->get('tests/(:num)', 'Api\TestController::show/$1', ['filter' => ['auth', 'access']]);
     $routes->post('tests/(:num)/complete', 'Api\TestController::complete/$1', ['filter' => ['auth', 'access']]);
     $routes->delete('tests/(:num)', 'Api\TestController::delete/$1', ['filter' => ['auth', 'access']]);
+
+    $routes->get('tests/(:num)/insights', 'Api\OppyController::testInsights/$1', ['filter' => ['auth', 'access']]);
+
+    // Oppy, la mascota: consejos, mensajes del asistente de IA y chat con clave propia
+    $routes->get('oppy', 'Api\OppyController::index', ['filter' => ['auth', 'access']]);
+    $routes->post('oppy/notes/read', 'Api\OppyController::markRead', ['filter' => ['auth', 'access']]);
+    $routes->delete('oppy/notes/(:num)', 'Api\OppyController::deleteNote/$1', ['filter' => ['auth', 'access']]);
+    $routes->get('oppy/ai', 'Api\OppyController::aiSettings', ['filter' => ['auth', 'access']]);
+    $routes->put('oppy/ai', 'Api\OppyController::saveAiSettings', ['filter' => ['auth', 'access']]);
+    $routes->delete('oppy/ai', 'Api\OppyController::deleteAiSettings', ['filter' => ['auth', 'access']]);
+    $routes->post('oppy/chat', 'Api\OppyController::chat', ['filter' => ['auth', 'access']]);
+
+    // Conexión de asistentes de IA al MCP
+    $routes->get('mcp/connections', 'Api\AiConnectionController::index', ['filter' => ['auth', 'access']]);
+    $routes->post('mcp/tokens', 'Api\AiConnectionController::createToken', ['filter' => ['auth', 'access']]);
+    $routes->delete('mcp/connections/(:num)', 'Api\AiConnectionController::revoke/$1', ['filter' => ['auth', 'access']]);
+    $routes->get('oauth/authorize', 'Api\AiConnectionController::consentInfo', ['filter' => ['auth', 'access']]);
+    $routes->post('oauth/authorize', 'Api\AiConnectionController::consent', ['filter' => ['auth', 'access']]);
 
     // Bloques (categorías de temas)
     $routes->get('topic-categories', 'Api\TopicCategoryController::index', ['filter' => ['auth', 'access']]);
