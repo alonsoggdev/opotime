@@ -24,7 +24,6 @@ import { startSession as startSessionApi } from '../services/studySessions'
 import { createReview as createReviewApi } from '../services/topicReviews'
 import { buildDemoTopics } from '../data/demoTopics'
 import { sortedPlanTopics } from '../utils/planUtils'
-import { OppyDashboardCard } from '../components/Oppy'
 
 // ─── Formulario de un tema a la vez ──────────────────────────────────────────
 
@@ -1392,9 +1391,6 @@ function MainDashboard({
           {formatToday()}
         </h2>
       </section>
-
-      {/* Oppy, la mascota que guía el estudio */}
-      <OppyDashboardCard />
 
       {/* Beta notice */}
       <div className="mb-8 flex items-start gap-4 bg-tertiary-fixed/20 border border-tertiary/30 rounded-xl px-5 py-4 transition-colors hover:bg-tertiary-fixed/30">
