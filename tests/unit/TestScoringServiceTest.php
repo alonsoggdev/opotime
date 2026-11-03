@@ -46,6 +46,8 @@ final class TestScoringServiceTest extends CIUnitTestCase
     {
         $this->assertSame(5, $this->scoring->sm2ScoreFromAccuracy(1.0));
         $this->assertSame(4, $this->scoring->sm2ScoreFromAccuracy(0.8));
+        $this->assertSame(4, $this->scoring->sm2ScoreFromAccuracy(0.7));
+        $this->assertSame(3, $this->scoring->sm2ScoreFromAccuracy(0.69));
         $this->assertSame(3, $this->scoring->sm2ScoreFromAccuracy(0.6));
         $this->assertSame(2, $this->scoring->sm2ScoreFromAccuracy(0.5));
         $this->assertSame(1, $this->scoring->sm2ScoreFromAccuracy(0.25));

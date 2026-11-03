@@ -47,12 +47,13 @@ class TestScoringService
     }
 
     // Convierte el % de aciertos de un tema en una puntuación SM-2 (0–5).
-    // Las preguntas en blanco cuentan como no acertadas.
+    // Las preguntas en blanco cuentan como no acertadas. Un 70 % ya cuenta como 4 (no penaliza
+    // la facilidad): con la penalización por fallo de los tests, el 3 del SM-2 estándar es duro.
     public function sm2ScoreFromAccuracy(float $accuracy): int
     {
         return match (true) {
             $accuracy >= 0.9  => 5,
-            $accuracy >= 0.75 => 4,
+            $accuracy >= 0.7  => 4,
             $accuracy >= 0.6  => 3,
             $accuracy >= 0.4  => 2,
             $accuracy >= 0.2  => 1,
