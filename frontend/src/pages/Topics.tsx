@@ -29,10 +29,17 @@ function isDue(dateStr: string | null): boolean {
   return dateStr.slice(0, 10) <= new Date().toISOString().slice(0, 10)
 }
 
+// Días de intervalo SM-2 a partir de los cuales un tema se considera dominado (igual que el backend).
+const MASTERY_INTERVAL_DAYS = 21
+
+// Nivel de dominio según el intervalo actual del SM-2: crece con cada repaso aprobado y se
+// reinicia al suspender. No se usa el factor de facilidad porque con aciertos del 60–75 %
+// (nota SM-2 = 3) baja, y la barra retrocedía aunque el opositor fuera aprobando.
+// Mismo criterio que la consolidación del Dashboard.
 function masteryPercent(topic: UserTopic): number {
   if (topic.status === 'not_started' || topic.study_count === 0) return 0
-  const ef = parseFloat(topic.ease_factor)
-  return Math.round(Math.min(((ef - 1.3) / (3.5 - 1.3)) * 100, 100))
+  if (topic.status === 'mastered') return 100
+  return Math.round(Math.min(topic.interval_days / MASTERY_INTERVAL_DAYS, 0.9) * 100)
 }
 
 // ─── Ordenación ───────────────────────────────────────────────────────────────
