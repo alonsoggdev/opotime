@@ -42,8 +42,27 @@ class TestController extends BaseController
         return $this->respond($this->detail($attempt));
     }
 
+    // POST /api/tests/available — cuántas preguntas entran con ese filtro (mismo cuerpo que POST /api/tests;
+    // para el modo 'exam' no aplica: el reparto por bloques se calcula en el cliente)
+    public function available(): ResponseInterface
+    {
+        $userId = (int) $this->request->user['id'];
+        $data   = $this->payload();
+
+        if (! $this->validateData($data, [
+            'mode'    => 'required|in_list[full,topics,failed]',
+            'exam_id' => 'permit_empty|integer',
+        ])) {
+            return $this->failValidationErrors($this->validator->getErrors());
+        }
+
+        $result = service('tests')->available($userId, $data);
+
+        return is_string($result) ? $this->fail($result) : $this->respond(['available' => $result]);
+    }
+
     // POST /api/tests — genera un simulacro con preguntas aleatorias
-    // { mode: full|topics|failed|exam, question_count, duration_minutes?, topic_ids?, category_ids?, include_untagged?, exam_id? }
+    // { mode: full|topics|failed|exam, question_count, duration_minutes?, proportional_duration?, topic_ids?, category_ids?, include_untagged?, exam_id? }
     // 'failed' admite el mismo filtro por temas que 'topics'. exam_id es la prueba tipo test (por defecto,
     // la primera del proceso): da la penalización y el reparto, y en 'full' limita las preguntas a su temario.
     public function create(): ResponseInterface

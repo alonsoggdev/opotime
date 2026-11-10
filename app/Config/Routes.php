@@ -119,6 +119,7 @@ $routes->group('api', static function ($routes) {
     // Simulacros tipo test
     $routes->get('tests', 'Api\TestController::index', ['filter' => ['auth', 'access']]);
     $routes->post('tests', 'Api\TestController::create', ['filter' => ['auth', 'access']]);
+    $routes->post('tests/available', 'Api\TestController::available', ['filter' => ['auth', 'access']]);
     $routes->get('tests/(:num)', 'Api\TestController::show/$1', ['filter' => ['auth', 'access']]);
     $routes->post('tests/(:num)/complete', 'Api\TestController::complete/$1', ['filter' => ['auth', 'access']]);
     $routes->delete('tests/(:num)', 'Api\TestController::delete/$1', ['filter' => ['auth', 'access']]);

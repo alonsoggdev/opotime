@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\QuestionModel;
 use App\Models\TestAttemptModel;
+use CodeIgniter\Database\BaseBuilder;
 
 // Creación y corrección de simulacros tipo test. Lo usan la app (TestController) y el servidor MCP,
 // para que un test preparado por el asistente de IA del usuario funcione igual que uno de la app.
@@ -32,64 +33,9 @@ class TestService
             }
             [$questionIds, $shortfall] = $picked;
         } else {
-            $builder = db_connect()->table('questions q')
-                ->select('q.id')
-                ->join('topics t', 't.id = q.topic_id', 'left')
-                ->where('q.user_id', $userId);
-
-            // Filtro por temas: obligatorio en modo 'topics' y opcional en 'failed'
-            // (si no llega ningún campo de filtro, las falladas salen de todo el banco)
-            $hasFilter = array_key_exists('topic_ids', $data)
-                || array_key_exists('category_ids', $data)
-                || array_key_exists('include_untagged', $data);
-
-            if ($mode === 'topics' || ($mode === 'failed' && $hasFilter)) {
-                $topicIds        = array_map('intval', (array) ($data['topic_ids'] ?? []));
-                $categoryIds     = array_map('intval', (array) ($data['category_ids'] ?? []));
-                $includeUntagged = ! empty($data['include_untagged']);
-
-                if ($topicIds === [] && $categoryIds === [] && ! $includeUntagged) {
-                    return ('Elige al menos un tema o bloque');
-                }
-
-                $builder->groupStart();
-                // Condición neutra para poder encadenar orWhere* sin preocuparse del primero
-                $builder->where('1 = 0', null, false);
-                if ($topicIds !== []) {
-                    $builder->orWhereIn('q.topic_id', $topicIds);
-                }
-                if ($categoryIds !== []) {
-                    $builder->orWhereIn('q.category_id', $categoryIds)
-                        ->orWhereIn('t.category_id', $categoryIds);
-                }
-                if ($includeUntagged) {
-                    $builder->orGroupStart()
-                        ->where('q.topic_id', null)
-                        ->where('q.category_id', null);
-                    $this->onlyExamUntagged($builder, $exam);
-                    $builder->groupEnd();
-                }
-                $builder->groupEnd();
-            }
-
-            // Test completo de una prueba: preguntas de su temario efectivo y las que no tienen tema
-            if ($mode === 'full' && $exam !== null) {
-                $topicIds = service('process')->effectiveTopicIds((int) $exam['id']);
-                $builder->groupStart()->groupStart()->where('q.topic_id', null);
-                $this->onlyExamUntagged($builder, $exam);
-                $builder->groupEnd();
-                if ($topicIds !== []) {
-                    $builder->orWhereIn('q.topic_id', $topicIds);
-                }
-                $builder->groupEnd();
-            }
-
-            if ($mode === 'failed') {
-                // Preguntas cuya última respuesta (en un test completado) fue fallo o blanco
-                $builder->where("(SELECT taa.result FROM test_attempt_answers taa
-                    JOIN test_attempts ta ON ta.id = taa.test_attempt_id
-                    WHERE taa.question_id = q.id AND ta.status = 'completed' AND taa.result IS NOT NULL
-                    ORDER BY ta.completed_at DESC, taa.id DESC LIMIT 1) IN ('wrong', 'blank')", null, false);
+            $builder = $this->candidates($userId, $exam, $mode, $data);
+            if (is_string($builder)) {
+                return $builder;
             }
 
             $questionIds = array_map(
@@ -107,6 +53,14 @@ class TestService
             });
         }
 
+        // Con 'proportional_duration' el tiempo se recalcula con las preguntas que tiene de verdad el test
+        // (puede haber menos de las pedidas), manteniendo la proporción preguntas/tiempo del examen real
+        $duration = ($data['duration_minutes'] ?? '') !== '' ? (int) $data['duration_minutes'] : null;
+        if ($duration !== null && ! empty($data['proportional_duration'])
+            && (int) ($exam['test_question_count'] ?? 0) > 0 && (int) ($exam['test_duration_minutes'] ?? 0) > 0) {
+            $duration = max(1, (int) round(count($questionIds) * (int) $exam['test_duration_minutes'] / (int) $exam['test_question_count']));
+        }
+
         $now          = date('Y-m-d H:i:s');
         $attemptModel = new TestAttemptModel();
         $attemptModel->insert([
@@ -114,7 +68,7 @@ class TestService
             'exam_id'          => $exam ? (int) $exam['id'] : null,
             'mode'             => $mode,
             'question_count'   => count($questionIds),
-            'duration_minutes' => ($data['duration_minutes'] ?? '') !== '' ? (int) $data['duration_minutes'] : null,
+            'duration_minutes' => $duration,
             'penalty'          => round((float) ($exam['test_penalty'] ?? 0), 4),
             'status'           => 'in_progress',
             'started_at'       => $now,
@@ -137,6 +91,81 @@ class TestService
             ...$this->detail($attemptModel->find($attemptId)),
             'shortfall' => $shortfall,
         ];
+    }
+
+    // Preguntas que pueden salir en un test de los modos full/topics/failed. Devuelve el builder
+    // (select q.id) o un mensaje de error si el filtro no es válido.
+    private function candidates(int $userId, ?array $exam, string $mode, array $data): BaseBuilder|string
+    {
+        $builder = db_connect()->table('questions q')
+            ->select('q.id')
+            ->join('topics t', 't.id = q.topic_id', 'left')
+            ->where('q.user_id', $userId);
+
+        // Filtro por temas: obligatorio en modo 'topics' y opcional en 'failed'
+        // (si no llega ningún campo de filtro, las falladas salen de todo el banco)
+        $hasFilter = array_key_exists('topic_ids', $data)
+            || array_key_exists('category_ids', $data)
+            || array_key_exists('include_untagged', $data);
+
+        if ($mode === 'topics' || ($mode === 'failed' && $hasFilter)) {
+            $topicIds        = array_map('intval', (array) ($data['topic_ids'] ?? []));
+            $categoryIds     = array_map('intval', (array) ($data['category_ids'] ?? []));
+            $includeUntagged = ! empty($data['include_untagged']);
+
+            if ($topicIds === [] && $categoryIds === [] && ! $includeUntagged) {
+                return 'Elige al menos un tema o bloque';
+            }
+
+            $builder->groupStart();
+            // Condición neutra para poder encadenar orWhere* sin preocuparse del primero
+            $builder->where('1 = 0', null, false);
+            if ($topicIds !== []) {
+                $builder->orWhereIn('q.topic_id', $topicIds);
+            }
+            if ($categoryIds !== []) {
+                $builder->orWhereIn('q.category_id', $categoryIds)
+                    ->orWhereIn('t.category_id', $categoryIds);
+            }
+            if ($includeUntagged) {
+                $builder->orGroupStart()
+                    ->where('q.topic_id', null)
+                    ->where('q.category_id', null);
+                $this->onlyExamUntagged($builder, $exam);
+                $builder->groupEnd();
+            }
+            $builder->groupEnd();
+        }
+
+        // Test completo de una prueba: preguntas de su temario efectivo y las que no tienen tema
+        if ($mode === 'full' && $exam !== null) {
+            $topicIds = service('process')->effectiveTopicIds((int) $exam['id']);
+            $builder->groupStart()->groupStart()->where('q.topic_id', null);
+            $this->onlyExamUntagged($builder, $exam);
+            $builder->groupEnd();
+            if ($topicIds !== []) {
+                $builder->orWhereIn('q.topic_id', $topicIds);
+            }
+            $builder->groupEnd();
+        }
+
+        if ($mode === 'failed') {
+            // Preguntas cuya última respuesta (en un test completado) fue fallo o blanco
+            $builder->where("(SELECT taa.result FROM test_attempt_answers taa
+                JOIN test_attempts ta ON ta.id = taa.test_attempt_id
+                WHERE taa.question_id = q.id AND ta.status = 'completed' AND taa.result IS NOT NULL
+                ORDER BY ta.completed_at DESC, taa.id DESC LIMIT 1) IN ('wrong', 'blank')", null, false);
+        }
+
+        return $builder;
+    }
+
+    // Cuántas preguntas entran con ese filtro (modos full/topics/failed), o un mensaje de error
+    public function available(int $userId, array $data): int|string
+    {
+        $builder = $this->candidates($userId, $this->testExam($userId, $data['exam_id'] ?? null), (string) $data['mode'], $data);
+
+        return is_string($builder) ? $builder : $builder->countAllResults();
     }
 
     // Corrige, guarda la nota y actualiza el SM-2 de los temas. El test debe existir, ser del usuario y estar en curso.
