@@ -141,7 +141,8 @@ class TestService
 
     // Corrige, guarda la nota y actualiza el SM-2 de los temas. El test debe existir, ser del usuario y estar en curso.
     // $answers: [{ question_id, option_ids: [], possible_option_ids?: [] }]
-    // possible_option_ids son las opciones entre las que se dudó; no afectan a la nota.
+    // possible_option_ids son las opciones entre las que se dudó; no afectan a la nota. Una pregunta con
+    // dudas y sin contestar cuenta como en blanco.
     public function complete(int $userId, array $attempt, array $answers): array
     {
         $id           = (int) $attempt['id'];
@@ -176,8 +177,8 @@ class TestService
             );
             // Ignorar IDs que no pertenecen a la pregunta
             $selected = array_values(array_intersect($selectedByQuestion[(int) $row['question_id']] ?? [], $validIds));
-            // Solo hay dudas si se contestó algo; las posibles no pueden repetir las contestadas
-            $possible = $selected === [] ? [] : array_values(array_diff(
+            // Se puede dudar sin contestar (queda en blanco); las posibles no pueden repetir las contestadas
+            $possible = array_values(array_diff(
                 array_intersect($possibleByQuestion[(int) $row['question_id']] ?? [], $validIds),
                 $selected,
             ));
