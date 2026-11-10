@@ -391,7 +391,7 @@ function ActiveStep({
   const testId = Number(detail.test.id)
   const questions = detail.questions
   const [answers, setAnswers] = useState<OptionMap>(() => loadProgress(testId)?.answers ?? {})
-  // Opciones marcadas como posibles (dudas), solo en preguntas contestadas
+  // Opciones marcadas como posibles (dudas); se puede dudar sin contestar (cuenta como en blanco)
   const [possibles, setPossibles] = useState<OptionMap>(() => loadProgress(testId)?.possibles ?? {})
   const [index, setIndex] = useState(0)
   const [showGrid, setShowGrid] = useState(false)
@@ -451,8 +451,6 @@ function ActiveStep({
       // Si se elige una de las posibles, la que estaba contestada pasa a ser posible
       if (possible.includes(optionId)) nextPossible = [...nextPossible, ...selected]
     }
-    // Sin respuesta no hay dudas: siempre tiene que haber una contestada
-    if (next.length === 0) nextPossible = []
     setAnswers((prev) => ({ ...prev, [qid]: next }))
     setPossibles((prev) => ({ ...prev, [qid]: nextPossible }))
   }
@@ -541,10 +539,10 @@ function ActiveStep({
             )
           })}
         </div>
-        {selected.length > 0 && possible.length === 0 && (
+        {possible.length === 0 && (
           <p className="text-xs text-on-surface-variant flex items-center gap-1">
             <span className="material-symbols-outlined text-sm">question_mark</span>
-            ¿Dudas? Marca con ? las otras opciones que te parecían posibles
+            ¿Dudas? Marca con ? las opciones que te parecen posibles, aunque no elijas ninguna como respuesta
           </p>
         )}
       </div>
