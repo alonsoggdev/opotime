@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useExams } from '../hooks/useExams'
 import { useTopics } from '../hooks/useTopics'
 import { useQuestions, useUpdateQuestion } from '../hooks/useQuestions'
-import { useTests, useCreateTest, useCompleteTest, useDeleteTest } from '../hooks/useTests'
+import { useTests, useAvailableQuestions, useCreateTest, useCompleteTest, useDeleteTest } from '../hooks/useTests'
 import { fetchTest } from '../services/tests'
 import { QuestionBank, QuestionLinkChip } from '../components/QuestionBank'
 import { TopicPicker } from '../components/TopicPicker'
@@ -154,9 +154,19 @@ function ConfigStep({
   const everything = includeUntagged && topics.every((t) => selected.has(Number(t.topic_id)))
   const nothing = selected.size === 0 && !includeUntagged
 
-  // Preguntas disponibles con la selección actual (las falladas las calcula el servidor)
+  // Filtro de preguntas del test, tal como lo recibe el servidor
+  const filter = {
+    mode: (onlyFailed ? 'failed' : everything ? 'full' : 'topics') as TestMode,
+    exam_id: examId ?? undefined,
+    // Sin filtro si entra todo el banco
+    ...(everything ? {} : { topic_ids: [...selected].sort((a, b) => a - b), category_ids: fullBlocks, include_untagged: includeUntagged }),
+  }
+  // Las falladas solo las conoce el servidor
+  const failedQuery = useAvailableQuestions(filter, onlyFailed && !asExam && !nothing)
+
+  // Preguntas disponibles con la selección actual
   const available = useMemo(() => {
-    if (onlyFailed) return null
+    if (onlyFailed) return failedQuery.data ?? null
     // Sin tema: las de esta prueba y las que no son de ninguna
     const ownUntagged = (q: (typeof questions)[number]) => !q.exam_id || examId === null || Number(q.exam_id) === examId
     // Todo: preguntas del temario de la prueba y las suyas sin tema
@@ -167,7 +177,7 @@ function ConfigStep({
       if (q.category_id) return blocks.has(Number(q.category_id))
       return includeUntagged && ownUntagged(q)
     }).length
-  }, [onlyFailed, everything, questions, topics, selected, fullBlocks, includeUntagged, examId])
+  }, [onlyFailed, failedQuery.data, everything, questions, topics, selected, fullBlocks, includeUntagged, examId])
 
   // Reparto del examen real: preguntas disponibles en cada grupo de bloques.
   // El bloque de una pregunta es el suyo o, si no tiene, el de su tema.
@@ -204,13 +214,14 @@ function ConfigStep({
 
   function handleStart() {
     const minutes = timed ? minutesValue : null
-    const mode: TestMode = asExam ? 'exam' : onlyFailed ? 'failed' : everything ? 'full' : 'topics'
+    const mode: TestMode = asExam ? 'exam' : filter.mode
     mutate(
       {
         mode,
         exam_id: examId ?? undefined,
         question_count: countNum,
         duration_minutes: minutes,
+        proportional_duration: minutes !== null && useProportional,
         // Sin filtro si entra todo el banco (o si se usa el reparto del examen)
         ...(asExam || everything ? {} : {
           topic_ids: [...selected],
@@ -218,7 +229,13 @@ function ConfigStep({
           include_untagged: includeUntagged,
         }),
       },
-      { onSuccess: (detail) => onStart(detail, minutes ? Date.now() + minutes * 60_000 : null) },
+      {
+        // El servidor puede haber ajustado el tiempo si había menos preguntas de las pedidas
+        onSuccess: (detail) => {
+          const real = detail.test.duration_minutes
+          onStart(detail, timed && real ? Date.now() + Number(real) * 60_000 : null)
+        },
+      },
     )
   }
 
@@ -319,9 +336,12 @@ function ConfigStep({
             onChange={(e) => setCount(e.target.value)}
             className={`w-full bg-surface border border-outline-variant rounded-xl px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary ${asExam ? 'opacity-60 cursor-not-allowed' : ''}`}
           />
+          {!asExam && onlyFailed && available === null && !nothing && (
+            <p className="text-xs text-on-surface-variant">Calculando preguntas disponibles…</p>
+          )}
           {!asExam && available !== null && (
             <p className={`text-xs ${available === 0 ? 'text-error' : 'text-on-surface-variant'}`}>
-              {available} disponibles{countNum > available && available > 0 ? ` · se usarán ${available}` : ''}
+              {available} {onlyFailed ? 'falladas ' : ''}disponibles con estos filtros{countNum > available && available > 0 ? ` · se usarán ${available}` : ''}
             </p>
           )}
         </div>

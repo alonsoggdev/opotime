@@ -7,6 +7,8 @@ export interface CreateTestPayload {
   exam_id?: number
   question_count: number
   duration_minutes?: number | null
+  // El servidor recalcula el tiempo con las preguntas que tiene de verdad el test
+  proportional_duration?: boolean
   topic_ids?: number[]
   category_ids?: number[]
   include_untagged?: boolean
@@ -34,4 +36,11 @@ export async function completeTest(id: number, payload: CompleteTestPayload): Pr
 
 export async function deleteTest(id: number): Promise<void> {
   await apiFetch(`/tests/${id}`, { method: 'DELETE' })
+}
+
+export type AvailableTestsPayload = Omit<CreateTestPayload, 'question_count' | 'duration_minutes' | 'proportional_duration'>
+
+export async function fetchAvailableQuestions(payload: AvailableTestsPayload): Promise<number> {
+  const res = await apiFetch<{ available: number }>('/tests/available', { method: 'POST', body: JSON.stringify(payload) })
+  return res.available
 }

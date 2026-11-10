@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { fetchTests, createTest, completeTest, deleteTest } from '../services/tests'
-import type { CompleteTestPayload, CreateTestPayload } from '../services/tests'
+import { fetchTests, fetchAvailableQuestions, createTest, completeTest, deleteTest } from '../services/tests'
+import type { AvailableTestsPayload, CompleteTestPayload, CreateTestPayload } from '../services/tests'
 import { QUESTIONS_KEY } from './useQuestions'
 import { TOPICS_KEY } from './useTopics'
 
@@ -10,6 +10,15 @@ export function useTests() {
   return useQuery({
     queryKey: TESTS_KEY,
     queryFn: fetchTests,
+  })
+}
+
+// Preguntas que entran con un filtro, calculadas por el servidor (p. ej. las falladas)
+export function useAvailableQuestions(payload: AvailableTestsPayload, enabled: boolean) {
+  return useQuery({
+    queryKey: [...TESTS_KEY, 'available', payload],
+    queryFn: () => fetchAvailableQuestions(payload),
+    enabled,
   })
 }
 
