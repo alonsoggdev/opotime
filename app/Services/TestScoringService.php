@@ -46,17 +46,17 @@ class TestScoringService
         return round(max(0.0, $net / $total * 10), 2);
     }
 
-    // Convierte el % de aciertos de un tema en una puntuación SM-2 (0–5).
-    // Las preguntas en blanco cuentan como no acertadas. Un 70 % ya cuenta como 4 (no penaliza
-    // la facilidad): con la penalización por fallo de los tests, el 3 del SM-2 estándar es duro.
-    public function sm2ScoreFromAccuracy(float $accuracy): int
+    // Convierte el % de aciertos de un tema en la nota de repaso (0–10) que recibe el SM-2.
+    // Las preguntas en blanco cuentan como no acertadas. Un 70 % ya cuenta como 8 (no penaliza
+    // la facilidad): con la penalización por fallo de los tests, el 6 (aprobado) es duro.
+    public function reviewScoreFromAccuracy(float $accuracy): int
     {
         return match (true) {
-            $accuracy >= 0.9  => 5,
-            $accuracy >= 0.7  => 4,
-            $accuracy >= 0.6  => 3,
-            $accuracy >= 0.4  => 2,
-            $accuracy >= 0.2  => 1,
+            $accuracy >= 0.9  => 10,
+            $accuracy >= 0.7  => 8,
+            $accuracy >= 0.6  => 6,
+            $accuracy >= 0.4  => 4,
+            $accuracy >= 0.2  => 2,
             default           => 0,
         };
     }
@@ -100,7 +100,7 @@ class TestScoringService
                 'topic_id' => $topicId,
                 'total'    => $counts['total'],
                 'correct'  => $counts['correct'],
-                'sm2_score' => null,
+                'review_score' => null,
                 'applied'  => false,
             ];
 
@@ -116,7 +116,7 @@ class TestScoringService
                 continue;
             }
 
-            $score = $this->sm2ScoreFromAccuracy($accuracy);
+            $score = $this->reviewScoreFromAccuracy($accuracy);
             $calc  = $sm2->calculate(
                 (float) $userTopic['ease_factor'],
                 (int)   $userTopic['interval_days'],
@@ -154,7 +154,7 @@ class TestScoringService
                 'updated_at'      => $now,
             ]);
 
-            $entry['sm2_score'] = $score;
+            $entry['review_score'] = $score;
             $entry['applied']   = true;
             $summary[]          = $entry;
         }

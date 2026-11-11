@@ -30,11 +30,11 @@ final class SM2HistoryServiceTest extends CIUnitTestCase
 
     public function testReplayChainsReviewsLikeTheLiveFlow(): void
     {
-        // 4 → EF 2.5, intervalo 1 · 4 → EF 2.5, intervalo 6 · 4 → EF 2.5, intervalo 15
+        // 8/10 → EF 2.5, intervalo 1 · 8/10 → EF 2.5, intervalo 6 · 8/10 → EF 2.5, intervalo 15
         $result = $this->history->replay([
-            ['score' => 4, 'source' => 'test'],
-            ['score' => 4, 'source' => 'test'],
-            ['score' => 4, 'source' => 'self'],
+            ['score' => 8, 'source' => 'test'],
+            ['score' => 8, 'source' => 'test'],
+            ['score' => 8, 'source' => 'self'],
         ], null);
 
         $this->assertSame([1, 6, 15], array_column($result['steps'], 'new_interval_days'));
@@ -46,9 +46,9 @@ final class SM2HistoryServiceTest extends CIUnitTestCase
     public function testFailedReviewResetsIntervalWithoutCounting(): void
     {
         $final = $this->history->replay([
-            ['score' => 5, 'source' => 'self'],
-            ['score' => 5, 'source' => 'self'],
-            ['score' => 2, 'source' => 'test'],
+            ['score' => 10, 'source' => 'self'],
+            ['score' => 10, 'source' => 'self'],
+            ['score' => 4, 'source' => 'test'],
         ], null)['final'];
 
         $this->assertSame(1, $final['interval_days']);
@@ -58,13 +58,13 @@ final class SM2HistoryServiceTest extends CIUnitTestCase
     public function testAcademiaHalvesIntervalAndCannotMaster(): void
     {
         $result = $this->history->replay([
-            ['score' => 5, 'source' => 'self'],
-            ['score' => 5, 'source' => 'self'],
-            ['score' => 5, 'source' => 'self'],
-            ['score' => 5, 'source' => 'academia'],
+            ['score' => 10, 'source' => 'self'],
+            ['score' => 10, 'source' => 'self'],
+            ['score' => 10, 'source' => 'self'],
+            ['score' => 10, 'source' => 'academia'],
         ], null);
 
-        // Tras 3 repasos con 5: intervalo 17 (6 × 2.8). Academia: round(17 × 2.9) / 2 = 25
+        // Tras 3 repasos con 10/10: intervalo 17 (6 × 2.8). Academia: round(17 × 2.9) / 2 = 25
         $this->assertSame(17, $result['steps'][2]['new_interval_days']);
         $this->assertSame(25, $result['final']['interval_days']);
         $this->assertSame('in_progress', $result['final']['status']);
@@ -72,7 +72,7 @@ final class SM2HistoryServiceTest extends CIUnitTestCase
 
     public function testLongIntervalMastersTopic(): void
     {
-        $final = $this->history->replay(array_fill(0, 4, ['score' => 5, 'source' => 'self']), null)['final'];
+        $final = $this->history->replay(array_fill(0, 4, ['score' => 10, 'source' => 'self']), null)['final'];
 
         $this->assertGreaterThanOrEqual(21, $final['interval_days']);
         $this->assertSame('mastered', $final['status']);

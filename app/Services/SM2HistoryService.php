@@ -29,7 +29,7 @@ class SM2HistoryService
         $this->scoring = new TestScoringService();
     }
 
-    // Reaplica una secuencia de repasos ya ordenada. Cada repaso: ['score' => int, 'source' => string].
+    // Reaplica una secuencia de repasos ya ordenada. Cada repaso: ['score' => float (0–10), 'source' => string].
     // Devuelve el resultado tras cada repaso y el estado final del tema.
     public function replay(array $reviews, ?int $importance): array
     {
@@ -41,7 +41,7 @@ class SM2HistoryService
 
         foreach ($reviews as $review) {
             $source = $review['source'] ?? 'self';
-            $calc   = $this->sm2->calculate($ef, $interval, (int) $review['score'], $count, $importance);
+            $calc   = $this->sm2->calculate($ef, $interval, (float) $review['score'], $count, $importance);
 
             // Igual que TopicReviewController: lo visto en la academia cuenta la mitad
             if ($source === 'academia') {
@@ -59,7 +59,7 @@ class SM2HistoryService
             };
 
             $steps[] = [
-                'score'             => (int) $review['score'],
+                'score'             => (float) $review['score'],
                 'new_interval_days' => $interval,
                 'new_ease_factor'   => $ef,
             ];
@@ -117,7 +117,7 @@ class SM2HistoryService
             }
 
             $input = array_map(fn (array $r) => [
-                'score'  => (int) ($r['source'] === 'test'
+                'score'  => (float) ($r['source'] === 'test'
                     ? ($testScores[$r['reviewed_at']][$topicId] ?? $r['performance_score'])
                     : $r['performance_score']),
                 'source' => $r['source'],
@@ -151,7 +151,7 @@ class SM2HistoryService
 
             foreach ($topicReviews as $i => $review) {
                 $step = $result['steps'][$i];
-                if ((int) $review['performance_score'] === $step['score']
+                if ((float) $review['performance_score'] === $step['score']
                     && (int) $review['new_interval_days'] === $step['new_interval_days']
                     && (float) $review['new_ease_factor'] === $step['new_ease_factor']) {
                     continue;
@@ -198,7 +198,7 @@ class SM2HistoryService
         return $result;
     }
 
-    // Nota SM-2 de cada tema en cada test corregido, recalculada desde las respuestas guardadas:
+    // Nota de repaso (0–10) de cada tema en cada test corregido, recalculada desde las respuestas guardadas:
     // [completed_at => [topic_id => score]]. Un repaso de test se guarda con reviewed_at = completed_at.
     private function testScores(int $userId): array
     {
@@ -222,7 +222,7 @@ class SM2HistoryService
                 if ($counts['total'] < TestScoringService::MIN_QUESTIONS_PER_TOPIC) {
                     continue;
                 }
-                $scores[$completedAt][$topicId] = $this->scoring->sm2ScoreFromAccuracy($counts['correct'] / $counts['total']);
+                $scores[$completedAt][$topicId] = $this->scoring->reviewScoreFromAccuracy($counts['correct'] / $counts['total']);
             }
         }
 
