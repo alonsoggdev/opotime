@@ -13,7 +13,7 @@ export interface CreatePracticePayload {
   duration_minutes?: number | null
   score?: number | null
   notes?: string
-  // Temas trabajados con su autoevaluación 0–5 (actualizan el SM-2)
+  // Temas trabajados con su autoevaluación 0–10 (medios puntos) (actualizan el SM-2)
   topics?: { topic_id: number; score: number }[]
 }
 

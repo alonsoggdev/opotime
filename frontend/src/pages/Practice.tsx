@@ -4,14 +4,14 @@ import { useTopics } from '../hooks/useTopics'
 import { usePractice, useCreatePractice, useDeletePractice } from '../hooks/usePractice'
 import { ExamSelector } from '../components/ExamSelector'
 import { TopicPicker } from '../components/TopicPicker'
+import { ScoreSlider } from '../components/ScoreSlider'
+import { formatScoreValue } from '../utils/scoreScale'
 import { Countdown } from './MockExams'
 import { LANGUAGE_SKILL_OPTIONS, formatMinutes, toNumber, typeLabel } from '../utils/examFormat'
 import type { CasePracticeConfig, Exam, LanguageConfig, LanguageSkill, PracticeSession, UserTopic } from '../types'
 
 // Práctica de las pruebas sin simulacro propio: casos prácticos resueltos y sesiones de idioma.
 // Los temas trabajados con su nota actualizan el plan de repasos (SM-2).
-
-const SCORES = [0, 1, 2, 3, 4, 5]
 
 const inputClass = 'w-full bg-surface border border-outline-variant rounded-xl px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-colors'
 const labelClass = 'block text-xs font-semibold text-on-surface-variant mb-1.5'
@@ -124,12 +124,8 @@ function PracticeForm({ exam, topics, initialDuration, onDone, onCancel }: {
       )}
 
       <div>
-        <p className={labelClass}>¿Qué tal te ha salido? <span className="font-normal">(0 = no lo resolví · 5 = perfecto)</span></p>
-        <div className="flex flex-wrap gap-1.5">
-          {SCORES.map((n) => (
-            <button key={n} type="button" className={chipClass(score === n)} onClick={() => setScore(score === n ? null : n)}>{n}</button>
-          ))}
-        </div>
+        <p className={labelClass}>¿Qué tal te ha salido? <span className="font-normal">(opcional · de 0 a 10, con medios puntos)</span></p>
+        <ScoreSlider value={score} onChange={setScore} context={isCase ? 'case' : 'language'} clearable />
       </div>
 
       {topics.length > 0 && (
@@ -147,14 +143,15 @@ function PracticeForm({ exam, topics, initialDuration, onDone, onCancel }: {
                 return (
                   <div key={id} className="flex items-center justify-between gap-3 text-sm">
                     <span className="truncate text-on-surface">Tema {t.topic_number}: {t.title}</span>
-                    <select
-                      value={topicScores.get(id) ?? score ?? ''}
-                      onChange={(e) => setTopicScores((prev) => new Map(prev).set(id, Number(e.target.value)))}
-                      className="shrink-0 px-2 py-1 text-sm bg-surface-container border border-outline-variant rounded-lg"
-                    >
-                      {score === null && !topicScores.has(id) && <option value="">Nota…</option>}
-                      {SCORES.map((n) => <option key={n} value={n}>{n}</option>)}
-                    </select>
+                    <div className="shrink-0">
+                      <ScoreSlider
+                        compact
+                        value={topicScores.get(id) ?? score}
+                        initial={score ?? undefined}
+                        context={isCase ? 'case' : 'language'}
+                        onChange={(v) => v !== null && setTopicScores((prev) => new Map(prev).set(id, v))}
+                      />
+                    </div>
                   </div>
                 )
               })}
@@ -194,9 +191,9 @@ function SessionRow({ session }: { session: PracticeSession }) {
 
   return (
     <div className="bg-surface-container-lowest rounded-xl px-4 py-3 flex items-start gap-3">
-      <div className="w-10 text-center shrink-0">
+      <div className="w-12 text-center shrink-0">
         {score !== null
-          ? <span className="text-xl font-black font-headline text-on-surface">{score}<span className="text-xs text-on-surface-variant">/5</span></span>
+          ? <span className="text-xl font-black font-headline text-on-surface">{formatScoreValue(score)}<span className="text-xs text-on-surface-variant">/10</span></span>
           : <span className="material-symbols-outlined text-on-surface-variant">{session.kind === 'idiomas' ? 'translate' : 'cases'}</span>}
       </div>
       <div className="flex-1 min-w-0">
@@ -210,7 +207,7 @@ function SessionRow({ session }: { session: PracticeSession }) {
         </p>
         {session.topics.length > 0 && (
           <p className="text-[11px] text-on-surface-variant mt-1">
-            {session.topics.map((t) => `T${t.topic_number} (${t.score})`).join(' · ')}
+            {session.topics.map((t) => `T${t.topic_number} (${formatScoreValue(t.score)})`).join(' · ')}
           </p>
         )}
         {session.notes && <p className="text-xs text-on-surface-variant mt-1 italic">{session.notes}</p>}
@@ -343,7 +340,7 @@ export function Practice() {
           <StatTile value={String(stats.count)} label={isCase ? 'casos resueltos' : 'sesiones'} />
           <StatTile value={formatMinutes(stats.minutes)} label="en total" />
           <StatTile value={formatMinutes(stats.minutes_week)} label="últimos 7 días" />
-          <StatTile value={stats.avg_score !== null ? `${stats.avg_score}/5` : '—'} label="nota media" />
+          <StatTile value={stats.avg_score !== null ? `${formatScoreValue(stats.avg_score)}/10` : '—'} label="nota media" />
         </div>
       )}
 

@@ -34,7 +34,7 @@ const MASTERY_INTERVAL_DAYS = 21
 
 // Nivel de dominio según el intervalo actual del SM-2: crece con cada repaso aprobado y se
 // reinicia al suspender. No se usa el factor de facilidad porque con aciertos del 60–75 %
-// (nota SM-2 = 3) baja, y la barra retrocedía aunque el opositor fuera aprobando.
+// (nota 6/10) baja, y la barra retrocedía aunque el opositor fuera aprobando.
 // Mismo criterio que la consolidación del Dashboard.
 function masteryPercent(topic: UserTopic): number {
   if (topic.status === 'not_started' || topic.study_count === 0) return 0

@@ -16,6 +16,7 @@ import { useAuth } from '../context/AuthContext'
 import { StudyModal } from '../components/StudyModal'
 import { StudyTimer } from '../components/StudyTimer'
 import { RatingModal } from '../components/RatingModal'
+import { formatScoreValue, scoreLevel } from '../utils/scoreScale'
 import { parseTopicList } from '../utils/parseTopicList'
 import type { ParsedTopic } from '../utils/parseTopicList'
 import type { Exam, UserTopic } from '../types'
@@ -298,12 +299,12 @@ function OnboardingSection({ onDone, isAdmin }: { onDone: () => void; isAdmin: b
 // ─── Progreso inicial (onboarding) ───────────────────────────────────────────
 
 const RATINGS_COMPACT = [
-  { score: 0, emoji: '😶', label: 'Nada' },
-  { score: 1, emoji: '😕', label: 'Poco' },
-  { score: 2, emoji: '😐', label: 'Regular' },
-  { score: 3, emoji: '🙂', label: 'Bien' },
-  { score: 4, emoji: '😊', label: 'Muy bien' },
-  { score: 5, emoji: '🤩', label: 'Perfecto' },
+  { score: 0,  emoji: '😶', label: 'Nada' },
+  { score: 2,  emoji: '😕', label: 'Muy poco' },
+  { score: 4,  emoji: '😐', label: 'Regular' },
+  { score: 6,  emoji: '🙂', label: 'Bien' },
+  { score: 8,  emoji: '😊', label: 'Muy bien' },
+  { score: 10, emoji: '🤩', label: 'Perfecto' },
 ] as const
 
 function OnboardingProgress({
@@ -335,7 +336,7 @@ function OnboardingProgress({
     const next = new Map<number, number>()
     for (const topic of topics) {
       const rand = Math.random()
-      next.set(topic.topic_id, rand < 0.1 ? 2 : rand < 0.3 ? 3 : rand < 0.65 ? 4 : 5)
+      next.set(topic.topic_id, rand < 0.1 ? 4 : rand < 0.3 ? 6 : rand < 0.65 ? 8 : 10)
     }
     setScores(next)
   }
@@ -1142,22 +1143,13 @@ function AcademiaModal({
 
 // ─── Tarjeta de tema en el plan del día ───────────────────────────────────────
 
-const SCORE_META: Record<number, { label: string; emoji: string; color: string }> = {
-  0: { label: 'En blanco', emoji: '😶', color: 'text-error' },
-  1: { label: 'Muy poco',  emoji: '😕', color: 'text-error' },
-  2: { label: 'Regular',   emoji: '😐', color: 'text-tertiary' },
-  3: { label: 'Bien',      emoji: '🙂', color: 'text-secondary' },
-  4: { label: 'Muy bien',  emoji: '😊', color: 'text-primary' },
-  5: { label: 'Perfecto',  emoji: '🤩', color: 'text-primary' },
-}
-
 function blockLabel(topic: UserTopic, showBlocks: boolean): string | null {
   if (!showBlocks) return null
   return topic.category ?? 'Bloque por defecto'
 }
 
 function CompletedTopicCard({ topic, score, showBlocks, isAcademia }: { topic: UserTopic; score: number; showBlocks: boolean; isAcademia?: boolean }) {
-  const meta = SCORE_META[score] ?? SCORE_META[3]
+  const meta = scoreLevel(score, 'review')
   const label = blockLabel(topic, showBlocks)
   return (
     <div className="bg-surface-container-lowest rounded-xl flex items-stretch overflow-hidden opacity-80">
@@ -1185,7 +1177,8 @@ function CompletedTopicCard({ topic, score, showBlocks, isAcademia }: { topic: U
         {!isAcademia && (
           <div className="shrink-0 flex items-center gap-2 bg-surface-container rounded-xl px-4 py-2.5">
             <span className="text-xl leading-none">{meta.emoji}</span>
-            <span className={`text-sm font-bold ${meta.color}`}>{meta.label}</span>
+            <span className={`text-sm font-bold ${meta.textClass}`}>{meta.label}</span>
+            <span className="text-xs font-semibold text-on-surface-variant tabular-nums">{formatScoreValue(score)}/10</span>
           </div>
         )}
       </div>
@@ -1670,7 +1663,7 @@ export function Dashboard() {
     if (topicsData) {
       for (const t of topicsData.topics) {
         if (t.today_score !== null && t.today_score !== undefined) {
-          map.set(t.topic_id, t.today_score)
+          map.set(t.topic_id, Number(t.today_score))
         }
       }
     }
@@ -1786,7 +1779,7 @@ export function Dashboard() {
 
   async function handleAcademiaConfirm(ids: number[]) {
     await Promise.all(
-      ids.map((topic_id) => logAcademiaReview({ topic_id, performance_score: 3, source: 'academia' })),
+      ids.map((topic_id) => logAcademiaReview({ topic_id, performance_score: 6, source: 'academia' })),
     )
     setShowAcademiaModal(false)
   }
@@ -1799,7 +1792,7 @@ export function Dashboard() {
     setSimulating(true)
     for (const topic of pending) {
       const rand = Math.random()
-      const score = rand < 0.15 ? 3 : rand < 0.55 ? 4 : 5
+      const score = rand < 0.15 ? 6 : rand < 0.55 ? 8 : 10
       try {
         const { session } = await startSessionApi({ topic_id: topic.topic_id, pomodoro_enabled: false })
         await createReviewApi({ topic_id: topic.topic_id, session_id: session.id, performance_score: score })
