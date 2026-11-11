@@ -42,16 +42,16 @@ final class TestScoringServiceTest extends CIUnitTestCase
         $this->assertSame(0.0, $this->scoring->score(0, 0, 0, 0.0));
     }
 
-    public function testAccuracyToSm2Score(): void
+    public function testAccuracyToReviewScore(): void
     {
-        $this->assertSame(5, $this->scoring->sm2ScoreFromAccuracy(1.0));
-        $this->assertSame(4, $this->scoring->sm2ScoreFromAccuracy(0.8));
-        $this->assertSame(4, $this->scoring->sm2ScoreFromAccuracy(0.7));
-        $this->assertSame(3, $this->scoring->sm2ScoreFromAccuracy(0.69));
-        $this->assertSame(3, $this->scoring->sm2ScoreFromAccuracy(0.6));
-        $this->assertSame(2, $this->scoring->sm2ScoreFromAccuracy(0.5));
-        $this->assertSame(1, $this->scoring->sm2ScoreFromAccuracy(0.25));
-        $this->assertSame(0, $this->scoring->sm2ScoreFromAccuracy(0.0));
+        $this->assertSame(10, $this->scoring->reviewScoreFromAccuracy(1.0));
+        $this->assertSame(8, $this->scoring->reviewScoreFromAccuracy(0.8));
+        $this->assertSame(8, $this->scoring->reviewScoreFromAccuracy(0.7));
+        $this->assertSame(6, $this->scoring->reviewScoreFromAccuracy(0.69));
+        $this->assertSame(6, $this->scoring->reviewScoreFromAccuracy(0.6));
+        $this->assertSame(4, $this->scoring->reviewScoreFromAccuracy(0.5));
+        $this->assertSame(2, $this->scoring->reviewScoreFromAccuracy(0.25));
+        $this->assertSame(0, $this->scoring->reviewScoreFromAccuracy(0.0));
     }
 
     public function testGroupByTopicIgnoresUntagged(): void

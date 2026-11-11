@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="CLI Arguments" tests="23" assertions="69" errors="0" failures="0" skipped="0" time="0.023954">
+    <testsuite name="HealthTest" file="/home/user/opotime-backend/tests/unit/HealthTest.php" tests="2" assertions="2" errors="0" failures="0" skipped="0" time="0.012283">
+      <testcase name="testIsDefinedAppPath" file="/home/user/opotime-backend/tests/unit/HealthTest.php" line="12" class="HealthTest" classname="HealthTest" assertions="1" time="0.008082"/>
+      <testcase name="testBaseUrlHasBeenSet" file="/home/user/opotime-backend/tests/unit/HealthTest.php" line="17" class="HealthTest" classname="HealthTest" assertions="1" time="0.004201"/>
+    </testsuite>
+    <testsuite name="SM2HistoryServiceTest" file="/home/user/opotime-backend/tests/unit/SM2HistoryServiceTest.php" tests="5" assertions="16" errors="0" failures="0" skipped="0" time="0.003798">
+      <testcase name="testEmptyHistoryLeavesTopicNotStarted" file="/home/user/opotime-backend/tests/unit/SM2HistoryServiceTest.php" line="21" class="SM2HistoryServiceTest" classname="SM2HistoryServiceTest" assertions="4" time="0.001487"/>
+      <testcase name="testReplayChainsReviewsLikeTheLiveFlow" file="/home/user/opotime-backend/tests/unit/SM2HistoryServiceTest.php" line="31" class="SM2HistoryServiceTest" classname="SM2HistoryServiceTest" assertions="4" time="0.000489"/>
+      <testcase name="testFailedReviewResetsIntervalWithoutCounting" file="/home/user/opotime-backend/tests/unit/SM2HistoryServiceTest.php" line="46" class="SM2HistoryServiceTest" classname="SM2HistoryServiceTest" assertions="2" time="0.000440"/>
+      <testcase name="testAcademiaHalvesIntervalAndCannotMaster" file="/home/user/opotime-backend/tests/unit/SM2HistoryServiceTest.php" line="58" class="SM2HistoryServiceTest" classname="SM2HistoryServiceTest" assertions="3" time="0.000381"/>
+      <testcase name="testLongIntervalMastersTopic" file="/home/user/opotime-backend/tests/unit/SM2HistoryServiceTest.php" line="73" class="SM2HistoryServiceTest" classname="SM2HistoryServiceTest" assertions="3" time="0.001001"/>
+    </testsuite>
+    <testsuite name="SM2ServiceTest" file="/home/user/opotime-backend/tests/unit/SM2ServiceTest.php" tests="11" assertions="31" errors="0" failures="0" skipped="0" time="0.005805">
+      <testcase name="testStandardIntervalsWithoutImportance" file="/home/user/opotime-backend/tests/unit/SM2ServiceTest.php" line="21" class="SM2ServiceTest" classname="SM2ServiceTest" assertions="3" time="0.000529"/>
+      <testcase name="testMediumImportanceBehavesLikeStandard" file="/home/user/opotime-backend/tests/unit/SM2ServiceTest.php" line="29" class="SM2ServiceTest" classname="SM2ServiceTest" assertions="1" time="0.000443"/>
+      <testcase name="testFirstIntervalIgnoresImportance" file="/home/user/opotime-backend/tests/unit/SM2ServiceTest.php" line="37" class="SM2ServiceTest" classname="SM2ServiceTest" assertions="2" time="0.000371"/>
+      <testcase name="testImportanceScalesLaterIntervals" file="/home/user/opotime-backend/tests/unit/SM2ServiceTest.php" line="43" class="SM2ServiceTest" classname="SM2ServiceTest" assertions="4" time="0.000786"/>
+      <testcase name="testHighImportanceStillGrowsInterval" file="/home/user/opotime-backend/tests/unit/SM2ServiceTest.php" line="53" class="SM2ServiceTest" classname="SM2ServiceTest" assertions="1" time="0.000997"/>
+      <testcase name="testFailedRecallResetsRegardlessOfImportance" file="/home/user/opotime-backend/tests/unit/SM2ServiceTest.php" line="59" class="SM2ServiceTest" classname="SM2ServiceTest" assertions="2" time="0.000478"/>
+      <testcase name="testScoresAreOutOfTenWithHalfPoints" file="/home/user/opotime-backend/tests/unit/SM2ServiceTest.php" line="65" class="SM2ServiceTest" classname="SM2ServiceTest" assertions="4" time="0.000519"/>
+      <testcase name="testParseScoreAcceptsHalfPointsBetweenZeroAndTen" file="/home/user/opotime-backend/tests/unit/SM2ServiceTest.php" line="78" class="SM2ServiceTest" classname="SM2ServiceTest" assertions="9" time="0.000509"/>
+      <testcase name="testReviewKeepsIntervalWithoutDeadline" file="/home/user/opotime-backend/tests/unit/SM2ServiceTest.php" line="91" class="SM2ServiceTest" classname="SM2ServiceTest" assertions="1" time="0.000354"/>
+      <testcase name="testReviewMovesToDayBeforeDeadline" file="/home/user/opotime-backend/tests/unit/SM2ServiceTest.php" line="96" class="SM2ServiceTest" classname="SM2ServiceTest" assertions="2" time="0.000438"/>
+      <testcase name="testReviewUnchangedWhenDeadlineIsImminent" file="/home/user/opotime-backend/tests/unit/SM2ServiceTest.php" line="104" class="SM2ServiceTest" classname="SM2ServiceTest" assertions="2" time="0.000381"/>
+    </testsuite>
+    <testsuite name="TestScoringServiceTest" file="/home/user/opotime-backend/tests/unit/TestScoringServiceTest.php" tests="5" assertions="20" errors="0" failures="0" skipped="0" time="0.002068">
+      <testcase name="testSingleCorrectAnswer" file="/home/user/opotime-backend/tests/unit/TestScoringServiceTest.php" line="21" class="TestScoringServiceTest" classname="TestScoringServiceTest" assertions="3" time="0.000446"/>
+      <testcase name="testMultipleCorrectRequiresExactSet" file="/home/user/opotime-backend/tests/unit/TestScoringServiceTest.php" line="28" class="TestScoringServiceTest" classname="TestScoringServiceTest" assertions="4" time="0.000425"/>
+      <testcase name="testScoreAppliesPenalty" file="/home/user/opotime-backend/tests/unit/TestScoringServiceTest.php" line="36" class="TestScoringServiceTest" classname="TestScoringServiceTest" assertions="4" time="0.000377"/>
+      <testcase name="testAccuracyToReviewScore" file="/home/user/opotime-backend/tests/unit/TestScoringServiceTest.php" line="45" class="TestScoringServiceTest" classname="TestScoringServiceTest" assertions="8" time="0.000422"/>
+      <testcase name="testGroupByTopicIgnoresUntagged" file="/home/user/opotime-backend/tests/unit/TestScoringServiceTest.php" line="57" class="TestScoringServiceTest" classname="TestScoringServiceTest" assertions="1" time="0.000397"/>
+    </testsuite>
+  </testsuite>
+</testsuites>

@@ -5,9 +5,15 @@ declare(strict_types=1);
 namespace App\Services;
 
 // Implementación del algoritmo SuperMemo SM-2.
-// score: 0 (blackout) – 5 (perfecto)
+//
+// Las notas de la app van de 0 a 10 en pasos de medio punto. El SM-2 original puntúa de 0 a 5,
+// así que internamente se usa la mitad de la nota (6/10 equivale al 3 del SM-2: el mínimo de recuerdo exitoso).
 class SM2Service
 {
+    public const MAX_SCORE  = 10.0;
+    public const PASS_SCORE = 6.0;
+    public const SCORE_STEP = 0.5;
+
     // Multiplicador del intervalo según la importancia del tema (1 = baja, 2 = media, 3 = alta).
     // Los temas importantes se repasan más a menudo; los poco importantes se espacian más.
     // Sin importancia indicada (null) se comporta como el SM-2 estándar.
@@ -17,13 +23,30 @@ class SM2Service
         3 => 0.8,
     ];
 
-    public function calculate(float $easeFactor, int $intervalDays, int $score, int $studyCount, ?int $importance = null): array
+    // Valida una nota 0–10 en pasos de medio punto. Devuelve null si está vacía o no es válida.
+    public static function parseScore(mixed $value): ?float
     {
-        // Nuevo ease factor según la fórmula SM-2, mínimo 1.3
-        $newEF = $easeFactor + 0.1 - (5 - $score) * (0.08 + (5 - $score) * 0.02);
-        $newEF = (float) max(1.3, round($newEF, 2));
+        if ($value === null || $value === '' || ! is_numeric($value)) {
+            return null;
+        }
 
-        if ($score >= 3) {
+        $score = (float) $value;
+        if ($score < 0 || $score > self::MAX_SCORE || fmod($score / self::SCORE_STEP, 1.0) !== 0.0) {
+            return null;
+        }
+
+        return $score;
+    }
+
+    // $score: nota de 0 a 10 (medios puntos)
+    public function calculate(float $easeFactor, int $intervalDays, float $score, int $studyCount, ?int $importance = null): array
+    {
+        // Nuevo ease factor según la fórmula SM-2 (calidad 0–5), mínimo 1.3
+        $quality = $score / 2;
+        $newEF   = $easeFactor + 0.1 - (5 - $quality) * (0.08 + (5 - $quality) * 0.02);
+        $newEF   = (float) max(1.3, round($newEF, 2));
+
+        if ($score >= self::PASS_SCORE) {
             // Recall exitoso — avanzar intervalo
             $newInterval = match (true) {
                 $studyCount === 0 => 1,

@@ -27,14 +27,18 @@ class TopicReviewController extends BaseController
 
         if (! $this->validateData($data, [
             'topic_id'          => 'required|integer|greater_than[0]',
-            'performance_score' => 'required|integer|greater_than_equal_to[0]|less_than_equal_to[5]',
+            'performance_score' => 'required|decimal|greater_than_equal_to[0]|less_than_equal_to[10]',
             'source'            => 'permit_empty|in_list[self,academia]',
         ])) {
             return $this->failValidationErrors($this->validator->getErrors());
         }
 
+        $score = SM2Service::parseScore($data['performance_score']);
+        if ($score === null) {
+            return $this->fail('La nota debe estar entre 0 y 10, en pasos de medio punto');
+        }
+
         $topicId   = (int) $data['topic_id'];
-        $score     = (int) $data['performance_score'];
         $sessionId = isset($data['session_id']) ? (int) $data['session_id'] : null;
         $source    = $data['source'] ?? 'self';
 
@@ -132,7 +136,7 @@ class TopicReviewController extends BaseController
         foreach ($rows as $row) {
             $tid = (int) $row['topic_id'];
             if (! isset($byTopic[$tid])) {
-                $byTopic[$tid] = (int) $row['performance_score'];
+                $byTopic[$tid] = (float) $row['performance_score'];
             }
         }
 

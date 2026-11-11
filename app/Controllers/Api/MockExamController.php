@@ -141,7 +141,7 @@ class MockExamController extends BaseController
         foreach ($results as $result) {
             $topicId     = (int) ($result['topic_id'] ?? 0);
             $developed   = ! empty($result['was_developed']);
-            $score       = isset($result['performance_score']) ? (int) $result['performance_score'] : null;
+            $score       = SM2Service::parseScore($result['performance_score'] ?? null);
 
             // Actualizar fila en mock_exam_results
             $db->table('mock_exam_results')

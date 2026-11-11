@@ -73,9 +73,14 @@ class PracticeController extends BaseController
             'title'            => 'permit_empty|max_length[255]',
             'skill'            => 'permit_empty|in_list[' . implode(',', ProcessService::LANGUAGE_SKILLS) . ']',
             'duration_minutes' => 'permit_empty|integer|greater_than[0]|less_than_equal_to[1440]',
-            'score'            => 'permit_empty|integer|greater_than_equal_to[0]|less_than_equal_to[5]',
+            'score'            => 'permit_empty|decimal|greater_than_equal_to[0]|less_than_equal_to[10]',
         ])) {
             return $this->failValidationErrors($this->validator->getErrors());
+        }
+
+        $globalScore = SM2Service::parseScore($data['score'] ?? null);
+        if (($data['score'] ?? '') !== '' && ($data['score'] ?? null) !== null && $globalScore === null) {
+            return $this->fail('La nota debe estar entre 0 y 10, en pasos de medio punto');
         }
 
         $exam = service('process')->findOwnedExam($userId, (int) $data['exam_id']);
@@ -83,18 +88,18 @@ class PracticeController extends BaseController
             return $this->failNotFound('Prueba de caso práctico o de idioma no encontrada');
         }
 
-        // Solo temas del temario de la prueba, con nota 0–5
+        // Solo temas del temario de la prueba, con nota 0–10 (medios puntos)
         $allowed = array_flip(service('process')->effectiveTopicIds((int) $exam['id']));
         $topics  = [];
         foreach ((array) ($data['topics'] ?? []) as $item) {
             $item    = (array) $item;
             $topicId = (int) ($item['topic_id'] ?? 0);
-            $score   = (int) ($item['score'] ?? -1);
+            $score   = SM2Service::parseScore($item['score'] ?? null);
             if (! isset($allowed[$topicId])) {
                 return $this->fail('Un tema no pertenece al temario de esta prueba');
             }
-            if ($score < 0 || $score > 5) {
-                return $this->fail('La nota de cada tema debe estar entre 0 y 5');
+            if ($score === null) {
+                return $this->fail('La nota de cada tema debe estar entre 0 y 10, en pasos de medio punto');
             }
             $topics[$topicId] = $score;
         }
@@ -108,7 +113,7 @@ class PracticeController extends BaseController
             'title'            => trim((string) ($data['title'] ?? '')) ?: null,
             'skill'            => $exam['type'] === 'idiomas' ? (($data['skill'] ?? '') ?: null) : null,
             'duration_minutes' => ($data['duration_minutes'] ?? '') !== '' && $data['duration_minutes'] !== null ? (int) $data['duration_minutes'] : null,
-            'score'            => ($data['score'] ?? '') !== '' && $data['score'] !== null ? (int) $data['score'] : null,
+            'score'            => $globalScore,
             'notes'            => trim((string) ($data['notes'] ?? '')) ?: null,
             'practiced_at'     => $now,
             'created_at'       => $now,
@@ -219,7 +224,7 @@ class PracticeController extends BaseController
                 $bySkill[$s['skill']] = ($bySkill[$s['skill']] ?? 0) + $m;
             }
             if ($s['score'] !== null) {
-                $scores[] = (int) $s['score'];
+                $scores[] = (float) $s['score'];
             }
         }
 

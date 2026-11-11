@@ -1,0 +1,31 @@
+Health
+ [x] Is defined app path
+ [x] Base url has been set
+
+SM2History Service
+ [x] Empty history leaves topic not started
+ [x] Replay chains reviews like the live flow
+ [x] Failed review resets interval without counting
+ [x] Academia halves interval and cannot master
+ [x] Long interval masters topic
+
+SM2Service
+ [x] Standard intervals without importance
+ [x] Medium importance behaves like standard
+ [x] First interval ignores importance
+ [x] Importance scales later intervals
+ [x] High importance still grows interval
+ [x] Failed recall resets regardless of importance
+ [x] Scores are out of ten with half points
+ [x] Parse score accepts half points between zero and ten
+ [x] Review keeps interval without deadline
+ [x] Review moves to day before deadline
+ [x] Review unchanged when deadline is imminent
+
+Scoring Service
+ [x] Single correct answer
+ [x] Multiple correct requires exact set
+ [x] Score applies penalty
+ [x] Accuracy to review score
+ [x] Group by topic ignores untagged
+
