@@ -5,6 +5,8 @@ import { useMockExams, useCreateMockExam, useCompleteMockExam } from '../hooks/u
 import { TopicPicker } from '../components/TopicPicker'
 import { ExamSelector } from '../components/ExamSelector'
 import { hasDevelopment, toNumber } from '../utils/examFormat'
+import { ScoreSlider } from '../components/ScoreSlider'
+import { PASS_SCORE, formatScoreValue } from '../utils/scoreScale'
 import type { MockExam, UserTopic } from '../types'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -337,20 +339,11 @@ function ActiveStep({ mock, endsAt, onFinish }: { mock: MockExam; endsAt: number
 
 // ─── Paso 3: Resultados ───────────────────────────────────────────────────────
 
-const SCORE_OPTIONS = [
-  { value: 0, label: 'En blanco', color: 'text-on-surface-variant' },
-  { value: 1, label: 'Muy mal',   color: 'text-error' },
-  { value: 2, label: 'Mal',       color: 'text-tertiary' },
-  { value: 3, label: 'Regular',   color: 'text-on-surface' },
-  { value: 4, label: 'Bien',      color: 'text-secondary' },
-  { value: 5, label: 'Muy bien',  color: 'text-primary' },
-]
-
 type TopicResult = { was_developed: boolean; performance_score: number }
 
 function ResultsStep({ mock, onDone }: { mock: MockExam; onDone: () => void }) {
   const [results, setResults] = useState<Record<number, TopicResult>>(() =>
-    Object.fromEntries(mock.drawn_topics.map((t) => [t.topic_id, { was_developed: false, performance_score: 3 }]))
+    Object.fromEntries(mock.drawn_topics.map((t) => [t.topic_id, { was_developed: false, performance_score: PASS_SCORE }]))
   )
   const { mutate, isPending } = useCompleteMockExam()
 
@@ -417,23 +410,12 @@ function ResultsStep({ mock, onDone }: { mock: MockExam; onDone: () => void }) {
               {/* Puntuación — solo si desarrollado */}
               {r?.was_developed && (
                 <div className="border-t border-outline-variant/40 px-5 py-3 bg-surface-container-low/50">
-                  <p className="text-xs font-semibold text-on-surface-variant mb-2">¿Cómo te ha salido?</p>
-                  <div className="flex flex-wrap gap-2">
-                    {SCORE_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => setScore(t.topic_id, opt.value)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all ${
-                          r.performance_score === opt.value
-                            ? 'signature-gradient text-on-primary shadow-sm scale-105'
-                            : `bg-surface-container ${opt.color} hover:bg-surface-container-high`
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
+                  <p className="text-xs font-semibold text-on-surface-variant mb-3">¿Cómo te ha salido el desarrollo?</p>
+                  <ScoreSlider
+                    value={r.performance_score}
+                    onChange={(v) => v !== null && setScore(t.topic_id, v)}
+                    context="development"
+                  />
                 </div>
               )}
             </div>
@@ -467,7 +449,7 @@ function MockExamCard({ mock }: { mock: MockExam }) {
   const developed = mock.drawn_topics.filter((t) => t.was_developed).length
   const avgScore = developed > 0
     ? mock.drawn_topics.filter((t) => t.was_developed && t.performance_score !== null)
-        .reduce((sum, t) => sum + (t.performance_score ?? 0), 0) / developed
+        .reduce((sum, t) => sum + Number(t.performance_score ?? 0), 0) / developed
     : null
 
   return (
@@ -500,7 +482,7 @@ function MockExamCard({ mock }: { mock: MockExam }) {
               }`}
             >
               T{t.topic_number}
-              {t.was_developed && t.performance_score !== null && ` · ${t.performance_score}/5`}
+              {t.was_developed && t.performance_score !== null && ` · ${formatScoreValue(t.performance_score)}/10`}
             </span>
           ))}
         </div>
@@ -508,7 +490,7 @@ function MockExamCard({ mock }: { mock: MockExam }) {
 
       {avgScore !== null && (
         <p className="text-xs text-on-surface-variant mt-2">
-          Media: <strong className="text-on-surface">{avgScore.toFixed(1)}/5</strong>
+          Media: <strong className="text-on-surface">{formatScoreValue(Math.round(avgScore * 10) / 10)}/10</strong>
         </p>
       )}
     </div>

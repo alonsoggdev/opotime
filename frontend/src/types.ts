@@ -78,7 +78,7 @@ export interface UserTopic {
   category: string | null
   category_id: number | null
   mock_exam_count: number
-  // score del repaso de hoy (null si no se ha repasado hoy)
+  // nota 0–10 del repaso de hoy (la API puede enviarla como texto; null si no se ha repasado hoy)
   today_score: number | null
   // origen del repaso de hoy (null si no se ha repasado hoy)
   today_source: 'self' | 'academia' | null
@@ -335,7 +335,8 @@ export interface TestTopicSummary {
   topic_id: number
   total: number
   correct: number
-  sm2_score: number | null
+  // Nota de repaso 0–10 que recibió el SM-2 de ese tema
+  review_score: number | null
   applied: boolean
 }
 

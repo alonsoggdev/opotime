@@ -11,6 +11,7 @@ import { ExamSelector } from '../components/ExamSelector'
 import { OppyTestCard } from '../components/Oppy'
 import { blocksFromTopics, hasTest, parseDistribution, penaltyLabel, toNumber } from '../utils/examFormat'
 import { navigate } from '../router'
+import { PASS_SCORE } from '../utils/scoreScale'
 import type { AccuracyStat, TestAttempt, TestBlockGroup, TestDetail, TestMode, TestQuestion, TestStats, UserTopic } from '../types'
 
 const LETTERS = 'abcdefghij'
@@ -838,8 +839,8 @@ function ResultsStep({ detail, topics, onBack }: { detail: TestDetail; topics: U
                 <li key={s.topic_id} className="flex items-center gap-2 text-sm">
                   <span className="flex-1 truncate text-on-surface">{topicName.get(s.topic_id) ?? `Tema ${s.topic_id}`}</span>
                   <span className="text-xs text-on-surface-variant shrink-0">{s.correct}/{s.total}</span>
-                  <span className={`text-xs font-bold shrink-0 ${(s.sm2_score ?? 0) >= 3 ? 'text-primary' : 'text-error'}`}>
-                    {(s.sm2_score ?? 0) >= 3 ? 'repaso aplazado' : 'repaso adelantado'}
+                  <span className={`text-xs font-bold shrink-0 ${(s.review_score ?? 0) >= PASS_SCORE ? 'text-primary' : 'text-error'}`}>
+                    {(s.review_score ?? 0) >= PASS_SCORE ? 'repaso aplazado' : 'repaso adelantado'}
                   </span>
                 </li>
               ))}
