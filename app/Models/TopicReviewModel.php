@@ -31,7 +31,7 @@ class TopicReviewModel extends Model
     protected $validationRules = [
         'user_id'           => 'required|integer',
         'topic_id'          => 'required|integer',
-        'performance_score' => 'required|integer|greater_than_equal_to[0]|less_than_equal_to[5]',
+        'performance_score' => 'required|numeric|greater_than_equal_to[0]|less_than_equal_to[10]',
         'source'            => 'permit_empty|in_list[self,academia,test,caso_practico,idiomas]',
         'new_interval_days' => 'required|integer|greater_than[0]',
         'new_ease_factor'   => 'required|decimal',
