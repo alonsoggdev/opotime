@@ -79,7 +79,7 @@ class TopicReviewController extends BaseController
         };
 
         $reviewModel = new TopicReviewModel();
-        $reviewModel->insert([
+        $inserted = $reviewModel->insert([
             'user_id'           => $userId,
             'topic_id'          => $topicId,
             'reviewed_at'       => $now,
@@ -89,6 +89,11 @@ class TopicReviewController extends BaseController
             'new_ease_factor'   => $result['new_ease_factor'],
             'created_at'        => $now,
         ]);
+
+        // Si el repaso no se guarda no hay que tocar el SM-2: el tema no aparecería como estudiado hoy
+        if ($inserted === false) {
+            return $this->fail($reviewModel->errors() ?: 'No se pudo guardar el repaso');
+        }
 
         $userTopicModel->update($userTopic['id'], [
             'status'          => $newStatus,
