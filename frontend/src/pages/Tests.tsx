@@ -128,9 +128,10 @@ function ConfigStep({
   const preset = presetTopicIds?.filter((id) => topics.some((t) => Number(t.topic_id) === id)) ?? []
   const [asExam, setAsExam] = useState(distribution.length > 0 && preset.length === 0)
   const [selected, setSelected] = useState<Set<number>>(() =>
-    new Set(preset.length > 0 ? preset : topics.map((t) => Number(t.topic_id))),
+    // Por defecto, ningún tema marcado (los accesos directos de falladas/repaso parten de todo el banco)
+    new Set(preset.length > 0 ? preset : presetSet ? topics.map((t) => Number(t.topic_id)) : []),
   )
-  const [includeUntagged, setIncludeUntagged] = useState(preset.length === 0)
+  const [includeUntagged, setIncludeUntagged] = useState(preset.length === 0 && Boolean(presetSet))
   const [questionSet, setQuestionSet] = useState<QuestionSet>(presetSet ?? 'all')
   const onlyFailed = questionSet === 'failed'
   // Falladas y por olvidar solo las conoce el servidor

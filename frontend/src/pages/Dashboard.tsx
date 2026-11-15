@@ -1192,9 +1192,11 @@ function CompletedTopicCard({ topic, score, showBlocks, isAcademia }: { topic: U
   )
 }
 
-function TopicPlanCard({ topic, onStudy, showBlocks, examNames }: {
+function TopicPlanCard({ topic, onStudy, showBlocks, examNames, studyingTopicId }: {
   topic: UserTopic
   onStudy: (t: UserTopic) => void
+  // Tema que se está estudiando ahora (null si ninguno): bloquea el resto de botones
+  studyingTopicId: number | null
   showBlocks: boolean
   // Pruebas pendientes para las que cuenta el tema (solo con varias pruebas)
   examNames?: string
@@ -1229,9 +1231,10 @@ function TopicPlanCard({ topic, onStudy, showBlocks, examNames }: {
         <button
           type="button"
           onClick={() => onStudy(topic)}
-          className="signature-gradient text-on-primary font-bold px-8 py-3 rounded-xl active:scale-95 transition-all hover:scale-[1.03] self-start sm:self-center shrink-0"
+          disabled={studyingTopicId !== null}
+          className="signature-gradient text-on-primary font-bold px-8 py-3 rounded-xl active:scale-95 transition-all hover:scale-[1.03] disabled:opacity-60 disabled:cursor-not-allowed disabled:transform-none self-start sm:self-center shrink-0"
         >
-          Estudiar
+          {studyingTopicId === topic.topic_id ? 'Estudiando' : 'Estudiar'}
         </button>
       </div>
       <div className="px-6 pb-5">
@@ -1328,6 +1331,7 @@ function MainDashboard({
   isAdmin,
   canAddMore,
   onStudy,
+  studyingTopicId,
   onSimulate,
   isSimulating,
   onCustomizePlan,
@@ -1345,6 +1349,7 @@ function MainDashboard({
   isAdmin: boolean
   canAddMore: boolean
   onStudy: (topic: UserTopic) => void
+  studyingTopicId: number | null
   onSimulate: () => void
   isSimulating: boolean
   onCustomizePlan: () => void
@@ -1620,7 +1625,7 @@ function MainDashboard({
               const score = completedToday.get(topic.topic_id)
               return score !== undefined
                 ? <CompletedTopicCard key={topic.id} topic={topic} score={score} showBlocks={showBlocks} isAcademia={academiaToday.has(topic.topic_id)} />
-                : <TopicPlanCard key={topic.id} topic={topic} onStudy={onStudy} showBlocks={showBlocks} examNames={examNamesByTopic.get(Number(topic.topic_id))} />
+                : <TopicPlanCard key={topic.id} topic={topic} onStudy={onStudy} studyingTopicId={studyingTopicId} showBlocks={showBlocks} examNames={examNamesByTopic.get(Number(topic.topic_id))} />
             })}
 
             {allCompleted && canAddMore && (
@@ -1875,6 +1880,7 @@ export function Dashboard() {
   }
 
   function handleStudy(topic: UserTopic) {
+    if (activeSession) return
     setStudyFlow({ state: 'confirming', topic })
   }
 
@@ -1936,6 +1942,7 @@ export function Dashboard() {
           isAdmin={isAdmin}
           canAddMore={topicsData.topics.some((t) => !frozenPlanIds?.includes(t.topic_id))}
           onStudy={handleStudy}
+          studyingTopicId={activeSession?.topicId ?? null}
           onSimulate={handleSimulateResults}
           isSimulating={simulating}
           onCustomizePlan={handleCustomizePlan}
