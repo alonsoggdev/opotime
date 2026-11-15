@@ -62,6 +62,31 @@ class StudySessionController extends BaseController
         return $this->respond(['session' => $model->find($id)]);
     }
 
+    // GET /api/study-sessions/activity — minutos estudiados por día en el último año (para el mapa de calor)
+    public function activity(): ResponseInterface
+    {
+        $userId = (int) $this->request->user['id'];
+        $since  = date('Y-m-d 00:00:00', strtotime('-365 days'));
+
+        $rows = db_connect()->table('study_sessions')
+            ->select('DATE(started_at) AS day, SUM(duration_minutes) AS minutes, COUNT(*) AS sessions')
+            ->where('user_id', $userId)
+            ->where('ended_at IS NOT NULL', null, false)
+            ->where('started_at >=', $since)
+            ->groupBy('DATE(started_at)')
+            ->orderBy('day', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $days = array_map(static fn (array $r): array => [
+            'date'     => $r['day'],
+            'minutes'  => (int) $r['minutes'],
+            'sessions' => (int) $r['sessions'],
+        ], $rows);
+
+        return $this->respond(['days' => $days]);
+    }
+
     private function payload(): array
     {
         $json = $this->request->getJSON(true);

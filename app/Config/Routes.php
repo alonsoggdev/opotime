@@ -97,8 +97,10 @@ $routes->group('api', static function ($routes) {
     // Sesiones de estudio
     $routes->post('study-sessions', 'Api\StudySessionController::start', ['filter' => ['auth', 'access']]);
     $routes->post('study-sessions/(:num)/end', 'Api\StudySessionController::end/$1', ['filter' => ['auth', 'access']]);
+    $routes->get('study-sessions/activity', 'Api\StudySessionController::activity', ['filter' => ['auth', 'access']]);
 
     // Repasos (con cálculo SM-2)
+    $routes->get('topic-reviews/history', 'Api\TopicReviewController::history', ['filter' => ['auth', 'access']]);
     $routes->get('topic-reviews/today', 'Api\TopicReviewController::today', ['filter' => ['auth', 'access']]);
     $routes->post('topic-reviews', 'Api\TopicReviewController::create', ['filter' => ['auth', 'access']]);
 

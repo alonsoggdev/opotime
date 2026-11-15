@@ -110,6 +110,32 @@ class TopicReviewController extends BaseController
         ]);
     }
 
+    // GET /api/topic-reviews/history — todos los repasos del usuario, por tema y en orden cronológico
+    // (con ellos se dibuja la curva del olvido real de cada tema)
+    public function history(): ResponseInterface
+    {
+        $userId = (int) $this->request->user['id'];
+
+        $rows = db_connect()->table('topic_reviews')
+            ->select('topic_id, reviewed_at, performance_score, new_interval_days, source')
+            ->where('user_id', $userId)
+            ->orderBy('reviewed_at', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $byTopic = [];
+        foreach ($rows as $row) {
+            $byTopic[(int) $row['topic_id']][] = [
+                'reviewed_at'       => $row['reviewed_at'],
+                'performance_score' => (float) $row['performance_score'],
+                'interval_days'     => (int) $row['new_interval_days'],
+                'source'            => $row['source'],
+            ];
+        }
+
+        return $this->respond(['history' => (object) $byTopic]);
+    }
+
     // GET /api/topic-reviews/today — repasos realizados hoy (un registro por tema, el más reciente)
     public function today(): ResponseInterface
     {

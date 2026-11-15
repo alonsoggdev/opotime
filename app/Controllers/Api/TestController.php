@@ -50,7 +50,7 @@ class TestController extends BaseController
         $data   = $this->payload();
 
         if (! $this->validateData($data, [
-            'mode'    => 'required|in_list[full,topics,failed]',
+            'mode'    => 'required|in_list[full,topics,failed,review]',
             'exam_id' => 'permit_empty|integer',
         ])) {
             return $this->failValidationErrors($this->validator->getErrors());
@@ -63,7 +63,7 @@ class TestController extends BaseController
 
     // POST /api/tests — genera un simulacro con preguntas aleatorias
     // { mode: full|topics|failed|exam, question_count, duration_minutes?, proportional_duration?, topic_ids?, category_ids?, include_untagged?, exam_id? }
-    // 'failed' admite el mismo filtro por temas que 'topics'. exam_id es la prueba tipo test (por defecto,
+    // 'failed' y 'review' admiten el mismo filtro por temas que 'topics'. exam_id es la prueba tipo test (por defecto,
     // la primera del proceso): da la penalización y el reparto, y en 'full' limita las preguntas a su temario.
     public function create(): ResponseInterface
     {
@@ -71,7 +71,7 @@ class TestController extends BaseController
         $data   = $this->payload();
 
         if (! $this->validateData($data, [
-            'mode'             => 'required|in_list[full,topics,failed,exam]',
+            'mode'             => 'required|in_list[full,topics,failed,review,exam]',
             'question_count'   => 'required|integer|greater_than[0]|less_than_equal_to[500]',
             'duration_minutes' => 'permit_empty|integer|greater_than[0]',
             'exam_id'          => 'permit_empty|integer',
