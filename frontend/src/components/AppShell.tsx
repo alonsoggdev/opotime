@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext'
 import { navigate, usePathname } from '../router'
 import { WhatsNewModal } from './WhatsNewModal'
 import { OppyFloating } from './Oppy'
+import { StudySessionHost } from './StudySessionHost'
 import { useExams } from '../hooks/useExams'
 import { hasDevelopment, hasTest } from '../utils/examFormat'
 
@@ -144,6 +145,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           {children}
         </main>
       </div>
+
+      {/* Temporizador de estudio: visible en todas las pantallas mientras hay una sesión */}
+      <StudySessionHost />
 
       {/* Oppy, la mascota que guía el estudio: siempre a mano en la esquina */}
       <OppyFloating />

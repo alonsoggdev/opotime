@@ -39,6 +39,7 @@ export function useCompleteTest() {
       void qc.invalidateQueries({ queryKey: TESTS_KEY })
       void qc.invalidateQueries({ queryKey: QUESTIONS_KEY })
       void qc.invalidateQueries({ queryKey: TOPICS_KEY })
+      void qc.invalidateQueries({ queryKey: ['review-history'] })
     },
   })
 }

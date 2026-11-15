@@ -16,3 +16,14 @@ export async function endSession(sessionId: number): Promise<{ session: StudySes
     method: 'POST',
   })
 }
+
+export interface StudyDay {
+  date: string
+  minutes: number
+  sessions: number
+}
+
+// Minutos estudiados por día en el último año
+export async function getStudyActivity(): Promise<{ days: StudyDay[] }> {
+  return apiFetch<{ days: StudyDay[] }>('/study-sessions/activity')
+}

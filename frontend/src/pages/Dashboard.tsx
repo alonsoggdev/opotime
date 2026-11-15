@@ -14,8 +14,9 @@ import { calcSuccessProb } from './MockExams'
 import { useAppStore } from '../store/appStore'
 import { useAuth } from '../context/AuthContext'
 import { StudyModal } from '../components/StudyModal'
-import { StudyTimer } from '../components/StudyTimer'
-import { RatingModal } from '../components/RatingModal'
+import { StudyHeatmap } from '../components/StudyHeatmap'
+import { ForgettingCurve } from '../components/ForgettingCurve'
+import { requestNotificationPermission } from '../utils/notifications'
 import { formatScoreValue, scoreLevel } from '../utils/scoreScale'
 import { parseTopicList } from '../utils/parseTopicList'
 import type { ParsedTopic } from '../utils/parseTopicList'
@@ -1154,7 +1155,8 @@ function CompletedTopicCard({ topic, score, showBlocks, isAcademia }: { topic: U
   return (
     <div className="bg-surface-container-lowest rounded-xl flex items-stretch overflow-hidden opacity-80">
       <div className={`w-1.5 shrink-0 ${isAcademia ? 'bg-secondary' : 'bg-primary'}`} />
-      <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between w-full gap-4">
+      <div className="w-full min-w-0">
+        <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between w-full gap-4">
         <div className="min-w-0">
           <div className="flex items-center gap-2 mb-2">
             <span
@@ -1181,6 +1183,10 @@ function CompletedTopicCard({ topic, score, showBlocks, isAcademia }: { topic: U
             <span className="text-xs font-semibold text-on-surface-variant tabular-nums">{formatScoreValue(score)}/10</span>
           </div>
         )}
+        </div>
+        <div className="px-6 pb-5">
+          <ForgettingCurve topicId={topic.topic_id} />
+        </div>
       </div>
     </div>
   )
@@ -1197,6 +1203,7 @@ function TopicPlanCard({ topic, onStudy, showBlocks, examNames }: {
   return (
     <div className="bg-surface-container-lowest rounded-xl flex items-stretch overflow-hidden group transition-all hover:shadow-lg hover:shadow-primary/5 hover:-translate-y-0.5">
       <div className="w-1.5 bg-tertiary shrink-0" />
+      <div className="w-full min-w-0">
       <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between w-full gap-4">
         <div className="min-w-0">
           <div className="flex items-center gap-2 mb-2">
@@ -1226,6 +1233,10 @@ function TopicPlanCard({ topic, onStudy, showBlocks, examNames }: {
         >
           Estudiar
         </button>
+      </div>
+      <div className="px-6 pb-5">
+        <ForgettingCurve topicId={topic.topic_id} />
+      </div>
       </div>
     </div>
   )
@@ -1320,6 +1331,9 @@ function MainDashboard({
   onSimulate,
   isSimulating,
   onCustomizePlan,
+  onAddTopic,
+  onRemoveTopic,
+  canRemove,
   onOpenAcademia,
 }: {
   topics: UserTopic[]
@@ -1334,6 +1348,9 @@ function MainDashboard({
   onSimulate: () => void
   isSimulating: boolean
   onCustomizePlan: () => void
+  onAddTopic: () => void
+  onRemoveTopic: () => void
+  canRemove: boolean
   onOpenAcademia: () => void
 }) {
   const { mastered, inProgress, percentage } = consolidation(topics)
@@ -1508,6 +1525,9 @@ function MainDashboard({
 
       </section>
 
+      {/* Mapa de calor de estudio */}
+      <StudyHeatmap />
+
       {/* Pruebas del proceso */}
       {multiExam && (
         <section className="mb-12">
@@ -1546,6 +1566,28 @@ function MainDashboard({
               >
                 <span className="material-symbols-outlined text-sm">edit_calendar</span>
                 Cambiar plan
+              </button>
+
+              {/* Añadir / quitar el tema más óptimo según el SM-2 */}
+              <button
+                type="button"
+                onClick={onAddTopic}
+                disabled={!canAddMore}
+                title="Añade al plan el tema más urgente según el SM-2"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <span className="material-symbols-outlined text-sm">add</span>
+                Añadir tema
+              </button>
+              <button
+                type="button"
+                onClick={onRemoveTopic}
+                disabled={!canRemove}
+                title="Quita del plan el tema pendiente menos urgente según el SM-2"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <span className="material-symbols-outlined text-sm">remove</span>
+                Quitar tema
               </button>
 
               {/* Botón vistos en la academia */}
@@ -1635,7 +1677,6 @@ type OnboardingStep = 'topics' | 'progress' | 'exam' | 'blocks' | 'done'
 type StudyFlow =
   | { state: 'idle' }
   | { state: 'confirming'; topic: UserTopic }
-  | { state: 'rating'; sessionId: number; topicTitle: string; topicNumber: number }
 
 export function Dashboard() {
   const { data: topicsData, isLoading: topicsLoading, isError: topicsError } = useTopics()
@@ -1687,11 +1728,10 @@ export function Dashboard() {
         .filter((t): t is UserTopic => t !== undefined)
     : null
 
-  const { activeSession, setActiveSession, clearActiveSession } = useAppStore()
+  const { activeSession, setActiveSession } = useAppStore()
   const [studyFlow, setStudyFlow] = useState<StudyFlow>({ state: 'idle' })
 
   const { mutate: startSession, isPending: isStarting } = useStartSession()
-  const { mutate: createReview, isPending: isSubmitting } = useCreateReview()
   const { mutateAsync: logAcademiaReview, isPending: isLoggingAcademia } = useCreateReview()
 
   const isLoading = topicsLoading || examsLoading || prefsLoading
@@ -1767,6 +1807,35 @@ export function Dashboard() {
     }
   }
 
+  // Posición de cada tema en el orden óptimo del SM-2 (0 = el más urgente)
+  function planRanking() {
+    const ranked = sortedPlanTopics(topicsData?.topics ?? [], topicsData?.topics.length ?? 0, studyByBlocks, examsData?.exams)
+    return new Map(ranked.map((t, i) => [t.topic_id, i]))
+  }
+
+  function savePlan(ids: number[]) {
+    setFrozenPlanIds(ids)
+    updatePref({ key: 'daily_plan_ids', value: JSON.stringify(ids) })
+  }
+
+  // Añade el tema más óptimo que aún no está en el plan
+  function handleAddTopic() {
+    const ids = frozenPlanIds ?? currentPlan.map((t) => t.topic_id)
+    const rank = planRanking()
+    const next = [...rank.entries()].filter(([id]) => !ids.includes(id)).sort((a, b) => a[1] - b[1])[0]
+    if (next) savePlan([...ids, next[0]])
+  }
+
+  // Quita el tema pendiente menos óptimo (los ya hechos hoy y el que se está estudiando se quedan)
+  function handleRemoveTopic() {
+    const ids = frozenPlanIds ?? currentPlan.map((t) => t.topic_id)
+    const rank = planRanking()
+    const removable = ids
+      .filter((id) => !completedToday.has(id) && id !== activeSession?.topicId)
+      .sort((a, b) => (rank.get(b) ?? 0) - (rank.get(a) ?? 0))
+    if (removable.length > 0 && ids.length > 1) savePlan(ids.filter((id) => id !== removable[0]))
+  }
+
   function handleCustomizePlan() {
     setShowChooseModal(true)
   }
@@ -1813,6 +1882,9 @@ export function Dashboard() {
     if (studyFlow.state !== 'confirming') return
     const topic = studyFlow.topic
 
+    // El permiso de notificaciones hay que pedirlo desde un clic: avisan de cada cambio de fase
+    if (pomodoroEnabled) void requestNotificationPermission()
+
     startSession(
       { topic_id: topic.topic_id, pomodoro_enabled: pomodoroEnabled },
       {
@@ -1826,32 +1898,6 @@ export function Dashboard() {
             pomodoroEnabled,
             pomodoroOffset:  0,
           })
-          setStudyFlow({ state: 'idle' })
-        },
-      },
-    )
-  }
-
-  function handleFinishStudy() {
-    if (!activeSession) return
-    setStudyFlow({
-      state:       'rating',
-      sessionId:   activeSession.sessionId,
-      topicTitle:  activeSession.topicTitle,
-      topicNumber: activeSession.topicNumber,
-    })
-  }
-
-  function handleSubmitRating(score: number, sessionId: number) {
-    if (!activeSession) return
-    const topicId = activeSession.topicId
-
-    createReview(
-      { topic_id: topicId, session_id: sessionId, performance_score: score },
-      {
-        onSuccess: () => {
-          setOptimisticCompleted((prev) => new Map(prev).set(topicId, score))
-          clearActiveSession()
           setStudyFlow({ state: 'idle' })
         },
       },
@@ -1893,6 +1939,10 @@ export function Dashboard() {
           onSimulate={handleSimulateResults}
           isSimulating={simulating}
           onCustomizePlan={handleCustomizePlan}
+          onAddTopic={handleAddTopic}
+          onRemoveTopic={handleRemoveTopic}
+          canRemove={(frozenPlanIds ?? currentPlan.map((t) => t.topic_id)).length > 1
+            && (frozenPlanIds ?? currentPlan.map((t) => t.topic_id)).some((id) => !completedToday.has(id) && id !== activeSession?.topicId)}
           onOpenAcademia={() => setShowAcademiaModal(true)}
         />
       )}
@@ -1924,25 +1974,6 @@ export function Dashboard() {
           onStart={handleStartSession}
           onClose={() => setStudyFlow({ state: 'idle' })}
           isStarting={isStarting}
-        />
-      )}
-
-      {activeSession && (
-        <StudyTimer
-          session={activeSession}
-          isPaused={studyFlow.state === 'rating'}
-          onFinish={handleFinishStudy}
-          onDiscard={() => { clearActiveSession(); setStudyFlow({ state: 'idle' }) }}
-        />
-      )}
-
-      {studyFlow.state === 'rating' && (
-        <RatingModal
-          topicTitle={studyFlow.topicTitle}
-          topicNumber={studyFlow.topicNumber}
-          sessionId={studyFlow.sessionId}
-          onSubmit={handleSubmitRating}
-          isSubmitting={isSubmitting}
         />
       )}
     </>

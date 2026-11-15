@@ -1,3 +1,4 @@
+import { ForgettingCurve } from '../components/ForgettingCurve'
 import React, { useState, useMemo, useRef, useEffect } from 'react'
 import { useTopics, useUpdateTopic, useDeleteTopic, useDeleteTopicsBatch, useDeleteAllTopics, useCreateTopic } from '../hooks/useTopics'
 import { BlockSelect } from '../components/BlockSelect'
@@ -285,6 +286,9 @@ function TopicRow({ topic, expanded, onToggle }: {
                   label="Veces en simulacro"
                   value={topic.mock_exam_count > 0 ? topic.mock_exam_count : '—'}
                 />
+              </div>
+              <div className="mt-5 pt-4 border-t border-outline-variant/20">
+                <ForgettingCurve topicId={topic.topic_id} className="max-w-md" />
               </div>
               <div className="mt-5 pt-4 border-t border-outline-variant/20">
                 <p className="text-xs text-on-surface-variant mb-1.5">Importancia</p>
