@@ -47,6 +47,7 @@ class TestService
         if ($questionIds === []) {
             return (match ($mode) {
                 'failed' => 'No tienes preguntas falladas pendientes',
+                'review' => 'No tienes preguntas falladas ni temas pendientes de repaso',
                 'topics' => 'No hay preguntas para esa selección',
                 'exam'   => 'No tienes preguntas en los bloques del reparto',
                 default  => 'Aún no tienes preguntas en tu banco',
@@ -93,7 +94,7 @@ class TestService
         ];
     }
 
-    // Preguntas que pueden salir en un test de los modos full/topics/failed. Devuelve el builder
+    // Preguntas que pueden salir en un test de los modos full/topics/failed/review. Devuelve el builder
     // (select q.id) o un mensaje de error si el filtro no es válido.
     private function candidates(int $userId, ?array $exam, string $mode, array $data): BaseBuilder|string
     {
@@ -108,7 +109,7 @@ class TestService
             || array_key_exists('category_ids', $data)
             || array_key_exists('include_untagged', $data);
 
-        if ($mode === 'topics' || ($mode === 'failed' && $hasFilter)) {
+        if ($mode === 'topics' || (in_array($mode, ['failed', 'review'], true) && $hasFilter)) {
             $topicIds        = array_map('intval', (array) ($data['topic_ids'] ?? []));
             $categoryIds     = array_map('intval', (array) ($data['category_ids'] ?? []));
             $includeUntagged = ! empty($data['include_untagged']);
@@ -149,12 +150,24 @@ class TestService
             $builder->groupEnd();
         }
 
-        if ($mode === 'failed') {
-            // Preguntas cuya última respuesta (en un test completado) fue fallo o blanco
-            $builder->where("(SELECT taa.result FROM test_attempt_answers taa
+        // Preguntas cuya última respuesta (en un test completado) fue fallo o blanco
+        $lastFailed = "(SELECT taa.result FROM test_attempt_answers taa
                 JOIN test_attempts ta ON ta.id = taa.test_attempt_id
                 WHERE taa.question_id = q.id AND ta.status = 'completed' AND taa.result IS NOT NULL
-                ORDER BY ta.completed_at DESC, taa.id DESC LIMIT 1) IN ('wrong', 'blank')", null, false);
+                ORDER BY ta.completed_at DESC, taa.id DESC LIMIT 1) IN ('wrong', 'blank')";
+
+        if ($mode === 'failed') {
+            $builder->where($lastFailed, null, false);
+        }
+
+        // Repaso inteligente: las falladas y las de temas ya estudiados cuyo repaso toca (o está vencido)
+        if ($mode === 'review') {
+            $builder->groupStart()
+                ->where($lastFailed, null, false)
+                ->orWhere("q.topic_id IN (SELECT ut.topic_id FROM user_topics ut
+                    WHERE ut.user_id = " . $userId . " AND ut.status <> 'not_started'
+                    AND ut.next_review_at IS NOT NULL AND ut.next_review_at <= NOW())", null, false)
+                ->groupEnd();
         }
 
         return $builder;
