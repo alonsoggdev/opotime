@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ActiveSession } from '../store/appStore'
 import { useAppStore } from '../store/appStore'
+import { useTicker } from '../hooks/useTicker'
+import { notificationPermission, notify, requestNotificationPermission } from '../utils/notifications'
+import type { NotifyPermission } from '../utils/notifications'
 
 interface Props {
   session: ActiveSession
@@ -65,27 +68,24 @@ const PHASE_BANNERS: Record<PomodoroPhase['type'], string> = {
   long_break:  '🎉 ¡Ciclo completado! Descansa bien.',
 }
 
+// Texto de la notificación de navegador al empezar cada fase
+const PHASE_NOTIFICATIONS: Record<PomodoroPhase['type'], { title: string; body: string }> = {
+  work:        { title: '💪 Vuelta al estudio', body: 'El descanso ha terminado. Empieza un nuevo periodo de estudio.' },
+  short_break: { title: '😌 Hora de descansar', body: 'Has terminado el periodo de estudio. Descanso corto de 5 minutos.' },
+  long_break:  { title: '🎉 Ciclo completado', body: 'Has hecho 4 periodos de estudio. Descanso largo de 30 minutos.' },
+}
+
 export function StudyTimer({ session, isPaused, onFinish, onDiscard }: Props) {
-  const [elapsed, setElapsed] = useState(() =>
-    Math.floor((Date.now() - toUTCMs(session.startedAt)) / 1000),
-  )
-  const intervalRef   = useRef<ReturnType<typeof setInterval> | null>(null)
+  const now = useTicker(!isPaused)
+  const [permission, setPermission] = useState<NotifyPermission>(notificationPermission)
   const prevPhaseRef  = useRef<number | null>(null)
   const bannerTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [banner, setBanner] = useState<string | null>(null)
 
   const { advancePomodoroOffset } = useAppStore()
 
-  useEffect(() => {
-    if (isPaused) {
-      if (intervalRef.current) clearInterval(intervalRef.current)
-      return
-    }
-    intervalRef.current = setInterval(() => {
-      setElapsed(Math.floor((Date.now() - toUTCMs(session.startedAt)) / 1000))
-    }, 1000)
-    return () => { if (intervalRef.current) clearInterval(intervalRef.current) }
-  }, [isPaused, session.startedAt])
+  // El tiempo se calcula siempre desde la hora de inicio, así no se desfasa aunque se frene el reloj
+  const elapsed = Math.max(0, Math.floor((now - toUTCMs(session.startedAt)) / 1000))
 
   const pomodoroElapsed = elapsed + (session.pomodoroOffset ?? 0)
   const pomodoro = session.pomodoroEnabled ? getPomodoroPhase(pomodoroElapsed) : null
@@ -101,6 +101,8 @@ export function StudyTimer({ session, isPaused, onFinish, onDiscard }: Props) {
     const idx = pomodoro.phaseIndex
     if (prevPhaseRef.current !== null && prevPhaseRef.current !== idx) {
       setBanner(PHASE_BANNERS[pomodoro.phase.type])
+      const n = PHASE_NOTIFICATIONS[pomodoro.phase.type]
+      notify(n.title, n.body)
       if (bannerTimeout.current) clearTimeout(bannerTimeout.current)
       bannerTimeout.current = setTimeout(() => setBanner(null), 5000)
     }
@@ -178,6 +180,23 @@ export function StudyTimer({ session, isPaused, onFinish, onDiscard }: Props) {
               </span>
             )}
           </div>
+
+          {pomodoro && (permission === 'default' || permission === 'denied') && (
+            <div className="mb-3 rounded-lg bg-surface-container px-3 py-2 text-xs text-on-surface-variant flex items-center gap-2">
+              <span className="material-symbols-outlined text-base shrink-0">notifications_off</span>
+              {permission === 'default' ? (
+                <button
+                  type="button"
+                  className="text-left text-primary font-semibold hover:underline underline-offset-2"
+                  onClick={() => { void requestNotificationPermission().then(setPermission) }}
+                >
+                  Activa los avisos de cambio de fase
+                </button>
+              ) : (
+                <span>Avisos bloqueados: permítelos en los ajustes del sitio del navegador.</span>
+              )}
+            </div>
+          )}
 
           {/* Buttons */}
           <div className="space-y-2">

@@ -289,7 +289,7 @@ export interface TestBlockGroup {
   count: number
 }
 
-export type TestMode = 'full' | 'topics' | 'failed' | 'exam'
+export type TestMode = 'full' | 'topics' | 'failed' | 'review' | 'exam'
 export type AnswerResult = 'correct' | 'wrong' | 'blank'
 
 export interface TestAttempt {

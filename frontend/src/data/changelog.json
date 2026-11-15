@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.2",
+    "date": "Noviembre 2026",
+    "description": "El temporizador de estudio ahora te acompaña en todas las pantallas y, con el pomodoro, te avisa con una notificación del navegador al pasar de estudio a descanso y al revés. Nuevo mapa de calor de tu constancia en «Hoy», curva del olvido en cada tema, botones para añadir o quitar temas del plan según el SM-2 y nuevos tests de «Solo falladas» y «Falladas + por olvidar»."
+  },
+  {
     "version": "2.1",
     "date": "Noviembre 2026",
     "description": "Te presentamos a Oppy, tu mascota de estudio. Después de cada test te dice en qué temas y preguntas fallas más y te propone un test de repaso. Además, puedes conectar tu propio Claude o ChatGPT a OpoTime (en Ajustes → Oppy e IA) para que analice tus fallos y te deje recomendaciones, o usar tu clave de API para hablar con Oppy dentro de la app."

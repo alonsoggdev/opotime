@@ -44,6 +44,7 @@ const MODE_LABEL: Record<TestMode, string> = {
   full: 'Todo el temario',
   topics: 'Temas elegidos',
   failed: 'Falladas',
+  review: 'Falladas + por olvidar',
 }
 
 // Respuestas y fin del temporizador de un test en curso: se guardan en el navegador
@@ -84,11 +85,20 @@ function clearProgress(testId: number) {
 type View =
   | { state: 'list' }
   // presetTopicIds: temas ya marcados (test de repaso que propone Oppy)
-  | { state: 'config'; presetTopicIds?: number[] }
+  | { state: 'config'; presetTopicIds?: number[]; presetSet?: QuestionSet }
   | { state: 'active'; detail: TestDetail; endsAt: number | null }
   | { state: 'results'; detail: TestDetail }
 
 // ─── Configuración de un nuevo test ───────────────────────────────────────────
+
+// Qué preguntas entran: las de los temas elegidos, solo las falladas, o falladas + las de temas que toca repasar
+type QuestionSet = 'all' | 'failed' | 'review'
+
+const QUESTION_SETS: { value: QuestionSet; label: string; description: string }[] = [
+  { value: 'all', label: 'Todas', description: 'Cualquier pregunta de los temas elegidos' },
+  { value: 'failed', label: 'Solo falladas', description: 'Las que fallaste o dejaste en blanco la última vez' },
+  { value: 'review', label: 'Falladas + por olvidar', description: 'Además, preguntas de temas cuyo repaso toca ya' },
+]
 
 function ConfigStep({
   topics,
@@ -97,6 +107,7 @@ function ConfigStep({
   examDuration,
   distribution,
   presetTopicIds,
+  presetSet,
   onStart,
   onCancel,
 }: {
@@ -108,6 +119,7 @@ function ConfigStep({
   // Reparto por bloques del examen real (vacío si no hay)
   distribution: TestBlockGroup[]
   presetTopicIds?: number[]
+  presetSet?: QuestionSet
   onStart: (detail: TestDetail, endsAt: number | null) => void
   onCancel: () => void
 }) {
@@ -119,7 +131,10 @@ function ConfigStep({
     new Set(preset.length > 0 ? preset : topics.map((t) => Number(t.topic_id))),
   )
   const [includeUntagged, setIncludeUntagged] = useState(preset.length === 0)
-  const [onlyFailed, setOnlyFailed] = useState(false)
+  const [questionSet, setQuestionSet] = useState<QuestionSet>(presetSet ?? 'all')
+  const onlyFailed = questionSet === 'failed'
+  // Falladas y por olvidar solo las conoce el servidor
+  const serverSet = questionSet !== 'all'
   // Por defecto, las mismas preguntas y el mismo tiempo que el examen real
   const [count, setCount] = useState(() => String(examQuestions ?? 20))
   const [timed, setTimed] = useState(examDuration !== null)
@@ -157,17 +172,16 @@ function ConfigStep({
 
   // Filtro de preguntas del test, tal como lo recibe el servidor
   const filter = {
-    mode: (onlyFailed ? 'failed' : everything ? 'full' : 'topics') as TestMode,
+    mode: (questionSet !== 'all' ? questionSet : everything ? 'full' : 'topics') as TestMode,
     exam_id: examId ?? undefined,
     // Sin filtro si entra todo el banco
     ...(everything ? {} : { topic_ids: [...selected].sort((a, b) => a - b), category_ids: fullBlocks, include_untagged: includeUntagged }),
   }
-  // Las falladas solo las conoce el servidor
-  const failedQuery = useAvailableQuestions(filter, onlyFailed && !asExam && !nothing)
+  const failedQuery = useAvailableQuestions(filter, serverSet && !asExam && !nothing)
 
   // Preguntas disponibles con la selección actual
   const available = useMemo(() => {
-    if (onlyFailed) return failedQuery.data ?? null
+    if (serverSet) return failedQuery.data ?? null
     // Sin tema: las de esta prueba y las que no son de ninguna
     const ownUntagged = (q: (typeof questions)[number]) => !q.exam_id || examId === null || Number(q.exam_id) === examId
     // Todo: preguntas del temario de la prueba y las suyas sin tema
@@ -178,7 +192,7 @@ function ConfigStep({
       if (q.category_id) return blocks.has(Number(q.category_id))
       return includeUntagged && ownUntagged(q)
     }).length
-  }, [onlyFailed, failedQuery.data, everything, questions, topics, selected, fullBlocks, includeUntagged, examId])
+  }, [serverSet, failedQuery.data, everything, questions, topics, selected, fullBlocks, includeUntagged, examId])
 
   // Reparto del examen real: preguntas disponibles en cada grupo de bloques.
   // El bloque de una pregunta es el suyo o, si no tiene, el de su tema.
@@ -316,13 +330,27 @@ function ConfigStep({
             }
           />
 
-          <label className="flex items-start gap-3 rounded-xl border border-outline-variant/60 px-4 py-3 cursor-pointer hover:bg-surface-container-low select-none">
-            <input type="checkbox" checked={onlyFailed} onChange={() => setOnlyFailed(!onlyFailed)} className="mt-0.5 w-4 h-4 accent-primary shrink-0" />
-            <span>
-              <span className="block text-sm font-semibold text-on-surface">Solo preguntas falladas</span>
-              <span className="block text-xs text-on-surface-variant">Las que fallaste o dejaste en blanco la última vez que te salieron</span>
-            </span>
-          </label>
+          <div className="space-y-1.5">
+            <p className="text-sm font-semibold text-on-surface">Qué preguntas entran</p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {QUESTION_SETS.map((opt) => {
+                const active = questionSet === opt.value
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setQuestionSet(opt.value)}
+                    className={`text-left rounded-xl border px-3 py-3 transition-all active:scale-[0.98] ${
+                      active ? 'border-primary bg-primary/5' : 'border-outline-variant/60 hover:bg-surface-container-low'
+                    }`}
+                  >
+                    <span className={`block text-sm font-semibold ${active ? 'text-primary' : 'text-on-surface'}`}>{opt.label}</span>
+                    <span className="block text-xs text-on-surface-variant leading-snug">{opt.description}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
         </>
       )}
 
@@ -337,12 +365,12 @@ function ConfigStep({
             onChange={(e) => setCount(e.target.value)}
             className={`w-full bg-surface border border-outline-variant rounded-xl px-4 py-2.5 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary ${asExam ? 'opacity-60 cursor-not-allowed' : ''}`}
           />
-          {!asExam && onlyFailed && available === null && !nothing && (
+          {!asExam && serverSet && available === null && !nothing && (
             <p className="text-xs text-on-surface-variant">Calculando preguntas disponibles…</p>
           )}
           {!asExam && available !== null && (
             <p className={`text-xs ${available === 0 ? 'text-error' : 'text-on-surface-variant'}`}>
-              {available} {onlyFailed ? 'falladas ' : ''}disponibles con estos filtros{countNum > available && available > 0 ? ` · se usarán ${available}` : ''}
+              {available} {onlyFailed ? 'falladas ' : questionSet === 'review' ? 'para repasar ' : ''}disponibles con estos filtros{countNum > available && available > 0 ? ` · se usarán ${available}` : ''}
             </p>
           )}
         </div>
@@ -1105,6 +1133,7 @@ export function Tests() {
         examDuration={examDuration}
         distribution={parseDistribution(exam?.test_block_distribution)}
         presetTopicIds={view.presetTopicIds}
+        presetSet={view.presetSet}
         onStart={(detail, endsAt) => setView({ state: 'active', detail, endsAt })}
         onCancel={() => setView({ state: 'list' })}
       />
@@ -1163,6 +1192,28 @@ export function Tests() {
 
       {tab === 'tests' && (
         <ExamSelector exams={testExams} value={exam?.id ?? null} onChange={setExamId} className="mb-4" />
+      )}
+
+      {tab === 'tests' && questions.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">
+          {([
+            { set: 'failed' as const, icon: 'error', label: 'Test de falladas', description: 'Solo las preguntas que fallaste' },
+            { set: 'review' as const, icon: 'psychology', label: 'Repaso inteligente', description: 'Falladas + temas a punto de olvidarse' },
+          ]).map((q) => (
+            <button
+              key={q.set}
+              type="button"
+              onClick={() => setView({ state: 'config', presetSet: q.set })}
+              className="flex items-center gap-3 text-left rounded-xl border border-outline-variant/60 px-4 py-3 hover:bg-surface-container-low transition-all active:scale-[0.98]"
+            >
+              <span className="material-symbols-outlined text-primary">{q.icon}</span>
+              <span>
+                <span className="block text-sm font-semibold text-on-surface">{q.label}</span>
+                <span className="block text-xs text-on-surface-variant">{q.description}</span>
+              </span>
+            </button>
+          ))}
+        </div>
       )}
 
       {openError && (
