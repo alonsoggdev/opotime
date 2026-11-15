@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useReviewHistory } from '../hooks/useStudySession'
 import { buildForgettingCurve } from '../utils/forgetting'
 
@@ -11,9 +11,30 @@ function fmt(ms: number) {
 }
 
 // Curva del olvido de un tema: retención estimada desde su primer repaso hasta hoy.
-export function ForgettingCurve({ topicId, className = '' }: { topicId: number; className?: string }) {
+export function ForgettingCurve({ topicId, className = '', compact = false, collapsible = false }: {
+  topicId: number
+  className?: string
+  // Versión pequeña (menos ancho y sin texto de ayuda)
+  compact?: boolean
+  // Va dentro de un desplegable, cerrado por defecto
+  collapsible?: boolean
+}) {
+  const [open, setOpen] = useState(!collapsible)
   const { data: history, isLoading } = useReviewHistory()
   const curve = useMemo(() => buildForgettingCurve(history?.[topicId] ?? []), [history, topicId])
+
+  if (collapsible && !open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className={`inline-flex items-center gap-1 text-xs font-semibold text-on-surface-variant hover:text-primary transition-colors ${className}`}
+      >
+        <span className="material-symbols-outlined text-base">expand_more</span>
+        Curva del olvido
+      </button>
+    )
+  }
 
   if (isLoading) {
     return <div className={`h-24 rounded-xl bg-surface-container animate-pulse ${className}`} />
@@ -34,9 +55,20 @@ export function ForgettingCurve({ topicId, className = '' }: { topicId: number; 
   const level = pct >= 80 ? 'text-primary' : pct >= 60 ? 'text-tertiary' : 'text-error'
 
   return (
-    <div className={className}>
+    <div className={`${compact ? 'max-w-[15rem]' : ''} ${className}`}>
       <div className="flex items-baseline justify-between mb-1">
-        <p className="text-xs font-semibold text-on-surface-variant">Curva del olvido</p>
+        {collapsible ? (
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-on-surface-variant hover:text-primary transition-colors"
+          >
+            <span className="material-symbols-outlined text-base">expand_less</span>
+            Curva del olvido
+          </button>
+        ) : (
+          <p className="text-xs font-semibold text-on-surface-variant">Curva del olvido</p>
+        )}
         <p className="text-xs text-on-surface-variant">
           Recuerdo estimado hoy: <span className={`font-bold ${level}`}>{pct} %</span>
         </p>
@@ -63,9 +95,9 @@ export function ForgettingCurve({ topicId, className = '' }: { topicId: number; 
         <text x={PAD.left} y={H - 6} fontSize="8" className="fill-on-surface-variant">{fmt(curve.start)}</text>
         <text x={W - PAD.right} y={H - 6} fontSize="8" textAnchor="end" className="fill-on-surface-variant">Hoy</text>
       </svg>
-      <p className="text-[10px] text-on-surface-variant/80 leading-snug">
+      {!compact && <p className="text-[10px] text-on-surface-variant/80 leading-snug">
         Estimación a partir de tus repasos. Los puntos son repasos; los rojos, notas por debajo del aprobado.
-      </p>
+      </p>}
     </div>
   )
 }

@@ -1185,7 +1185,7 @@ function CompletedTopicCard({ topic, score, showBlocks, isAcademia }: { topic: U
         )}
         </div>
         <div className="px-6 pb-5">
-          <ForgettingCurve topicId={topic.topic_id} />
+          <ForgettingCurve topicId={topic.topic_id} collapsible compact />
         </div>
       </div>
     </div>
@@ -1235,7 +1235,7 @@ function TopicPlanCard({ topic, onStudy, showBlocks, examNames }: {
         </button>
       </div>
       <div className="px-6 pb-5">
-        <ForgettingCurve topicId={topic.topic_id} />
+        <ForgettingCurve topicId={topic.topic_id} collapsible compact />
       </div>
       </div>
     </div>
@@ -1558,23 +1558,13 @@ function MainDashboard({
             </span>
 
             <div className="ml-auto flex items-center gap-2">
-              {/* Botón personalizar plan */}
-              <button
-                type="button"
-                onClick={onCustomizePlan}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest active:scale-[0.97] transition-all"
-              >
-                <span className="material-symbols-outlined text-sm">edit_calendar</span>
-                Cambiar plan
-              </button>
-
               {/* Añadir / quitar el tema más óptimo según el SM-2 */}
               <button
                 type="button"
                 onClick={onAddTopic}
                 disabled={!canAddMore}
                 title="Añade al plan el tema más urgente según el SM-2"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <span className="material-symbols-outlined text-sm">add</span>
                 Añadir tema
@@ -1584,10 +1574,20 @@ function MainDashboard({
                 onClick={onRemoveTopic}
                 disabled={!canRemove}
                 title="Quita del plan el tema pendiente menos urgente según el SM-2"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-red-600 text-white hover:bg-red-700 active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <span className="material-symbols-outlined text-sm">remove</span>
                 Quitar tema
+              </button>
+
+              {/* Botón personalizar plan */}
+              <button
+                type="button"
+                onClick={onCustomizePlan}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest active:scale-[0.97] transition-all"
+              >
+                <span className="material-symbols-outlined text-sm">edit_calendar</span>
+                Cambiar plan
               </button>
 
               {/* Botón vistos en la academia */}
