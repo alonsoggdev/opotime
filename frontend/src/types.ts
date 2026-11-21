@@ -353,7 +353,18 @@ export interface AccuracyStat {
   correct: number
 }
 
+// Versión ligera de una pregunta (sin enunciado ni opciones) para contar por tema/bloque
+export interface QuestionSummary {
+  id: number
+  exam_id: number | string | null
+  topic_id: number | null
+  category_id: number | null
+  category_name: string | null
+}
+
 export interface TestStats {
+  // Resumen de todos los tests corregidos (el historial va paginado)
+  summary?: { completed: number; last_score: number | null; avg_last5: number | null }
   by_topic: (AccuracyStat & { topic_id: number; topic_title: string | null; topic_number: number | null })[]
   by_category: (AccuracyStat & { category_id: number; category_name: string | null })[]
   untagged: AccuracyStat

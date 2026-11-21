@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { fetchTests, fetchAvailableQuestions, createTest, completeTest, deleteTest } from '../services/tests'
 import type { AvailableTestsPayload, CompleteTestPayload, CreateTestPayload } from '../services/tests'
 import { QUESTIONS_KEY } from './useQuestions'
@@ -6,10 +6,13 @@ import { TOPICS_KEY } from './useTopics'
 
 export const TESTS_KEY = ['tests'] as const
 
+// Historial paginado; las estadísticas llegan con la primera página
 export function useTests() {
-  return useQuery({
-    queryKey: TESTS_KEY,
-    queryFn: fetchTests,
+  return useInfiniteQuery({
+    queryKey: [...TESTS_KEY, 'list'],
+    queryFn: ({ pageParam }) => fetchTests(pageParam),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.has_more ? last.page + 1 : undefined),
   })
 }
 

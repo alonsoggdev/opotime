@@ -18,8 +18,19 @@ export interface CompleteTestPayload {
   answers: { question_id: number; option_ids: number[]; possible_option_ids: number[] }[]
 }
 
-export async function fetchTests(): Promise<{ tests: TestAttempt[]; total: number; stats: TestStats }> {
-  return apiFetch('/tests')
+export const TESTS_PAGE_SIZE = 20
+
+export interface TestsPage {
+  tests: TestAttempt[]
+  total: number
+  page: number
+  has_more: boolean
+  // Solo en la primera página
+  stats: TestStats | null
+}
+
+export async function fetchTests(page: number): Promise<TestsPage> {
+  return apiFetch(`/tests?page=${page}&per_page=${TESTS_PAGE_SIZE}`)
 }
 
 export async function fetchTest(id: number): Promise<TestDetail> {

@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { ChangeEvent, FormEvent, ReactNode } from 'react'
 import { useTopics } from '../hooks/useTopics'
 import {
-  useQuestions, useCreateQuestion, useUpdateQuestion, useDeleteQuestion,
+  useQuestions, useQuestionsPage, useCreateQuestion, useUpdateQuestion, useDeleteQuestion,
   useDeleteQuestionsBatch, useAssignQuestions, useImportQuestions,
 } from '../hooks/useQuestions'
 import { BlockSelect } from './BlockSelect'
@@ -495,7 +495,8 @@ function QuestionCard({
 // ─── Componente principal ─────────────────────────────────────────────────────
 
 export function QuestionBank({ defaultOptions, examId = null }: { defaultOptions: number; examId?: number | null }) {
-  const { data: questions = [], isLoading } = useQuestions()
+  // Resumen ligero de todo el banco (contadores y bloques); el listado se pide paginado
+  const { data: summary = [] } = useQuestions()
   const { data: topicsData } = useTopics()
   const topics = useMemo(() => topicsData?.topics ?? [], [topicsData])
   const deleteOne = useDeleteQuestion()
@@ -503,38 +504,31 @@ export function QuestionBank({ defaultOptions, examId = null }: { defaultOptions
 
   const [filter, setFilter] = useState<Filter>('all')
   const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [editing, setEditing] = useState<Question | 'new' | null>(null)
   const [showImport, setShowImport] = useState(false)
   const [showAssign, setShowAssign] = useState(false)
 
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search.trim()), 300)
+    return () => clearTimeout(t)
+  }, [search])
+
+  const { data: pages, isLoading, isFetching, hasNextPage, fetchNextPage, isFetchingNextPage } = useQuestionsPage(filter, debouncedSearch)
+  const visible = useMemo(() => pages?.pages.flatMap((p) => p.questions) ?? [], [pages])
+  const matching = pages?.pages[0]?.total ?? 0
+  const total = summary.length
+
   // Bloques que usan los temas del usuario o las propias preguntas
   const blocks = useMemo(() => {
     const map = new Map<number, string>()
     topics.forEach((t) => { if (t.category_id && t.category) map.set(Number(t.category_id), t.category) })
-    questions.forEach((q) => { if (!q.topic_id && q.category_id && q.category_name) map.set(Number(q.category_id), q.category_name) })
+    summary.forEach((q) => { if (!q.topic_id && q.category_id && q.category_name) map.set(Number(q.category_id), q.category_name) })
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]))
-  }, [topics, questions])
+  }, [topics, summary])
 
-  const topicBlock = useMemo(() => new Map(topics.map((t) => [Number(t.topic_id), t.category_id])), [topics])
-
-  const untaggedCount = questions.filter((q) => !q.topic_id && !q.category_id).length
-
-  const visible = questions.filter((q) => {
-    if (filter === 'untagged' && (q.topic_id || q.category_id)) return false
-    if (filter.startsWith('topic:') && Number(q.topic_id) !== Number(filter.slice(6))) return false
-    if (filter.startsWith('block:')) {
-      const blockId = Number(filter.slice(6))
-      const qBlock = q.topic_id ? topicBlock.get(Number(q.topic_id)) : q.category_id
-      if (Number(qBlock) !== blockId) return false
-    }
-    if (search.trim()) {
-      const needle = search.trim().toLowerCase()
-      const haystack = (q.statement + ' ' + q.options.map((o) => o.text).join(' ')).toLowerCase()
-      if (!haystack.includes(needle)) return false
-    }
-    return true
-  })
+  const untaggedCount = summary.filter((q) => !q.topic_id && !q.category_id).length
 
   const allVisibleSelected = visible.length > 0 && visible.every((q) => selected.has(Number(q.id)))
 
@@ -575,7 +569,7 @@ export function QuestionBank({ defaultOptions, examId = null }: { defaultOptions
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-sm text-on-surface-variant flex-1 min-w-[10rem]">
-          {questions.length} {questions.length === 1 ? 'pregunta' : 'preguntas'} en tu banco
+          {total} {total === 1 ? 'pregunta' : 'preguntas'} en tu banco
         </p>
         <button
           type="button"
@@ -611,7 +605,7 @@ export function QuestionBank({ defaultOptions, examId = null }: { defaultOptions
         </button>
       )}
 
-      {questions.length > 0 && (
+      {total > 0 && (
         <div className="flex flex-col sm:flex-row gap-2">
           <div className="relative flex-1">
             <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline text-lg pointer-events-none">search</span>
@@ -659,7 +653,7 @@ export function QuestionBank({ defaultOptions, examId = null }: { defaultOptions
         </div>
       )}
 
-      {questions.length === 0 ? (
+      {total === 0 ? (
         <div className="flex flex-col items-center py-16 text-center">
           <span className="material-symbols-outlined text-7xl text-primary/20 mb-4">help_center</span>
           <p className="text-lg font-bold text-on-surface">Tu banco de preguntas está vacío</p>
@@ -668,7 +662,7 @@ export function QuestionBank({ defaultOptions, examId = null }: { defaultOptions
           </p>
         </div>
       ) : visible.length === 0 ? (
-        <p className="text-sm text-on-surface-variant text-center py-10">No hay preguntas con ese filtro.</p>
+        <p className="text-sm text-on-surface-variant text-center py-10">{isFetching ? 'Buscando…' : 'No hay preguntas con ese filtro.'}</p>
       ) : (
         <>
           <button type="button" onClick={toggleAllVisible} className="text-xs font-semibold text-primary hover:underline">
@@ -686,6 +680,16 @@ export function QuestionBank({ defaultOptions, examId = null }: { defaultOptions
               />
             ))}
           </div>
+          {hasNextPage && (
+            <button
+              type="button"
+              onClick={() => void fetchNextPage()}
+              disabled={isFetchingNextPage}
+              className="w-full py-2.5 rounded-xl text-sm font-semibold bg-surface-container text-on-surface hover:bg-surface-container-high disabled:opacity-50"
+            >
+              {isFetchingNextPage ? 'Cargando…' : `Cargar más (${visible.length} de ${matching})`}
+            </button>
+          )}
         </>
       )}
 
