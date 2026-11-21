@@ -512,6 +512,27 @@ function ActiveStep({
     })
   }
 
+  // Atajos de teclado: 1-9 marcan la opción A, B, C… y las flechas cambian de pregunta.
+  // Sin lista de dependencias a propósito: el manejador usa siempre el estado del último render.
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (confirming || timeUp || e.ctrlKey || e.metaKey || e.altKey) return
+      const el = e.target as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
+
+      if (e.key === 'ArrowRight') {
+        if (index < questions.length - 1) { e.preventDefault(); setIndex(index + 1) }
+      } else if (e.key === 'ArrowLeft') {
+        if (index > 0) { e.preventDefault(); setIndex(index - 1) }
+      } else if (/^[1-9]$/.test(e.key)) {
+        const option = q.options[Number(e.key) - 1]
+        if (option) { e.preventDefault(); choose(Number(option.id)) }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  })
+
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 space-y-5">
       {/* Barra superior */}
@@ -596,6 +617,10 @@ function ActiveStep({
           </p>
         )}
       </div>
+
+      <p className="hidden sm:block text-xs text-on-surface-variant text-center">
+        Teclado: <kbd className="font-semibold">1</kbd>–<kbd className="font-semibold">{Math.min(q.options.length, 9)}</kbd> para responder · <kbd className="font-semibold">←</kbd> <kbd className="font-semibold">→</kbd> para cambiar de pregunta
+      </p>
 
       {/* Navegación */}
       <div className="flex items-center gap-2">
