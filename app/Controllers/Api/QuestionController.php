@@ -19,13 +19,37 @@ class QuestionController extends BaseController
 
     private const MAX_IMPORT  = \App\Services\QuestionService::MAX_IMPORT;
 
-    // GET /api/questions
+    // GET /api/questions?page=1&per_page=50&filter=all|untagged|topic:ID|block:ID&search=texto
     public function index(): ResponseInterface
     {
-        $userId    = (int) $this->request->user['id'];
-        $questions = (new QuestionModel())->findForUser($userId);
+        $userId  = (int) $this->request->user['id'];
+        $model   = new QuestionModel();
+        $filters = [
+            'filter' => (string) $this->request->getGet('filter'),
+            'search' => (string) $this->request->getGet('search'),
+        ];
 
-        return $this->respond(['questions' => $questions, 'total' => count($questions)]);
+        $perPage = max(1, min(200, (int) ($this->request->getGet('per_page') ?: 50)));
+        $page    = max(1, (int) ($this->request->getGet('page') ?: 1));
+        $total   = $model->countForUser($userId, $filters);
+        $items   = $model->findForUser($userId, null, $filters, $perPage, ($page - 1) * $perPage);
+
+        return $this->respond([
+            'questions' => $items,
+            'total'     => $total,
+            'page'      => $page,
+            'per_page'  => $perPage,
+            'has_more'  => $page * $perPage < $total,
+        ]);
+    }
+
+    // GET /api/questions/summary — todo el banco en versión ligera (ids, tema, bloque) para contar
+    public function summary(): ResponseInterface
+    {
+        $userId = (int) $this->request->user['id'];
+        $items  = (new QuestionModel())->summaryForUser($userId);
+
+        return $this->respond(['questions' => $items, 'total' => count($items)]);
     }
 
     // POST /api/questions
