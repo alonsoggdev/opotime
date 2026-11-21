@@ -512,7 +512,8 @@ function ActiveStep({
     })
   }
 
-  // Atajos de teclado: 1-9 marcan la opción A, B, C… y las flechas cambian de pregunta.
+  // Atajos de teclado: 1-9 marcan la opción A, B, C… · Mayús + 1-9 la marcan como duda · las flechas cambian de pregunta.
+  // Se lee e.code (no e.key) porque con Mayús la tecla 1 escribe «!» y depende de la distribución del teclado.
   // Sin lista de dependencias a propósito: el manejador usa siempre el estado del último render.
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -520,13 +521,24 @@ function ActiveStep({
       const el = e.target as HTMLElement | null
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
 
-      if (e.key === 'ArrowRight') {
+      if (e.code === 'ArrowRight') {
         if (index < questions.length - 1) { e.preventDefault(); setIndex(index + 1) }
-      } else if (e.key === 'ArrowLeft') {
+        return
+      }
+      if (e.code === 'ArrowLeft') {
         if (index > 0) { e.preventDefault(); setIndex(index - 1) }
-      } else if (/^[1-9]$/.test(e.key)) {
-        const option = q.options[Number(e.key) - 1]
-        if (option) { e.preventDefault(); choose(Number(option.id)) }
+        return
+      }
+
+      const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)
+      const option = digit ? q.options[Number(digit[1]) - 1] : undefined
+      if (!option) return
+      e.preventDefault()
+      if (e.shiftKey) {
+        // Duda: no se puede dudar de la opción que ya está marcada como respuesta
+        if (!selected.includes(Number(option.id))) togglePossible(Number(option.id))
+      } else {
+        choose(Number(option.id))
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -619,7 +631,7 @@ function ActiveStep({
       </div>
 
       <p className="hidden sm:block text-xs text-on-surface-variant text-center">
-        Teclado: <kbd className="font-semibold">1</kbd>–<kbd className="font-semibold">{Math.min(q.options.length, 9)}</kbd> para responder · <kbd className="font-semibold">←</kbd> <kbd className="font-semibold">→</kbd> para cambiar de pregunta
+        Teclado: <kbd className="font-semibold">1</kbd>–<kbd className="font-semibold">{Math.min(q.options.length, 9)}</kbd> responder · <kbd className="font-semibold">Mayús</kbd> + número marcar duda · <kbd className="font-semibold">←</kbd> <kbd className="font-semibold">→</kbd> cambiar de pregunta
       </p>
 
       {/* Navegación */}
