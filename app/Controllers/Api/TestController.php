@@ -16,16 +16,23 @@ class TestController extends BaseController
 
     protected $format = 'json';
 
-    // GET /api/tests — historial de simulacros + estadísticas de aciertos por tema y bloque
+    // GET /api/tests?page=1&per_page=20 — historial paginado de simulacros + estadísticas de aciertos
     public function index(): ResponseInterface
     {
-        $userId   = (int) $this->request->user['id'];
-        $attempts = (new TestAttemptModel())->findForUser($userId);
+        $userId  = (int) $this->request->user['id'];
+        $model   = new TestAttemptModel();
+        $perPage = max(1, min(100, (int) ($this->request->getGet('per_page') ?: 20)));
+        $page    = max(1, (int) ($this->request->getGet('page') ?: 1));
+        $total   = $model->where('user_id', $userId)->countAllResults();
+        $items   = $model->findForUser($userId, $perPage, ($page - 1) * $perPage);
 
         return $this->respond([
-            'tests' => $attempts,
-            'total' => count($attempts),
-            'stats' => $this->stats($userId),
+            'tests'    => $items,
+            'total'    => $total,
+            'page'     => $page,
+            'per_page' => $perPage,
+            'has_more' => $page * $perPage < $total,
+            'stats'    => $page === 1 ? $this->stats($userId) : null,
         ]);
     }
 
@@ -179,30 +186,71 @@ class TestController extends BaseController
             'by_category' => array_values($byCategory),
             'untagged'    => $untagged,
             'by_doubt'    => $this->doubtStats($userId),
+            'summary'     => $this->completedSummary($userId),
+        ];
+    }
+
+    // Tests corregidos, última nota y media de los 5 últimos (el historial va paginado)
+    private function completedSummary(int $userId): array
+    {
+        $db    = db_connect();
+        $count = (int) $db->table('test_attempts')->where('user_id', $userId)->where('status', 'completed')->countAllResults();
+        $last5 = $db->table('test_attempts')
+            ->select('score')
+            ->where('user_id', $userId)
+            ->where('status', 'completed')
+            ->orderBy('created_at', 'DESC')
+            ->orderBy('id', 'DESC')
+            ->limit(5)
+            ->get()
+            ->getResultArray();
+
+        $scores = array_map(static fn ($r) => (float) $r['score'], $last5);
+
+        return [
+            'completed'  => $count,
+            'last_score' => $scores[0] ?? null,
+            'avg_last5'  => $scores !== [] ? array_sum($scores) / count($scores) : null,
         ];
     }
 
     // % de aciertos según entre cuántas opciones se dudaba al contestar.
     // candidates = contestadas + posibles (1 = sin dudas). in_candidates cuenta las veces que
     // todas las correctas estaban entre las candidatas, aunque se eligiera mal.
+    // Las respuestas sin dudas se agregan en SQL; solo las dudadas se procesan en PHP.
     private function doubtStats(int $userId): array
     {
-        $rows = db_connect()->query(
+        $db      = db_connect();
+        $buckets = [];
+
+        $plain = $db->query(
+            "SELECT COUNT(*) AS total, COALESCE(SUM(taa.result = 'correct'), 0) AS correct
+             FROM test_attempt_answers taa
+             JOIN test_attempts ta ON ta.id = taa.test_attempt_id
+             WHERE ta.user_id = ? AND ta.status = 'completed'
+               AND taa.result IS NOT NULL AND taa.selected_option_ids IS NOT NULL
+               AND taa.possible_option_ids IS NULL",
+            [$userId],
+        )->getRowArray();
+
+        if ($plain && (int) $plain['total'] > 0) {
+            $buckets[1] = ['candidates' => 1, 'total' => (int) $plain['total'], 'correct' => (int) $plain['correct'], 'in_candidates' => 0];
+        }
+
+        $rows = $db->query(
             "SELECT taa.question_id, taa.selected_option_ids, taa.possible_option_ids, taa.result
              FROM test_attempt_answers taa
              JOIN test_attempts ta ON ta.id = taa.test_attempt_id
              WHERE ta.user_id = ? AND ta.status = 'completed'
-               AND taa.result IS NOT NULL AND taa.selected_option_ids IS NOT NULL",
+               AND taa.result IS NOT NULL AND taa.selected_option_ids IS NOT NULL
+               AND taa.possible_option_ids IS NOT NULL",
             [$userId],
         )->getResultArray();
 
         $correctByQuestion = [];
-        $doubtedIds        = array_unique(array_map(
-            static fn ($r) => (int) $r['question_id'],
-            array_filter($rows, static fn ($r) => $r['possible_option_ids'] !== null),
-        ));
+        $doubtedIds        = array_unique(array_map(static fn ($r) => (int) $r['question_id'], $rows));
         if ($doubtedIds !== []) {
-            $options = db_connect()->table('question_options')
+            $options = $db->table('question_options')
                 ->select('id, question_id')
                 ->whereIn('question_id', $doubtedIds)
                 ->where('is_correct', 1)
@@ -213,12 +261,9 @@ class TestController extends BaseController
             }
         }
 
-        $buckets = [];
         foreach ($rows as $row) {
             $selected   = array_map('intval', (array) json_decode((string) $row['selected_option_ids'], true));
-            $possible   = $row['possible_option_ids'] !== null
-                ? array_map('intval', (array) json_decode((string) $row['possible_option_ids'], true))
-                : [];
+            $possible   = array_map('intval', (array) json_decode((string) $row['possible_option_ids'], true));
             $candidates = array_unique([...$selected, ...$possible]);
             // Sin dudas cuenta como 1 aunque la pregunta tuviera varias correctas marcadas
             $n = $possible === [] ? 1 : count($candidates);

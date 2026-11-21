@@ -111,6 +111,7 @@ $routes->group('api', static function ($routes) {
 
     // Banco de preguntas tipo test
     $routes->get('questions', 'Api\QuestionController::index', ['filter' => ['auth', 'access']]);
+    $routes->get('questions/summary', 'Api\QuestionController::summary', ['filter' => ['auth', 'access']]);
     $routes->post('questions', 'Api\QuestionController::store', ['filter' => ['auth', 'access']]);
     $routes->post('questions/import', 'Api\QuestionController::import', ['filter' => ['auth', 'access']]);
     $routes->post('questions/assign', 'Api\QuestionController::assign', ['filter' => ['auth', 'access']]);

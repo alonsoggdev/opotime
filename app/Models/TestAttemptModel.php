@@ -33,12 +33,12 @@ class TestAttemptModel extends Model
         'updated_at',
     ];
 
-    public function findForUser(int $userId): array
+    public function findForUser(int $userId, ?int $limit = null, int $offset = 0): array
     {
         return $this->where('user_id', $userId)
             ->orderBy('created_at', 'DESC')
             ->orderBy('id', 'DESC')
-            ->findAll();
+            ->findAll($limit ?? 0, $offset);
     }
 
     public function findOwned(int $userId, int $id): ?array
