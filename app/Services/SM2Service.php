@@ -16,6 +16,9 @@ class SM2Service
 
     // Facilidad mínima y nota a partir de la cual la facilidad deja de bajar
     public const MIN_EASE_FACTOR   = 1.3;
+    public const MAX_EASE_FACTOR   = 2.5;
+    // Tope del intervalo: ningún tema se aleja más de este nº de días, por muy bien que vaya
+    public const MAX_INTERVAL_DAYS = 60;
     public const EASE_NEUTRAL_SCORE = 5.0;
 
     // Multiplicador del intervalo según la importancia del tema (1 = baja, 2 = media, 3 = alta).
@@ -58,10 +61,21 @@ class SM2Service
         return -(0.08 * $gap + 0.01 * $gap ** 2);
     }
 
+    // Cuánto puede crecer el intervalo con esta nota (multiplicador): 1,3 con un 6 … 2,5 con un 10.
+    // La facilidad ya no baja con notas de 5 o más, así que sin esto un 6 o un 7 multiplicaría el intervalo
+    // por ~2,5 en cada repaso (cientos de días en pocos repasos). El crecimiento sigue la nota del repaso.
+    public function growthFactor(float $score): float
+    {
+        return min(self::MAX_EASE_FACTOR, 1.3 + ($score - self::PASS_SCORE) * 0.3);
+    }
+
     // $score: nota de 0 a 10 (medios puntos)
     public function calculate(float $easeFactor, int $intervalDays, float $score, int $studyCount, ?int $importance = null): array
     {
-        $newEF = (float) max(self::MIN_EASE_FACTOR, round($easeFactor + $this->easeDelta($score), 2));
+        $newEF = (float) min(
+            self::MAX_EASE_FACTOR,
+            max(self::MIN_EASE_FACTOR, round($easeFactor + $this->easeDelta($score), 2)),
+        );
 
         if ($score >= self::PASS_SCORE) {
             // Recall exitoso — avanzar intervalo
@@ -70,7 +84,7 @@ class SM2Service
                 $studyCount === 1 => 6,
                 // Un acierto siempre alarga el intervalo al menos un día: con la facilidad baja, el redondeo
                 // de intervalo × facilidad podía dejarlo en 1 día para siempre.
-                default           => max($intervalDays + 1, (int) round($intervalDays * $newEF)),
+                default           => max($intervalDays + 1, (int) round($intervalDays * min($newEF, $this->growthFactor($score)))),
             };
             // El primer intervalo (1 día) no se toca: solo se ajustan los siguientes.
             // Un acierto siempre alarga el intervalo, aunque el factor lo reduzca.
@@ -79,6 +93,7 @@ class SM2Service
                 $adjusted    = (int) round($newInterval * $factor);
                 $newInterval = $studyCount === 1 ? max(2, $adjusted) : max($intervalDays + 1, $adjusted);
             }
+            $newInterval   = min($newInterval, self::MAX_INTERVAL_DAYS);
             $newStudyCount = $studyCount + 1;
         } else {
             // Recall fallido — reiniciar intervalo, no incrementar contador

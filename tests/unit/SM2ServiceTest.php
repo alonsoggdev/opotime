@@ -22,8 +22,8 @@ final class SM2ServiceTest extends CIUnitTestCase
     {
         $this->assertSame(1, $this->sm2->calculate(2.5, 0, 10, 0)['new_interval_days']);
         $this->assertSame(6, $this->sm2->calculate(2.5, 1, 10, 1)['new_interval_days']);
-        // 6 × 2.6 = 15.6 → 16
-        $this->assertSame(16, $this->sm2->calculate(2.5, 6, 10, 2)['new_interval_days']);
+        // 6 × 2.5 = 15
+        $this->assertSame(15, $this->sm2->calculate(2.5, 6, 10, 2)['new_interval_days']);
     }
 
     public function testMediumImportanceBehavesLikeStandard(): void
@@ -45,9 +45,9 @@ final class SM2ServiceTest extends CIUnitTestCase
         // Segundo intervalo: 6 × 0.8 = 4.8 → 5 (alta), 6 × 1.2 = 7.2 → 7 (baja)
         $this->assertSame(5, $this->sm2->calculate(2.5, 1, 10, 1, 3)['new_interval_days']);
         $this->assertSame(7, $this->sm2->calculate(2.5, 1, 10, 1, 1)['new_interval_days']);
-        // Tercero: 16 × 0.8 = 12.8 → 13 (alta), 16 × 1.2 = 19.2 → 19 (baja)
-        $this->assertSame(13, $this->sm2->calculate(2.5, 6, 10, 2, 3)['new_interval_days']);
-        $this->assertSame(19, $this->sm2->calculate(2.5, 6, 10, 2, 1)['new_interval_days']);
+        // Tercero: 15 × 0.8 = 12 (alta), 15 × 1.2 = 18 (baja)
+        $this->assertSame(12, $this->sm2->calculate(2.5, 6, 10, 2, 3)['new_interval_days']);
+        $this->assertSame(18, $this->sm2->calculate(2.5, 6, 10, 2, 1)['new_interval_days']);
     }
 
     public function testHighImportanceStillGrowsInterval(): void
@@ -70,9 +70,37 @@ final class SM2ServiceTest extends CIUnitTestCase
         $this->assertSame(1, $this->sm2->calculate(2.5, 1, 5.5, 1)['new_study_count']);
         // La facilidad se guarda con 2 decimales: notas separadas por un punto ya se distinguen (7 < 8)
         $this->assertLessThan(
-            $this->sm2->calculate(2.5, 6, 8.0, 2)['new_ease_factor'],
-            $this->sm2->calculate(2.5, 6, 7.0, 2)['new_ease_factor'],
+            $this->sm2->calculate(2.0, 6, 8.0, 2)['new_ease_factor'],
+            $this->sm2->calculate(2.0, 6, 7.0, 2)['new_ease_factor'],
         );
+    }
+
+    public function testIntervalGrowthFollowsTheScoreSoMediocreNotesDoNotRunAway(): void
+    {
+        // Regresión: sin que la facilidad baje, nueve repasos con un 7 llegaban a miles de días
+        $ef = 2.5;
+        $interval = 1;
+        $count = 0;
+        $seen = [];
+        for ($i = 0; $i < 9; $i++) {
+            $r = $this->sm2->calculate($ef, $interval, 7.0, $count);
+            [$ef, $interval, $count] = [$r['new_ease_factor'], $r['new_interval_days'], $r['new_study_count']];
+            $seen[] = $interval;
+        }
+        $this->assertSame([1, 6, 10, 16, 26, 42, 60, 60, 60], $seen);
+
+        // Una nota justa crece mucho menos que una máxima
+        $this->assertSame(8, $this->sm2->calculate(2.5, 6, 6.0, 2)['new_interval_days']);
+        $this->assertSame(15, $this->sm2->calculate(2.5, 6, 10.0, 2)['new_interval_days']);
+    }
+
+    public function testIntervalAndEaseHaveCeilings(): void
+    {
+        $this->assertSame(SM2Service::MAX_INTERVAL_DAYS, $this->sm2->calculate(2.5, 59, 10, 5)['new_interval_days']);
+        $this->assertSame(SM2Service::MAX_INTERVAL_DAYS, $this->sm2->calculate(2.5, 60, 10, 5)['new_interval_days']);
+        $this->assertSame(SM2Service::MAX_EASE_FACTOR, $this->sm2->calculate(2.5, 6, 10, 2)['new_ease_factor']);
+        // Una facilidad antigua por encima del tope se corrige al siguiente repaso
+        $this->assertSame(2.5, $this->sm2->calculate(2.9, 6, 8, 2)['new_ease_factor']);
     }
 
     public function testEaseNeverDropsFromFiveUpAndGrowsExponentially(): void

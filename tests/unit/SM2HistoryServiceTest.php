@@ -30,15 +30,15 @@ final class SM2HistoryServiceTest extends CIUnitTestCase
 
     public function testReplayChainsReviewsLikeTheLiveFlow(): void
     {
-        // 8/10 sube la facilidad un poco: EF 2.54 (intervalo 1) · 2.58 (6) · 2.62 (16)
+        // 8/10: intervalos 1 · 6 · 6 × 1,9 = 11 (la facilidad no pasa de 2,5)
         $result = $this->history->replay([
             ['score' => 8, 'source' => 'test'],
             ['score' => 8, 'source' => 'test'],
             ['score' => 8, 'source' => 'self'],
         ], null);
 
-        $this->assertSame([1, 6, 16], array_column($result['steps'], 'new_interval_days'));
-        $this->assertSame(2.62, $result['final']['ease_factor']);
+        $this->assertSame([1, 6, 11], array_column($result['steps'], 'new_interval_days'));
+        $this->assertSame(2.5, $result['final']['ease_factor']);
         $this->assertSame(3, $result['final']['study_count']);
         $this->assertSame('in_progress', $result['final']['status']);
     }
@@ -111,9 +111,9 @@ final class SM2HistoryServiceTest extends CIUnitTestCase
             ['score' => 10, 'source' => 'academia'],
         ], null);
 
-        // Tras 3 repasos con 10/10: intervalo 17 (6 × 2.8). Academia: round(17 × 2.9) / 2 = 25
-        $this->assertSame(17, $result['steps'][2]['new_interval_days']);
-        $this->assertSame(25, $result['final']['interval_days']);
+        // Tras 3 repasos con 10/10: intervalo 15 (6 × 2.5). Academia: round(15 × 2.5) / 2 = 19
+        $this->assertSame(15, $result['steps'][2]['new_interval_days']);
+        $this->assertSame(19, $result['final']['interval_days']);
         $this->assertSame('in_progress', $result['final']['status']);
     }
 
