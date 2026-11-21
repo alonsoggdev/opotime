@@ -44,11 +44,16 @@ class SM2HistoryService
         $count    = 0;
         $status   = 'not_started';
         $steps    = [];
+        $lastDate = null;
 
         foreach ($this->groupSameDay($reviews) as $group) {
             $source = $reviews[$group[0]]['source'] ?? 'self';
             $score  = max(array_map(static fn (int $i) => (float) $reviews[$i]['score'], $group));
-            $calc   = $this->sm2->calculate($ef, $interval, $score, $count, $importance);
+            $date   = $reviews[$group[0]]['date'] ?? null;
+            // Días reales desde el repaso anterior (sin fechas, se asume que se repasó a su tiempo)
+            $elapsed  = $lastDate !== null && $date !== null ? $this->sm2->elapsedDays($lastDate, $date) : null;
+            $lastDate = $date ?? $lastDate;
+            $calc     = $this->sm2->calculate($ef, $interval, $score, $count, $importance, $elapsed);
 
             // Igual que TopicReviewController: lo visto en la academia cuenta la mitad
             if ($source === 'academia') {

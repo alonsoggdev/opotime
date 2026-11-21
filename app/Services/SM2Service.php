@@ -14,12 +14,16 @@ class SM2Service
     public const PASS_SCORE = 6.0;
     public const SCORE_STEP = 0.5;
 
-    // Facilidad mínima y nota a partir de la cual la facilidad deja de bajar
+    // Facilidad mínima y máxima, y tope del intervalo (ningún tema se aleja más de MAX_INTERVAL_DAYS días)
     public const MIN_EASE_FACTOR   = 1.3;
     public const MAX_EASE_FACTOR   = 2.5;
-    // Tope del intervalo: ningún tema se aleja más de este nº de días, por muy bien que vaya
     public const MAX_INTERVAL_DAYS = 60;
-    public const EASE_NEUTRAL_SCORE = 5.0;
+
+    // Facilidad a la que tiende un tema según la nota (interpolación lineal entre puntos): [nota, facilidad]
+    private const EASE_TARGETS = [[0, 1.3], [5, 1.3], [6, 1.6], [7, 2.0], [8, 2.3], [10, 2.5]];
+    // Cuánto se acerca la facilidad a su objetivo en cada repaso (más rápido al suspender)
+    private const EASE_RATE_PASS = 0.25;
+    private const EASE_RATE_FAIL = 0.4;
 
     // Multiplicador del intervalo según la importancia del tema (1 = baja, 2 = media, 3 = alta).
     // Los temas importantes se repasan más a menudo; los poco importantes se espacian más.
@@ -45,20 +49,43 @@ class SM2Service
         return $score;
     }
 
-    // Cambio de la facilidad según la nota (0–10).
-    // - Por debajo de 5 baja, más cuanto peor sea la nota.
-    // - Desde 5 nunca baja: sube muy poco con notas justas y cada vez más con notas altas (curva exponencial:
-    //   +0,01 con un 5, +0,03 con un 7, +0,04 con un 8 y +0,10 con un 10).
-    // Así un 6 o un 7, que son notas aceptables, ya no hunden la facilidad del tema.
-    public function easeDelta(float $score): float
+    // Facilidad a la que tiende el tema con esta nota: 1,3 hasta un 5, 1,6 con un 6, 2,0 con un 7, 2,3 con un 8
+    // y 2,5 con un 10.
+    public function easeTarget(float $score): float
     {
-        if ($score >= self::EASE_NEUTRAL_SCORE) {
-            return 0.01 * (1.6 ** ($score - self::EASE_NEUTRAL_SCORE));
+        $points = self::EASE_TARGETS;
+        foreach ($points as $i => [$x1, $y1]) {
+            if ($score <= $x1 || $i === count($points) - 1) {
+                if ($i === 0) {
+                    return $y1;
+                }
+                [$x0, $y0] = $points[$i - 1];
+
+                return $y0 + ($y1 - $y0) * min(1.0, ($score - $x0) / ($x1 - $x0));
+            }
         }
 
-        $gap = self::EASE_NEUTRAL_SCORE - $score;
+        return self::MAX_EASE_FACTOR;
+    }
 
-        return -(0.08 * $gap + 0.01 * $gap ** 2);
+    // Nueva facilidad: se mueve poco a poco hacia el objetivo de la nota, así refleja el nivel medio del tema.
+    // Un acierto justo no la hunde de golpe (como en el SM-2 original) ni la deja siempre en el máximo.
+    public function nextEase(float $easeFactor, float $score): float
+    {
+        $rate  = $score >= self::PASS_SCORE - 1 ? self::EASE_RATE_PASS : self::EASE_RATE_FAIL;
+        $value = $easeFactor + $rate * ($this->easeTarget($score) - $easeFactor);
+
+        return (float) min(self::MAX_EASE_FACTOR, max(self::MIN_EASE_FACTOR, round($value, 2)));
+    }
+
+    // Días enteros entre el último estudio y hoy; null si el tema nunca se ha estudiado
+    public function elapsedDays(?string $lastStudiedAt, string $today): ?int
+    {
+        if ($lastStudiedAt === null || $lastStudiedAt === '') {
+            return null;
+        }
+
+        return max(0, (int) round((strtotime(substr($today, 0, 10)) - strtotime(substr($lastStudiedAt, 0, 10))) / 86400));
     }
 
     // Cuánto puede crecer el intervalo con esta nota (multiplicador): 1,3 con un 6 … 2,5 con un 10.
@@ -69,13 +96,15 @@ class SM2Service
         return min(self::MAX_EASE_FACTOR, 1.3 + ($score - self::PASS_SCORE) * 0.3);
     }
 
-    // $score: nota de 0 a 10 (medios puntos)
-    public function calculate(float $easeFactor, int $intervalDays, float $score, int $studyCount, ?int $importance = null): array
+    // $score: nota de 0 a 10 (medios puntos).
+    // $elapsedDays: días reales desde el repaso anterior. Si se repasa antes de que toque, el intervalo solo puede
+    // crecer en proporción a ese tiempo: acertar al día siguiente no demuestra que se recuerde dentro de un mes.
+    // null = se repasó a su tiempo.
+    public function calculate(float $easeFactor, int $intervalDays, float $score, int $studyCount, ?int $importance = null, ?int $elapsedDays = null): array
     {
-        $newEF = (float) min(
-            self::MAX_EASE_FACTOR,
-            max(self::MIN_EASE_FACTOR, round($easeFactor + $this->easeDelta($score), 2)),
-        );
+        $newEF = $this->nextEase($easeFactor, $score);
+        // Repaso hecho antes de tiempo (el intervalo programado aún no había pasado)
+        $early = $elapsedDays !== null && $elapsedDays < $intervalDays;
 
         if ($score >= self::PASS_SCORE) {
             // Recall exitoso — avanzar intervalo
@@ -84,14 +113,14 @@ class SM2Service
                 $studyCount === 1 => 6,
                 // Un acierto siempre alarga el intervalo al menos un día: con la facilidad baja, el redondeo
                 // de intervalo × facilidad podía dejarlo en 1 día para siempre.
-                default           => max($intervalDays + 1, (int) round($intervalDays * min($newEF, $this->growthFactor($score)))),
+                default           => $this->grownInterval($intervalDays, $newEF, $score, $elapsedDays),
             };
             // El primer intervalo (1 día) no se toca: solo se ajustan los siguientes.
             // Un acierto siempre alarga el intervalo, aunque el factor lo reduzca.
             $factor = $this->importanceFactor($importance);
             if ($studyCount > 0 && $factor !== 1.0) {
                 $adjusted    = (int) round($newInterval * $factor);
-                $newInterval = $studyCount === 1 ? max(2, $adjusted) : max($intervalDays + 1, $adjusted);
+                $newInterval = $studyCount === 1 ? max(2, $adjusted) : max($intervalDays + ($early ? 0 : 1), $adjusted);
             }
             $newInterval   = min($newInterval, self::MAX_INTERVAL_DAYS);
             $newStudyCount = $studyCount + 1;
@@ -120,6 +149,19 @@ class SM2Service
         $daysToDeadline = (int) round((strtotime($deadline) - strtotime($today ?? date('Y-m-d'))) / 86400);
 
         return $daysToDeadline >= 2 && $intervalDays >= $daysToDeadline ? $daysToDeadline - 1 : $intervalDays;
+    }
+
+    // Intervalo tras un acierto (a partir del tercer repaso). A tiempo: crece al menos un día. Antes de tiempo:
+    // crece según los días realmente pasados y nunca baja del intervalo actual.
+    private function grownInterval(int $intervalDays, float $newEF, float $score, ?int $elapsedDays): int
+    {
+        $multiplier = min($newEF, $this->growthFactor($score));
+
+        if ($elapsedDays === null || $elapsedDays >= $intervalDays) {
+            return max($intervalDays + 1, (int) round($intervalDays * $multiplier));
+        }
+
+        return max($intervalDays, (int) round(max(1, $elapsedDays) * $multiplier));
     }
 
     public function importanceFactor(?int $importance): float

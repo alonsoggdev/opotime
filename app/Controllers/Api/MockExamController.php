@@ -161,6 +161,7 @@ class MockExamController extends BaseController
                     $score,
                     (int)   $userTopic['study_count'],
                     isset($userTopic['importance']) ? (int) $userTopic['importance'] : null,
+                    $sm2->elapsedDays($userTopic['last_studied_at'] ?? null, date('Y-m-d H:i:s')),
                 );
 
                 $reviewDays   = $sm2->daysUntilReview($calc['new_interval_days'], $deadlines[$topicId]['date'] ?? null);
