@@ -908,12 +908,11 @@ function ResultsStep({ detail, topics, onBack }: { detail: TestDetail; topics: U
 
 // ─── Historial y estadísticas ─────────────────────────────────────────────────
 
-function StatsPanel({ tests, stats }: { tests: TestAttempt[]; stats: TestStats }) {
-  const completed = tests.filter((t) => t.status === 'completed')
-  if (completed.length === 0) return null
+function StatsPanel({ stats }: { stats: TestStats }) {
+  const summary = stats.summary
+  if (!summary || summary.completed === 0) return null
 
-  const last5 = completed.slice(0, 5)
-  const avg = last5.reduce((sum, t) => sum + (toNumber(t.score) ?? 0), 0) / last5.length
+  const avg = summary.avg_last5 ?? 0
   const weakest = stats.by_topic
     .filter((s) => s.total >= 3)
     .sort((a, b) => pct(a) - pct(b))
@@ -925,9 +924,9 @@ function StatsPanel({ tests, stats }: { tests: TestAttempt[]; stats: TestStats }
     <div className="space-y-4">
       <div className="grid grid-cols-3 gap-2">
         {[
-          { label: 'Última nota', value: formatScore(completed[0].score), cls: scoreColor(completed[0].score) },
+          { label: 'Última nota', value: formatScore(summary.last_score), cls: scoreColor(summary.last_score) },
           { label: 'Media últimos 5', value: formatScore(avg), cls: scoreColor(avg) },
-          { label: 'Tests hechos', value: String(completed.length), cls: 'text-on-surface' },
+          { label: 'Tests hechos', value: String(summary.completed), cls: 'text-on-surface' },
         ].map((s) => (
           <div key={s.label} className="bg-surface-container-lowest rounded-xl px-3 py-3 text-center">
             <p className={`text-2xl font-black font-headline ${s.cls}`}>{s.value}</p>
@@ -1062,7 +1061,7 @@ export function Tests() {
   const { data: examsData, isLoading: examsLoading } = useExams()
   const { data: topicsData } = useTopics()
   const { data: questions = [], isLoading: questionsLoading } = useQuestions()
-  const { data: testsData, isLoading: testsLoading } = useTests()
+  const { data: testsPages, isLoading: testsLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useTests()
   const deleteTest = useDeleteTest()
   const [tab, setTab] = useState<'tests' | 'questions'>(() =>
     new URLSearchParams(window.location.search).get('tab') === 'preguntas' ? 'questions' : 'tests',
@@ -1082,7 +1081,9 @@ export function Tests() {
   const examQuestions = toNumber(exam?.test_question_count)
   const examDuration = toNumber(exam?.test_duration_minutes)
   const examOptions = toNumber(exam?.test_options_count) ?? 4
-  const tests = testsData?.tests ?? []
+  const tests = useMemo(() => testsPages?.pages.flatMap((p) => p.tests) ?? [], [testsPages])
+  const testsStats = testsPages?.pages[0]?.stats ?? null
+  const testsTotal = testsPages?.pages[0]?.total ?? 0
 
   // Desde Oppy: "Test de repaso" (/tests?practice=1,2,3) o abrir un test preparado (/tests?open=ID),
   // también si ya estamos en /tests
@@ -1263,7 +1264,7 @@ export function Tests() {
         </div>
       ) : (
         <div className={`space-y-6 ${opening ? 'opacity-60 pointer-events-none' : ''}`}>
-          {testsData && <StatsPanel tests={tests} stats={testsData.stats} />}
+          {testsStats && <StatsPanel stats={testsStats} />}
           {tests.length === 0 ? (
             <p className="text-sm text-on-surface-variant text-center py-10">Aún no has hecho ningún test.</p>
           ) : (
@@ -1271,6 +1272,16 @@ export function Tests() {
               {tests.map((t) => (
                 <TestCard key={t.id} test={t} onOpen={() => openTest(t)} onDiscard={() => discard(t)} />
               ))}
+              {hasNextPage && (
+                <button
+                  type="button"
+                  onClick={() => void fetchNextPage()}
+                  disabled={isFetchingNextPage}
+                  className="w-full py-2.5 rounded-xl text-sm font-semibold bg-surface-container text-on-surface hover:bg-surface-container-high disabled:opacity-50"
+                >
+                  {isFetchingNextPage ? 'Cargando…' : `Ver más (${tests.length} de ${testsTotal})`}
+                </button>
+              )}
             </div>
           )}
         </div>

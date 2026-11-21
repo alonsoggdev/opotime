@@ -1,5 +1,5 @@
 import { apiFetch } from './api'
-import type { Question } from '../types'
+import type { Question, QuestionSummary } from '../types'
 
 export interface QuestionOptionInput {
   text: string
@@ -24,8 +24,26 @@ export interface ImportQuestionsPayload {
   exam_id?: number | null
 }
 
-export async function fetchQuestions(): Promise<{ questions: Question[]; total: number }> {
-  return apiFetch('/questions')
+export interface QuestionsPage {
+  questions: Question[]
+  total: number
+  page: number
+  has_more: boolean
+}
+
+export const QUESTIONS_PAGE_SIZE = 50
+
+// Una página del banco, con el filtro y la búsqueda aplicados en el servidor
+export async function fetchQuestions(params: { page: number; filter: string; search: string }): Promise<QuestionsPage> {
+  const qs = new URLSearchParams({ page: String(params.page), per_page: String(QUESTIONS_PAGE_SIZE) })
+  if (params.filter && params.filter !== 'all') qs.set('filter', params.filter)
+  if (params.search) qs.set('search', params.search)
+  return apiFetch(`/questions?${qs.toString()}`)
+}
+
+// Todo el banco en versión ligera: ids y clasificación, para contar sin descargar los enunciados
+export async function fetchQuestionsSummary(): Promise<{ questions: QuestionSummary[]; total: number }> {
+  return apiFetch('/questions/summary')
 }
 
 export async function createQuestion(payload: QuestionInput): Promise<{ question: Question }> {

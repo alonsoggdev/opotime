@@ -1,17 +1,28 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  fetchQuestions, createQuestion, updateQuestion, deleteQuestion,
+  fetchQuestions, fetchQuestionsSummary, createQuestion, updateQuestion, deleteQuestion,
   deleteQuestionsBatch, assignQuestions, importQuestions,
 } from '../services/questions'
 import type { ImportQuestionsPayload, QuestionInput } from '../services/questions'
 
 export const QUESTIONS_KEY = ['questions'] as const
 
+// Todo el banco en versión ligera (para contadores y reparto por tema)
 export function useQuestions() {
   return useQuery({
-    queryKey: QUESTIONS_KEY,
-    queryFn: fetchQuestions,
+    queryKey: [...QUESTIONS_KEY, 'summary'],
+    queryFn: fetchQuestionsSummary,
     select: (data) => data.questions,
+  })
+}
+
+// Listado completo del banco, paginado y filtrado en el servidor
+export function useQuestionsPage(filter: string, search: string) {
+  return useInfiniteQuery({
+    queryKey: [...QUESTIONS_KEY, 'list', filter, search],
+    queryFn: ({ pageParam }) => fetchQuestions({ page: pageParam, filter, search }),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.has_more ? last.page + 1 : undefined),
   })
 }
 
