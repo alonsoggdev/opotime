@@ -29,7 +29,13 @@ class SM2HistoryService
         $this->scoring = new TestScoringService();
     }
 
-    // Reaplica una secuencia de repasos ya ordenada. Cada repaso: ['score' => float (0–10), 'source' => string].
+    // Fuentes cuyos repasos del mismo día se fusionan en uno solo (test y autoevaluación miden lo mismo:
+    // hacer el test y luego marcar la nota de estudio no debe contar dos veces).
+    private const MERGEABLE_SOURCES = ['test', 'self'];
+
+    // Reaplica una secuencia de repasos ya ordenada. Cada repaso: ['score' => float (0–10), 'source' => string,
+    // 'date' => 'Y-m-d' (opcional)]. Los repasos seguidos de test/self del mismo día (con 'date') cuentan como uno
+    // solo, con la nota más alta del día; todos ellos guardan el resultado fusionado.
     // Devuelve el resultado tras cada repaso y el estado final del tema.
     public function replay(array $reviews, ?int $importance): array
     {
@@ -39,9 +45,10 @@ class SM2HistoryService
         $status   = 'not_started';
         $steps    = [];
 
-        foreach ($reviews as $review) {
-            $source = $review['source'] ?? 'self';
-            $calc   = $this->sm2->calculate($ef, $interval, (float) $review['score'], $count, $importance);
+        foreach ($this->groupSameDay($reviews) as $group) {
+            $source = $reviews[$group[0]]['source'] ?? 'self';
+            $score  = max(array_map(static fn (int $i) => (float) $reviews[$i]['score'], $group));
+            $calc   = $this->sm2->calculate($ef, $interval, $score, $count, $importance);
 
             // Igual que TopicReviewController: lo visto en la academia cuenta la mitad
             if ($source === 'academia') {
@@ -58,15 +65,20 @@ class SM2HistoryService
                 default                                                            => 'not_started',
             };
 
-            $steps[] = [
-                'score'             => (float) $review['score'],
-                'new_interval_days' => $interval,
-                'new_ease_factor'   => $ef,
-            ];
+            foreach ($group as $i) {
+                $steps[$i] = [
+                    'score'             => (float) $reviews[$i]['score'],
+                    'effective_score'   => $score,
+                    'new_interval_days' => $interval,
+                    'new_ease_factor'   => $ef,
+                ];
+            }
         }
 
+        ksort($steps);
+
         return [
-            'steps' => $steps,
+            'steps' => array_values($steps),
             'final' => [
                 'status'        => $status,
                 'study_count'   => $count,
@@ -76,14 +88,42 @@ class SM2HistoryService
         ];
     }
 
-    // Recalcula todos los temas con repasos de un usuario. Con $dryRun no guarda nada.
+    // Agrupa los índices de repasos consecutivos fusionables (mismo día y fuente test/self)
+    private function groupSameDay(array $reviews): array
+    {
+        $groups = [];
+
+        foreach ($reviews as $i => $review) {
+            $last = count($groups) - 1;
+            if ($last >= 0 && $this->mergeable($reviews[$groups[$last][0]], $review)) {
+                $groups[$last][] = $i;
+            } else {
+                $groups[] = [$i];
+            }
+        }
+
+        return $groups;
+    }
+
+    private function mergeable(array $a, array $b): bool
+    {
+        return ! empty($a['date']) && ($a['date'] ?? null) === ($b['date'] ?? null)
+            && in_array($a['source'] ?? 'self', self::MERGEABLE_SOURCES, true)
+            && in_array($b['source'] ?? 'self', self::MERGEABLE_SOURCES, true);
+    }
+
+    // Recalcula todos los temas con repasos de un usuario (o solo $onlyTopicId). Con $dryRun no guarda nada.
     // Devuelve un resumen por tema con los valores antes y después.
-    public function recalculateUser(int $userId, bool $dryRun = false): array
+    public function recalculateUser(int $userId, bool $dryRun = false, ?int $onlyTopicId = null): array
     {
         $db = db_connect();
 
-        $reviews = $db->table('topic_reviews')
-            ->where('user_id', $userId)
+        $query = $db->table('topic_reviews')->where('user_id', $userId);
+        if ($onlyTopicId !== null) {
+            $query->where('topic_id', $onlyTopicId);
+        }
+
+        $reviews = $query
             ->orderBy('reviewed_at', 'ASC')
             ->orderBy('id', 'ASC')
             ->get()->getResultArray();
@@ -121,6 +161,7 @@ class SM2HistoryService
                     ? ($testScores[$r['reviewed_at']][$topicId] ?? $r['performance_score'])
                     : $r['performance_score']),
                 'source' => $r['source'],
+                'date'   => substr((string) $r['reviewed_at'], 0, 10),
             ], $topicReviews);
 
             $importance = isset($userTopic['importance']) ? (int) $userTopic['importance'] : null;
@@ -142,7 +183,8 @@ class SM2HistoryService
                     'study_count'   => (int) $userTopic['study_count'],
                     'status'        => $userTopic['status'],
                 ],
-                'after' => $final,
+                'after'      => $final,
+                'last_score' => end($result['steps'])['effective_score'] ?? null,
             ];
 
             if ($dryRun) {
@@ -180,6 +222,15 @@ class SM2HistoryService
         }
 
         return $summary;
+    }
+
+    // Recalcula un solo tema: se usa tras guardar un repaso de test/autoevaluación cuando ya había otro el mismo día,
+    // para que ambos cuenten como uno (con la nota más alta). Devuelve la nota efectiva del último repaso.
+    public function recalculateTopic(int $userId, int $topicId): ?float
+    {
+        $summary = $this->recalculateUser($userId, false, $topicId);
+
+        return $summary[0]['last_score'] ?? null;
     }
 
     // Recalcula a todos los usuarios con repasos. Devuelve [user_id => nº de temas recalculados].

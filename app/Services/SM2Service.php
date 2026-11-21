@@ -14,6 +14,10 @@ class SM2Service
     public const PASS_SCORE = 6.0;
     public const SCORE_STEP = 0.5;
 
+    // Facilidad mínima y nota a partir de la cual la facilidad deja de bajar
+    public const MIN_EASE_FACTOR   = 1.3;
+    public const EASE_NEUTRAL_SCORE = 5.0;
+
     // Multiplicador del intervalo según la importancia del tema (1 = baja, 2 = media, 3 = alta).
     // Los temas importantes se repasan más a menudo; los poco importantes se espacian más.
     // Sin importancia indicada (null) se comporta como el SM-2 estándar.
@@ -38,20 +42,35 @@ class SM2Service
         return $score;
     }
 
+    // Cambio de la facilidad según la nota (0–10).
+    // - Por debajo de 5 baja, más cuanto peor sea la nota.
+    // - Desde 5 nunca baja: sube muy poco con notas justas y cada vez más con notas altas (curva exponencial:
+    //   +0,01 con un 5, +0,03 con un 7, +0,04 con un 8 y +0,10 con un 10).
+    // Así un 6 o un 7, que son notas aceptables, ya no hunden la facilidad del tema.
+    public function easeDelta(float $score): float
+    {
+        if ($score >= self::EASE_NEUTRAL_SCORE) {
+            return 0.01 * (1.6 ** ($score - self::EASE_NEUTRAL_SCORE));
+        }
+
+        $gap = self::EASE_NEUTRAL_SCORE - $score;
+
+        return -(0.08 * $gap + 0.01 * $gap ** 2);
+    }
+
     // $score: nota de 0 a 10 (medios puntos)
     public function calculate(float $easeFactor, int $intervalDays, float $score, int $studyCount, ?int $importance = null): array
     {
-        // Nuevo ease factor según la fórmula SM-2 (calidad 0–5), mínimo 1.3
-        $quality = $score / 2;
-        $newEF   = $easeFactor + 0.1 - (5 - $quality) * (0.08 + (5 - $quality) * 0.02);
-        $newEF   = (float) max(1.3, round($newEF, 2));
+        $newEF = (float) max(self::MIN_EASE_FACTOR, round($easeFactor + $this->easeDelta($score), 2));
 
         if ($score >= self::PASS_SCORE) {
             // Recall exitoso — avanzar intervalo
             $newInterval = match (true) {
                 $studyCount === 0 => 1,
                 $studyCount === 1 => 6,
-                default           => max(1, (int) round($intervalDays * $newEF)),
+                // Un acierto siempre alarga el intervalo al menos un día: con la facilidad baja, el redondeo
+                // de intervalo × facilidad podía dejarlo en 1 día para siempre.
+                default           => max($intervalDays + 1, (int) round($intervalDays * $newEF)),
             };
             // El primer intervalo (1 día) no se toca: solo se ajustan los siguientes.
             // Un acierto siempre alarga el intervalo, aunque el factor lo reduzca.

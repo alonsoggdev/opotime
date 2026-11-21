@@ -30,17 +30,64 @@ final class SM2HistoryServiceTest extends CIUnitTestCase
 
     public function testReplayChainsReviewsLikeTheLiveFlow(): void
     {
-        // 8/10 → EF 2.5, intervalo 1 · 8/10 → EF 2.5, intervalo 6 · 8/10 → EF 2.5, intervalo 15
+        // 8/10 sube la facilidad un poco: EF 2.54 (intervalo 1) · 2.58 (6) · 2.62 (16)
         $result = $this->history->replay([
             ['score' => 8, 'source' => 'test'],
             ['score' => 8, 'source' => 'test'],
             ['score' => 8, 'source' => 'self'],
         ], null);
 
-        $this->assertSame([1, 6, 15], array_column($result['steps'], 'new_interval_days'));
-        $this->assertSame(2.5, $result['final']['ease_factor']);
+        $this->assertSame([1, 6, 16], array_column($result['steps'], 'new_interval_days'));
+        $this->assertSame(2.62, $result['final']['ease_factor']);
         $this->assertSame(3, $result['final']['study_count']);
         $this->assertSame('in_progress', $result['final']['status']);
+    }
+
+    public function testTestAndSelfReviewsOfTheSameDayCountAsOneWithTheBestScore(): void
+    {
+        // Test (nota 6) y autoevaluación (nota 8) el mismo día: un solo avance, con la nota 8
+        $merged = $this->history->replay([
+            ['score' => 6, 'source' => 'test', 'date' => '2026-11-21'],
+            ['score' => 8, 'source' => 'self', 'date' => '2026-11-21'],
+        ], null);
+        $single = $this->history->replay([['score' => 8, 'source' => 'self']], null);
+
+        $this->assertSame($single['final'], $merged['final']);
+        $this->assertSame(1, $merged['final']['study_count']);
+        // Cada repaso conserva su nota pero guarda el resultado fusionado
+        $this->assertSame([6.0, 8.0], array_column($merged['steps'], 'score'));
+        $this->assertSame($merged['steps'][0]['new_interval_days'], $merged['steps'][1]['new_interval_days']);
+        $this->assertSame($merged['steps'][0]['new_ease_factor'], $merged['steps'][1]['new_ease_factor']);
+    }
+
+    public function testBestScoreWinsRegardlessOfOrder(): void
+    {
+        $lowFirst  = $this->history->replay([
+            ['score' => 4, 'source' => 'test', 'date' => '2026-11-21'],
+            ['score' => 8, 'source' => 'self', 'date' => '2026-11-21'],
+        ], null)['final'];
+        $highFirst = $this->history->replay([
+            ['score' => 8, 'source' => 'test', 'date' => '2026-11-21'],
+            ['score' => 4, 'source' => 'self', 'date' => '2026-11-21'],
+        ], null)['final'];
+
+        $this->assertSame($lowFirst, $highFirst);
+        $this->assertSame(1, $lowFirst['study_count']);
+    }
+
+    public function testReviewsOnDifferentDaysOrSourcesAreNotMerged(): void
+    {
+        $days = $this->history->replay([
+            ['score' => 8, 'source' => 'test', 'date' => '2026-11-20'],
+            ['score' => 8, 'source' => 'self', 'date' => '2026-11-21'],
+        ], null)['final'];
+        $academia = $this->history->replay([
+            ['score' => 8, 'source' => 'test', 'date' => '2026-11-21'],
+            ['score' => 8, 'source' => 'academia', 'date' => '2026-11-21'],
+        ], null)['final'];
+
+        $this->assertSame(2, $days['study_count']);
+        $this->assertSame(2, $academia['study_count']);
     }
 
     public function testFailedReviewResetsIntervalWithoutCounting(): void

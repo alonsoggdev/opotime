@@ -57,6 +57,17 @@ class TopicReviewModel extends Model
         return $row ?: null;
     }
 
+    // ¿El último repaso del tema es de hoy y de test o autoevaluación? Con otro así el mismo día,
+    // los dos se fusionan en uno (ver SM2HistoryService::replay).
+    public function hasMergeableToday(int $userId, int $topicId, string $today): bool
+    {
+        $latest = $this->latestForUserTopic($userId, $topicId);
+
+        return $latest !== null
+            && substr((string) $latest['reviewed_at'], 0, 10) === $today
+            && in_array($latest['source'], ['test', 'self'], true);
+    }
+
     // Todos los repasos de un usuario ordenados por fecha descendente
     public function findForUser(int $userId, int $limit = 50): array
     {
