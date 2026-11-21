@@ -68,11 +68,58 @@ final class SM2ServiceTest extends CIUnitTestCase
         $this->assertSame(6, $this->sm2->calculate(2.5, 1, 6.0, 1)['new_interval_days']);
         $this->assertSame(1, $this->sm2->calculate(2.5, 1, 5.5, 1)['new_interval_days']);
         $this->assertSame(1, $this->sm2->calculate(2.5, 1, 5.5, 1)['new_study_count']);
-        // Los medios puntos se notan en la facilidad: 7 deja el EF por debajo de 7,5
+        // La facilidad se guarda con 2 decimales: notas separadas por un punto ya se distinguen (7 < 8)
         $this->assertLessThan(
-            $this->sm2->calculate(2.5, 6, 7.5, 2)['new_ease_factor'],
+            $this->sm2->calculate(2.5, 6, 8.0, 2)['new_ease_factor'],
             $this->sm2->calculate(2.5, 6, 7.0, 2)['new_ease_factor'],
         );
+    }
+
+    public function testEaseNeverDropsFromFiveUpAndGrowsExponentially(): void
+    {
+        $previous = 0.0;
+        foreach ([5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 9.0, 10.0] as $score) {
+            $delta = $this->sm2->easeDelta($score);
+            $this->assertGreaterThan($previous, $delta, "El cambio de facilidad debe crecer con la nota ({$score})");
+            $previous = $delta;
+        }
+
+        // Notas justas: casi nada. Nota máxima: como el SM-2 original (+0,1)
+        $this->assertEqualsWithDelta(0.01, $this->sm2->easeDelta(5.0), 0.0001);
+        $this->assertLessThan(0.03, $this->sm2->easeDelta(6.0));
+        $this->assertEqualsWithDelta(0.10, $this->sm2->easeDelta(10.0), 0.01);
+
+        // Un 6 y un 7 ya no bajan la facilidad
+        $this->assertGreaterThanOrEqual(2.5, $this->sm2->calculate(2.5, 6, 6.0, 2)['new_ease_factor']);
+        $this->assertGreaterThanOrEqual(2.5, $this->sm2->calculate(2.5, 6, 7.0, 2)['new_ease_factor']);
+    }
+
+    public function testEaseDropsBelowFiveAndHasAFloor(): void
+    {
+        $this->assertLessThan(2.5, $this->sm2->calculate(2.5, 6, 4.5, 2)['new_ease_factor']);
+        $this->assertLessThan(
+            $this->sm2->calculate(2.5, 6, 4.0, 2)['new_ease_factor'],
+            $this->sm2->calculate(2.5, 6, 1.0, 2)['new_ease_factor'],
+        );
+        $this->assertSame(1.3, $this->sm2->calculate(1.3, 6, 0.0, 2)['new_ease_factor']);
+    }
+
+    public function testPassingNeverLeavesTheIntervalStuckAtOneDay(): void
+    {
+        // Con la facilidad mínima, 1 × 1,3 se redondeaba a 1: el tema tocaba cada día para siempre
+        $this->assertSame(2, $this->sm2->calculate(1.3, 1, 6.0, 5)['new_interval_days']);
+
+        $ef = 1.3;
+        $interval = 1;
+        $count = 5;
+        $seen = [];
+        for ($i = 0; $i < 6; $i++) {
+            $r = $this->sm2->calculate($ef, $interval, 7.0, $count);
+            $this->assertGreaterThan($interval, $r['new_interval_days']);
+            [$ef, $interval, $count] = [$r['new_ease_factor'], $r['new_interval_days'], $r['new_study_count']];
+            $seen[] = $interval;
+        }
+        $this->assertSame([2, 3, 4, 6, 9, 13], $seen);
     }
 
     public function testParseScoreAcceptsHalfPointsBetweenZeroAndTen(): void

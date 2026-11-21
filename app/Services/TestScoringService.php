@@ -133,6 +133,10 @@ class TestScoringService
                 default                          => 'not_started',
             };
 
+            // Si hoy ya hay un repaso de test o autoevaluación de este tema, ambos cuentan como uno solo
+            // con la nota más alta: se guarda este y se recalcula el tema con la fusión del día.
+            $merge = $reviewModel->hasMergeableToday($userId, $topicId, substr($now, 0, 10));
+
             $reviewModel->insert([
                 'user_id'           => $userId,
                 'topic_id'          => $topicId,
@@ -143,6 +147,15 @@ class TestScoringService
                 'new_ease_factor'   => $calc['new_ease_factor'],
                 'created_at'        => $now,
             ]);
+
+            if ($merge) {
+                $score = (new SM2HistoryService())->recalculateTopic($userId, $topicId) ?? $score;
+
+                $entry['review_score'] = $score;
+                $entry['applied']      = true;
+                $summary[]             = $entry;
+                continue;
+            }
 
             $userTopicModel->update($userTopic['id'], [
                 'status'          => $newStatus,

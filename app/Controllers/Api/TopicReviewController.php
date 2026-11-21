@@ -8,6 +8,7 @@ use App\Controllers\BaseController;
 use App\Models\StudySessionModel;
 use App\Models\TopicReviewModel;
 use App\Models\UserTopicModel;
+use App\Services\SM2HistoryService;
 use App\Services\SM2Service;
 use CodeIgniter\API\ResponseTrait;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -79,6 +80,9 @@ class TopicReviewController extends BaseController
         };
 
         $reviewModel = new TopicReviewModel();
+        // Si hoy ya hay un repaso de test o autoevaluación de este tema, este se fusiona con él
+        // (cuenta la nota más alta del día) en vez de avanzar el SM-2 por segunda vez
+        $merge    = $source === 'self' && $reviewModel->hasMergeableToday($userId, $topicId, date('Y-m-d'));
         $inserted = $reviewModel->insert([
             'user_id'           => $userId,
             'topic_id'          => $topicId,
@@ -95,15 +99,19 @@ class TopicReviewController extends BaseController
             return $this->fail($reviewModel->errors() ?: 'No se pudo guardar el repaso');
         }
 
-        $userTopicModel->update($userTopic['id'], [
-            'status'          => $newStatus,
-            'study_count'     => $result['new_study_count'],
-            'last_studied_at' => $now,
-            'next_review_at'  => $nextReviewAt,
-            'ease_factor'     => $result['new_ease_factor'],
-            'interval_days'   => $result['new_interval_days'],
-            'updated_at'      => $now,
-        ]);
+        if ($merge) {
+            (new SM2HistoryService())->recalculateTopic($userId, $topicId);
+        } else {
+            $userTopicModel->update($userTopic['id'], [
+                'status'          => $newStatus,
+                'study_count'     => $result['new_study_count'],
+                'last_studied_at' => $now,
+                'next_review_at'  => $nextReviewAt,
+                'ease_factor'     => $result['new_ease_factor'],
+                'interval_days'   => $result['new_interval_days'],
+                'updated_at'      => $now,
+            ]);
+        }
 
         if ($sessionId !== null) {
             (new StudySessionModel())->closeSession($sessionId);
