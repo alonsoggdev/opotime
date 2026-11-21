@@ -38,7 +38,9 @@ final class SM2HistoryServiceTest extends CIUnitTestCase
         ], null);
 
         $this->assertSame([1, 6, 11], array_column($result['steps'], 'new_interval_days'));
-        $this->assertSame(2.5, $result['final']['ease_factor']);
+        // La facilidad tiende a la de un 8 (2,3) en vez de quedarse en el máximo
+        $this->assertGreaterThan(2.3, $result['final']['ease_factor']);
+        $this->assertLessThan(2.5, $result['final']['ease_factor']);
         $this->assertSame(3, $result['final']['study_count']);
         $this->assertSame('in_progress', $result['final']['status']);
     }
@@ -58,6 +60,29 @@ final class SM2HistoryServiceTest extends CIUnitTestCase
         $this->assertSame([6.0, 8.0], array_column($merged['steps'], 'score'));
         $this->assertSame($merged['steps'][0]['new_interval_days'], $merged['steps'][1]['new_interval_days']);
         $this->assertSame($merged['steps'][0]['new_ease_factor'], $merged['steps'][1]['new_ease_factor']);
+    }
+
+    public function testDailyReviewsDoNotInflateTheInterval(): void
+    {
+        // Diez días seguidos aprobando: el tema no puede acabar a meses vista
+        $reviews = [];
+        foreach (range(1, 10) as $day) {
+            $reviews[] = ['score' => 7, 'source' => $day % 2 ? 'test' : 'self', 'date' => sprintf('2026-11-%02d', $day)];
+        }
+        $result = $this->history->replay($reviews, null);
+
+        $this->assertSame([1, 6, 6, 6, 6, 6, 6, 6, 6, 6], array_column($result['steps'], 'new_interval_days'));
+        $this->assertSame(10, $result['final']['study_count']);
+        $this->assertSame('in_progress', $result['final']['status']);
+
+        // Los mismos repasos espaciados (cada vez a su tiempo) sí avanzan
+        $spaced = $this->history->replay([
+            ['score' => 7, 'source' => 'test', 'date' => '2026-11-01'],
+            ['score' => 7, 'source' => 'test', 'date' => '2026-11-02'],
+            ['score' => 7, 'source' => 'test', 'date' => '2026-11-08'],
+            ['score' => 7, 'source' => 'test', 'date' => '2026-11-18'],
+        ], null);
+        $this->assertSame([1, 6, 10, 16], array_column($spaced['steps'], 'new_interval_days'));
     }
 
     public function testBestScoreWinsRegardlessOfOrder(): void

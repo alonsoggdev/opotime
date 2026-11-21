@@ -46,6 +46,7 @@ class TopicReviewController extends BaseController
         $userTopicModel = new UserTopicModel();
         $userTopic      = $userTopicModel->findOrCreate($userId, $topicId);
 
+        $now    = date('Y-m-d H:i:s');
         $sm2    = new SM2Service();
         $result = $sm2->calculate(
             (float) $userTopic['ease_factor'],
@@ -53,6 +54,7 @@ class TopicReviewController extends BaseController
             $score,
             (int)   $userTopic['study_count'],
             isset($userTopic['importance']) ? (int) $userTopic['importance'] : null,
+            $sm2->elapsedDays($userTopic['last_studied_at'] ?? null, $now),
         );
 
         // Un repaso "visto en la academia" cuenta para el progreso, pero con un
@@ -66,7 +68,6 @@ class TopicReviewController extends BaseController
             );
         }
 
-        $now          = date('Y-m-d H:i:s');
         // El SM-2 guarda su intervalo, pero el repaso se adelanta si la prueba del tema llega antes
         $deadline     = service('process')->topicDeadlines($userId)[$topicId]['date'] ?? null;
         $reviewDays   = $sm2->daysUntilReview($result['new_interval_days'], $deadline);
