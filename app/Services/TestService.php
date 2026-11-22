@@ -272,7 +272,9 @@ class TestService
         );
 
         $attemptId = (int) $attempt['id'];
-        $questions = array_map(function (array $q) use ($completed, $attemptId): array {
+        $inNotes   = $this->questionsInNotes((int) $attempt['user_id'], array_map(static fn ($q) => (int) $q['question_id'], $questions));
+        $questions = array_map(function (array $q) use ($completed, $attemptId, $inNotes): array {
+            $q['in_notes'] = isset($inNotes[(int) $q['question_id']]);
             $q['options'] = $this->shuffleOptions($q['options'], $attemptId, (int) $q['question_id']);
             foreach (['selected_option_ids', 'possible_option_ids'] as $field) {
                 $q[$field] = $q[$field] !== null
@@ -295,6 +297,23 @@ class TestService
         }, $questions);
 
         return ['test' => $attempt, 'questions' => $questions];
+    }
+
+    // Preguntas (de las dadas) que el usuario ya ha enviado a sus apuntes: [question_id => true]
+    private function questionsInNotes(int $userId, array $questionIds): array
+    {
+        if ($questionIds === []) {
+            return [];
+        }
+
+        $rows = db_connect()->table('topic_note_questions')
+            ->select('question_id')
+            ->where('user_id', $userId)
+            ->whereIn('question_id', $questionIds)
+            ->get()
+            ->getResultArray();
+
+        return array_fill_keys(array_map('intval', array_column($rows, 'question_id')), true);
     }
 
     // Desordena las opciones para que no se memorice la letra de la respuesta. El orden depende solo

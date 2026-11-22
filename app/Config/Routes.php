@@ -145,6 +145,13 @@ $routes->group('api', static function ($routes) {
     $routes->get('oauth/authorize', 'Api\AiConnectionController::consentInfo', ['filter' => ['auth', 'access']]);
     $routes->post('oauth/authorize', 'Api\AiConnectionController::consent', ['filter' => ['auth', 'access']]);
 
+    // Apuntes por tema (editor de texto) y preguntas falladas enviadas a los apuntes
+    $routes->get('notes', 'Api\NoteController::index', ['filter' => ['auth', 'access']]);
+    $routes->get('notes/search', 'Api\NoteController::search', ['filter' => ['auth', 'access']]);
+    $routes->post('notes/failures', 'Api\NoteController::addFailures', ['filter' => ['auth', 'access']]);
+    $routes->get('notes/topics/(:num)', 'Api\NoteController::show/$1', ['filter' => ['auth', 'access']]);
+    $routes->put('notes/topics/(:num)', 'Api\NoteController::save/$1', ['filter' => ['auth', 'access']]);
+
     // Bloques (categorías de temas)
     $routes->get('topic-categories', 'Api\TopicCategoryController::index', ['filter' => ['auth', 'access']]);
     $routes->post('topic-categories', 'Api\TopicCategoryController::create', ['filter' => ['auth', 'access']]);
