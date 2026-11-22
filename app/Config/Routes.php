@@ -152,6 +152,14 @@ $routes->group('api', static function ($routes) {
     $routes->get('notes/topics/(:num)', 'Api\NoteController::show/$1', ['filter' => ['auth', 'access']]);
     $routes->put('notes/topics/(:num)', 'Api\NoteController::save/$1', ['filter' => ['auth', 'access']]);
 
+    // Anexos: fuentes de información que amplían los temas
+    $routes->get('annexes', 'Api\AnnexController::index', ['filter' => ['auth', 'access']]);
+    $routes->post('annexes', 'Api\AnnexController::store', ['filter' => ['auth', 'access']]);
+    $routes->get('annexes/(:num)', 'Api\AnnexController::show/$1', ['filter' => ['auth', 'access']]);
+    $routes->put('annexes/(:num)', 'Api\AnnexController::update/$1', ['filter' => ['auth', 'access']]);
+    $routes->put('annexes/(:num)/content', 'Api\AnnexController::saveContent/$1', ['filter' => ['auth', 'access']]);
+    $routes->delete('annexes/(:num)', 'Api\AnnexController::delete/$1', ['filter' => ['auth', 'access']]);
+
     // Bloques (categorías de temas)
     $routes->get('topic-categories', 'Api\TopicCategoryController::index', ['filter' => ['auth', 'access']]);
     $routes->post('topic-categories', 'Api\TopicCategoryController::create', ['filter' => ['auth', 'access']]);

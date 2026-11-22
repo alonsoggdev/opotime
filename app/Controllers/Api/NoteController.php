@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers\Api;
 
 use App\Controllers\BaseController;
+use App\Models\NoteAnnexModel;
 use App\Models\TopicNoteModel;
 use App\Models\UserTopicModel;
 use App\Services\NoteService;
@@ -38,11 +39,23 @@ class NoteController extends BaseController
             return $this->respond(['results' => []]);
         }
 
+        $term    = mb_substr($term, 0, 100);
         $results = [];
-        foreach ((new TopicNoteModel())->search($userId, mb_substr($term, 0, 100)) as $row) {
+        foreach ((new TopicNoteModel())->search($userId, $term) as $row) {
             $results[] = [
+                'kind'       => 'topic',
+                'id'         => (int) $row['topic_id'],
                 'topic_id'   => (int) $row['topic_id'],
                 'snippet'    => $this->snippet((string) $row['content_text'], $term),
+                'updated_at' => $row['updated_at'],
+            ];
+        }
+        foreach ((new NoteAnnexModel())->search($userId, $term) as $row) {
+            $results[] = [
+                'kind'       => 'annex',
+                'id'         => (int) $row['id'],
+                'topic_id'   => null,
+                'snippet'    => $this->snippet((string) $row['content_text'], $term) ?: (string) $row['title'],
                 'updated_at' => $row['updated_at'],
             ];
         }
