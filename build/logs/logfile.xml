@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="NoteServiceTest" file="/home/user/opotime-backend/tests/unit/NoteServiceTest.php" tests="17" assertions="45" errors="0" failures="0" skipped="0" time="0.029536">
+    <testcase name="testNormalizeRejectsWhatIsNotADocument" file="/home/user/opotime-backend/tests/unit/NoteServiceTest.php" line="45" class="NoteServiceTest" classname="NoteServiceTest" assertions="4" time="0.016521"/>
+    <testcase name="testNormalizeKeepsValidDocumentAndFillsEmptyContent" file="/home/user/opotime-backend/tests/unit/NoteServiceTest.php" line="53" class="NoteServiceTest" classname="NoteServiceTest" assertions="2" time="0.000828"/>
+    <testcase name="testNormalizeDropsUnsafeLinks" file="/home/user/opotime-backend/tests/unit/NoteServiceTest.php" line="61" class="NoteServiceTest" classname="NoteServiceTest" assertions="3" time="0.001640"/>
+    <testcase name="testNormalizeBlocksImagesThatAreNotHttp" file="/home/user/opotime-backend/tests/unit/NoteServiceTest.php" line="77" class="NoteServiceTest" classname="NoteServiceTest" assertions="2" time="0.000521"/>
+    <testcase name="testNormalizeKeepsSmallPastedImagesButDropsOtherDataUris" file="/home/user/opotime-backend/tests/unit/NoteServiceTest.php" line="90" class="NoteServiceTest" classname="NoteServiceTest" assertions="4" time="0.002190"/>
+    <testcase name="testNormalizeRejectsTooDeepDocuments" file="/home/user/opotime-backend/tests/unit/NoteServiceTest.php" line="108" class="NoteServiceTest" classname="NoteServiceTest" assertions="1" time="0.000507"/>
+    <testcase name="testPlainTextSeparatesBlocks" file="/home/user/opotime-backend/tests/unit/NoteServiceTest.php" line="118" class="NoteServiceTest" classname="NoteServiceTest" assertions="1" time="0.000504"/>
+    <testcase name="testPlainTextSeparatesToggleHeadingTitleFromItsChildren" file="/home/user/opotime-backend/tests/unit/NoteServiceTest.php" line="132" class="NoteServiceTest" classname="NoteServiceTest" assertions="2" time="0.000483"/>
+    <testcase name="testPlainTextIncludesFailureCardStatement" file="/home/user/opotime-backend/tests/unit/NoteServiceTest.php" line="143" class="NoteServiceTest" classname="NoteServiceTest" assertions="1" time="0.000962"/>
+    <testcase name="testWordCountHandlesAccentsAndPunctuation" file="/home/user/opotime-backend/tests/unit/NoteServiceTest.php" line="150" class="NoteServiceTest" classname="NoteServiceTest" assertions="3" time="0.000522"/>
+    <testcase name="testQuestionIdsAreCollectedFromNestedCardsWithoutDuplicates" file="/home/user/opotime-backend/tests/unit/NoteServiceTest.php" line="157" class="NoteServiceTest" classname="NoteServiceTest" assertions="1" time="0.000483"/>
+    <testcase name="testFailureCardCopiesQuestionAnswerAndCorrectOption" file="/home/user/opotime-backend/tests/unit/NoteServiceTest.php" line="168" class="NoteServiceTest" classname="NoteServiceTest" assertions="8" time="0.001051"/>
+    <testcase name="testFailureCardWithoutAnswerHasNoSelection" file="/home/user/opotime-backend/tests/unit/NoteServiceTest.php" line="196" class="NoteServiceTest" classname="NoteServiceTest" assertions="3" time="0.001055"/>
+    <testcase name="testAppendCreatesSectionInEmptyDocument" file="/home/user/opotime-backend/tests/unit/NoteServiceTest.php" line="207" class="NoteServiceTest" classname="NoteServiceTest" assertions="5" time="0.000907"/>
+    <testcase name="testAppendKeepsExistingContentAndAddsSectionAtTheEnd" file="/home/user/opotime-backend/tests/unit/NoteServiceTest.php" line="219" class="NoteServiceTest" classname="NoteServiceTest" assertions="2" time="0.000485"/>
+    <testcase name="testAppendInsertsAtTheEndOfTheExistingSection" file="/home/user/opotime-backend/tests/unit/NoteServiceTest.php" line="230" class="NoteServiceTest" classname="NoteServiceTest" assertions="2" time="0.000473"/>
+    <testcase name="testAppendWithoutCardsLeavesDocumentUntouched" file="/home/user/opotime-backend/tests/unit/NoteServiceTest.php" line="250" class="NoteServiceTest" classname="NoteServiceTest" assertions="1" time="0.000404"/>
+  </testsuite>
+</testsuites>

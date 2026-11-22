@@ -129,6 +129,17 @@ final class NoteServiceTest extends CIUnitTestCase
         $this->assertSame("Título\nPrimera línea\nuno\ndos", $this->notes->plainText($doc));
     }
 
+    public function testPlainTextSeparatesToggleHeadingTitleFromItsChildren(): void
+    {
+        $doc = ['type' => 'doc', 'content' => [['type' => 'toggleHeading', 'attrs' => ['level' => 2, 'open' => true], 'content' => [
+            ['type' => 'toggleHeadingSummary', 'content' => [$this->text('Poderes del Estado')]],
+            ['type' => 'toggleHeadingContent', 'content' => [$this->paragraph('Legislativo'), $this->paragraph('Ejecutivo')]],
+        ]]]];
+
+        $this->assertSame("Poderes del Estado\nLegislativo\nEjecutivo", $this->notes->plainText($doc));
+        $this->assertSame($doc, $this->notes->normalize($doc));
+    }
+
     public function testPlainTextIncludesFailureCardStatement(): void
     {
         $doc = ['type' => 'doc', 'content' => [$this->card(7)]];

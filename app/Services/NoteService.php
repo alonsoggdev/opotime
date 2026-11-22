@@ -214,7 +214,7 @@ class NoteService
         }
 
         // Los contenedores (listas, tablas…) no añaden salto propio: lo hacen sus párrafos y celdas
-        if (in_array($type, ['paragraph', 'heading', 'codeBlock', 'tableCell', 'tableHeader', 'detailsSummary', 'failureCard'], true)) {
+        if (in_array($type, ['paragraph', 'heading', 'codeBlock', 'tableCell', 'tableHeader', 'detailsSummary', 'toggleHeadingSummary', 'failureCard'], true)) {
             $out .= "\n";
         }
     }
