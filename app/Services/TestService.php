@@ -299,16 +299,19 @@ class TestService
 
     // Desordena las opciones para que no se memorice la letra de la respuesta. El orden depende solo
     // del test y la pregunta, así que es distinto en cada test pero estable al recargar uno concreto.
-    // "Todas/Ninguna de las anteriores" se quedan al final porque pierden el sentido si cambian de sitio.
+    // Si alguna opción se refiere a otras ("La a y la b son correctas", "a y c", "Ambas", "Todas/Ninguna
+    // de las anteriores"...) pierde el sentido al cambiar de sitio, así que esa pregunta no se baraja.
     private function shuffleOptions(array $options, int $attemptId, int $questionId): array
     {
-        $isPinned = static fn (array $o): bool => preg_match('/^\s*(todas|ninguna)\b.*\banteriores\b/iu', (string) $o['text']) === 1;
-        $free     = array_values(array_filter($options, static fn ($o) => ! $isPinned($o)));
-        $pinned   = array_values(array_filter($options, $isPinned));
+        foreach ($options as $o) {
+            if (QuestionModel::referencesOtherOptions((string) $o['text'])) {
+                return $options;
+            }
+        }
 
-        usort($free, static fn ($a, $b) => crc32("{$attemptId}-{$questionId}-{$a['id']}") <=> crc32("{$attemptId}-{$questionId}-{$b['id']}"));
+        usort($options, static fn ($a, $b) => crc32("{$attemptId}-{$questionId}-{$a['id']}") <=> crc32("{$attemptId}-{$questionId}-{$b['id']}"));
 
-        return [...$free, ...$pinned];
+        return $options;
     }
 
     // Preguntas sin tema: las de la prueba y las que no son de ninguna

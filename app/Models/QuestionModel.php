@@ -51,6 +51,24 @@ class QuestionModel extends Model
         return $this->attachOptions($this->attachStats($questions));
     }
 
+    // ¿El texto de una opción depende de la posición/letra de las demás?
+    public static function referencesOtherOptions(string $text): bool
+    {
+        $patterns = [
+            '/\b(todas|ninguna|ambas|cualquiera)\b.*\b(anteriores|dos primeras|dos últimas)\b/iu',
+            '/\bambas\b|\blas\s+dos\b|\blas\s+tres\b/iu',
+            '/\b(la|las|opci[oó]n|opciones|respuestas?|apartados?|letras?|incisos?)\s+\(?[a-e]\)?(?![\p{L}])/iu',
+            '/(?<![\p{L}])[a-e]\)?\s*(,|y|e|o|\+)\s*(la\s+|las\s+)?[a-e]\)?(?![\p{L}])/iu',
+        ];
+        foreach ($patterns as $re) {
+            if (preg_match($re, $text) === 1) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // Nº de preguntas del usuario que cumplen los filtros
     public function countForUser(int $userId, array $filters = []): int
     {
