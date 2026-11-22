@@ -1,0 +1,19 @@
+Note Service
+ [x] Normalize rejects what is not a document
+ [x] Normalize keeps valid document and fills empty content
+ [x] Normalize drops unsafe links
+ [x] Normalize blocks images that are not http
+ [x] Normalize keeps small pasted images but drops other data uris
+ [x] Normalize rejects too deep documents
+ [x] Plain text separates blocks
+ [x] Plain text separates toggle heading title from its children
+ [x] Plain text includes failure card statement
+ [x] Word count handles accents and punctuation
+ [x] Question ids are collected from nested cards without duplicates
+ [x] Failure card copies question answer and correct option
+ [x] Failure card without answer has no selection
+ [x] Append creates section in empty document
+ [x] Append keeps existing content and adds section at the end
+ [x] Append inserts at the end of the existing section
+ [x] Append without cards leaves document untouched
+

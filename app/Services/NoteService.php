@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\NoteAnnexModel;
 use App\Models\QuestionModel;
 use App\Models\TestAttemptModel;
 use App\Models\TopicNoteModel;
@@ -24,6 +25,9 @@ class NoteService
 
     // Imagen pegada (data URI) más grande que esto se descarta: el cliente ya las reduce por debajo
     private const MAX_INLINE_IMAGE = 1_000_000;
+    // Enlaces entre apuntes: texto citado y contexto que lo localiza en el documento de destino
+    private const MAX_QUOTE   = 500;
+    private const MAX_CONTEXT = 60;
     private const MAX_STATEMENT = 4000;
     private const MAX_OPTION    = 1000;
 
@@ -94,6 +98,12 @@ class NoteService
                 if (! is_array($mark) || ! is_string($mark['type'] ?? null)) {
                     return null;
                 }
+                if ($mark['type'] === 'noteLink') {
+                    $mark = $this->cleanNoteLink($mark);
+                    if ($mark === null) {
+                        continue;
+                    }
+                }
                 if ($mark['type'] === 'link') {
                     $href = (string) ($mark['attrs']['href'] ?? '');
                     if (preg_match(self::SAFE_HREF, $href) !== 1) {
@@ -126,6 +136,27 @@ class NoteService
         }
 
         return $out;
+    }
+
+    // Enlace a otro apunte: solo a un tema o a un anexo, con el texto citado acotado. null = marca inválida.
+    private function cleanNoteLink(array $mark): ?array
+    {
+        $attrs = (array) ($mark['attrs'] ?? []);
+        $id    = $attrs['id'] ?? null;
+
+        if (! in_array($attrs['kind'] ?? null, ['topic', 'annex'], true) || ! is_numeric($id) || (int) $id < 1) {
+            return null;
+        }
+
+        $mark['attrs'] = [
+            'kind'   => $attrs['kind'],
+            'id'     => (int) $id,
+            'quote'  => mb_substr((string) ($attrs['quote'] ?? ''), 0, self::MAX_QUOTE),
+            'prefix' => mb_substr((string) ($attrs['prefix'] ?? ''), 0, self::MAX_CONTEXT),
+            'suffix' => mb_substr((string) ($attrs['suffix'] ?? ''), 0, self::MAX_CONTEXT),
+        ];
+
+        return $mark;
     }
 
     private function cleanAttrs(string $type, array $attrs): array
@@ -183,7 +214,7 @@ class NoteService
         }
 
         // Los contenedores (listas, tablas…) no añaden salto propio: lo hacen sus párrafos y celdas
-        if (in_array($type, ['paragraph', 'heading', 'codeBlock', 'tableCell', 'tableHeader', 'detailsSummary', 'failureCard'], true)) {
+        if (in_array($type, ['paragraph', 'heading', 'codeBlock', 'tableCell', 'tableHeader', 'detailsSummary', 'toggleHeadingSummary', 'failureCard'], true)) {
             $out .= "\n";
         }
     }
@@ -328,56 +359,105 @@ class NoteService
         ];
     }
 
-    // Guarda el documento si la revisión coincide. ['note' => meta] o ['conflict' => nota actual].
+    // Guarda el documento de un tema si la revisión coincide. ['note' => meta] o ['conflict' => nota actual].
     public function save(int $userId, int $topicId, array $doc, int $expectedRevision, bool $force = false): array
     {
-        $model    = new TopicNoteModel();
-        $db       = db_connect();
-        $text     = $this->plainText($doc);
-        $now      = date('Y-m-d H:i:s');
-        $payload  = [
+        $model  = new TopicNoteModel();
+        $result = $this->persist(
+            'topic_notes',
+            $model->findForTopic($userId, $topicId),
+            ['user_id' => $userId, 'topic_id' => $topicId],
+            $doc,
+            $expectedRevision,
+            $force,
+            fn () => $model->findForTopic($userId, $topicId),
+        );
+
+        if (isset($result['conflict'])) {
+            return ['conflict' => $this->present($topicId, $result['conflict'])];
+        }
+
+        $this->syncQuestionIndex($userId, $topicId, $doc);
+
+        return ['note' => ['topic_id' => $topicId, ...$result['saved']]];
+    }
+
+    // Igual que save() para el documento de un anexo (que siempre existe: se crea vacío)
+    public function saveAnnex(int $userId, int $annexId, array $doc, int $expectedRevision, bool $force = false): array
+    {
+        $model  = new NoteAnnexModel();
+        $result = $this->persist(
+            'note_annexes',
+            $model->findOwned($userId, $annexId),
+            ['user_id' => $userId, 'id' => $annexId],
+            $doc,
+            $expectedRevision,
+            $force,
+            fn () => $model->findOwned($userId, $annexId),
+        );
+
+        if (isset($result['conflict'])) {
+            return ['conflict' => $this->presentAnnex($result['conflict'])];
+        }
+
+        return ['annex' => ['id' => $annexId, ...$result['saved']]];
+    }
+
+    // Anexo completo con su documento
+    public function presentAnnex(array $row): array
+    {
+        return [
+            'id'         => (int) $row['id'],
+            'topic_id'   => $row['topic_id'] !== null ? (int) $row['topic_id'] : null,
+            'title'      => $row['title'],
+            'content'    => $row['content'] !== null ? json_decode((string) $row['content'], true) : null,
+            'revision'   => (int) $row['revision'],
+            'word_count' => (int) $row['word_count'],
+            'updated_at' => $row['updated_at'],
+        ];
+    }
+
+    // Escritura con control de revisión común a apuntes y anexos.
+    // Devuelve ['saved' => [revision, word_count, updated_at]] o ['conflict' => fila actual].
+    private function persist(string $table, ?array $existing, array $keys, array $doc, int $expectedRevision, bool $force, callable $reload): array
+    {
+        $db      = db_connect();
+        $text    = $this->plainText($doc);
+        $now     = date('Y-m-d H:i:s');
+        $payload = [
             'content'      => json_encode($doc, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             'content_text' => $text,
             'word_count'   => $this->wordCount($text),
             'updated_at'   => $now,
         ];
 
-        $existing = $model->findForTopic($userId, $topicId);
-
         if ($existing === null) {
             try {
-                $model->insert([...$payload, 'user_id' => $userId, 'topic_id' => $topicId, 'revision' => 1, 'created_at' => $now]);
+                $db->table($table)->insert([...$payload, ...$keys, 'revision' => 1, 'created_at' => $now]);
             } catch (\Throwable) {
-                // Otra petición creó la nota a la vez
-                return ['conflict' => $this->present($topicId, $model->findForTopic($userId, $topicId))];
+                // Otra petición creó la fila a la vez
+                return ['conflict' => $reload()];
             }
             $revision = 1;
         } else {
             $current = (int) $existing['revision'];
 
             if (! $force && $current !== $expectedRevision) {
-                return ['conflict' => $this->present($topicId, $existing)];
+                return ['conflict' => $existing];
             }
 
-            $db->table('topic_notes')
+            $db->table($table)
                 ->where('id', (int) $existing['id'])
                 ->where('revision', $current)
                 ->update([...$payload, 'revision' => $current + 1]);
 
             if ($db->affectedRows() < 1) {
-                return ['conflict' => $this->present($topicId, $model->findForTopic($userId, $topicId))];
+                return ['conflict' => $reload()];
             }
             $revision = $current + 1;
         }
 
-        $this->syncQuestionIndex($userId, $topicId, $doc);
-
-        return ['note' => [
-            'topic_id'   => $topicId,
-            'revision'   => $revision,
-            'word_count' => $payload['word_count'],
-            'updated_at' => $now,
-        ]];
+        return ['saved' => ['revision' => $revision, 'word_count' => $payload['word_count'], 'updated_at' => $now]];
     }
 
     // Deja en topic_note_questions exactamente las preguntas que tienen tarjeta en el documento
