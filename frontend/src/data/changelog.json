@@ -2,7 +2,7 @@
   {
     "version": "2.4",
     "date": "Noviembre 2026",
-    "description": "Enlaces entre apuntes: selecciona una frase y enlázala con un texto de otro tema o anexo; al pasar el ratón (o tocar) aparece una ventana con el texto enlazado, sin salir de lo que estás leyendo. Nuevos «Anexos»: fuentes como la Constitución que amplían tus temas. Y ahora puedes plegar el panel lateral de la aplicación y la lista de temas de Apuntes."
+    "description": "Enlaces entre apuntes: selecciona una frase y enlázala con un texto de otro tema o anexo; al pasar el ratón (o tocar) aparece una ventana con el texto enlazado, sin salir de lo que estás leyendo. Nuevos «Anexos»: fuentes como la Constitución que amplían tus temas. Los títulos desplegables (toggle headings) funcionan como en Notion: se crean con «/» o «>##», cuelgan bloques de ellos y se convierten en títulos normales y al revés. Y ahora puedes plegar el panel lateral de la aplicación y la lista de temas de Apuntes."
   },
   {
     "version": "2.3",

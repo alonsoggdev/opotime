@@ -49,6 +49,15 @@ export const SLASH_ITEMS: SlashItem[] = [
     keywords: ['titulo', 'encabezado', 'heading', 'h3', '###', 'subtitulo'],
     run: ({ editor, range }) => { chain(editor, range).setNode('heading', { level: 3 }).run() },
   },
+  ...([1, 2, 3] as const).map((level): SlashItem => ({
+    id: `toggle-h${level}`,
+    title: `Título ${level} desplegable`,
+    description: 'Un título que oculta o muestra lo que cuelga de él',
+    icon: 'arrow_right',
+    group: 'Básicos',
+    keywords: ['titulo', 'encabezado', 'desplegable', 'toggle', 'heading', 'plegable', `h${level}`, `>${'#'.repeat(level)}`],
+    run: ({ editor, range }) => { chain(editor, range).setToggleHeading(level).run() },
+  })),
   {
     id: 'bullet', title: 'Lista con viñetas', description: 'Lista sencilla', icon: 'format_list_bulleted', group: 'Listas',
     keywords: ['lista', 'vinetas', 'bullet', 'ul', '-'],

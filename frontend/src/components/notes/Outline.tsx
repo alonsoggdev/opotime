@@ -11,11 +11,16 @@ interface Heading {
 
 function collect(editor: Editor): Heading[] {
   const out: Heading[] = []
-  editor.state.doc.descendants((node, pos) => {
+  editor.state.doc.descendants((node, pos, parent) => {
     if (node.type.name === 'heading' && node.textContent.trim()) {
       out.push({ level: node.attrs.level as number, text: node.textContent.trim(), pos })
     }
-    return node.type.name === 'doc'
+    // El título de un título desplegable también cuenta (con el nivel de su contenedor)
+    if (node.type.name === 'toggleHeadingSummary' && node.textContent.trim()) {
+      out.push({ level: (parent?.attrs.level as number | undefined) ?? 1, text: node.textContent.trim(), pos })
+    }
+    // Se baja a los títulos desplegables y a sus hijos; el resto de bloques no tiene títulos dentro
+    return ['doc', 'toggleHeading', 'toggleHeadingContent'].includes(node.type.name)
   })
   return out
 }

@@ -11,7 +11,7 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
       [`${MOD} + Shift + K`, 'Con texto seleccionado: enlazarlo a una frase de otro tema o anexo'],
       [`${MOD} + \\`, 'Plegar o desplegar la lista de temas y anexos'],
       ['Enter dos veces', 'Salir de un destacado, cita o lista'],
-      ['Tab / Shift + Tab', 'Sangrar o reducir un elemento de lista'],
+      ['Tab / Shift + Tab', 'En listas: sangrar o reducir un elemento'],
     ],
   },
   {
@@ -30,6 +30,8 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
     rows: [
       ['Esc', 'Seleccionar el bloque actual'],
       [`${MOD} + D`, 'Duplicar bloque'],
+      [`${MOD} + Intro`, 'Abrir o cerrar el título desplegable'],
+      ['Tab / Shift + Tab', 'Meter un bloque en el desplegable de arriba / sacarlo'],
       [`${MOD} + Shift + ↑ / ↓`, 'Mover bloque'],
       ['⋮⋮ (a la izquierda)', 'Arrastrar bloque · clic para su menú'],
       [`${MOD} + Z / ${MOD} + Shift + Z`, 'Deshacer / rehacer'],
@@ -42,6 +44,7 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
       ['- , * , 1.  + espacio', 'Listas'],
       ['[ ]  + espacio', 'Lista de tareas'],
       ['>  + espacio', 'Cita'],
+      ['>#  ,  >##  ,  >###  + espacio', 'Título 1, 2 o 3 desplegable'],
       ['``` , ---', 'Bloque de código, divisor'],
       ['**negrita** , *cursiva* , `código`', 'Formato en línea'],
     ],

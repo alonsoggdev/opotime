@@ -9,7 +9,7 @@ import { TURN_INTO } from './turnInto'
 import { deleteBlock, duplicateBlock, moveBlock } from './extensions/blockCommands'
 import { MOD } from './noteUtils'
 
-const TURNABLE = new Set(['paragraph', 'heading', 'bulletList', 'orderedList', 'taskList', 'blockquote', 'codeBlock', 'callout'])
+const TURNABLE = new Set(['paragraph', 'heading', 'toggleHeading', 'bulletList', 'orderedList', 'taskList', 'blockquote', 'codeBlock', 'callout'])
 const COLORABLE = new Set(['paragraph', 'heading', 'bulletList', 'orderedList', 'taskList', 'blockquote'])
 
 interface Target { node: PMNode; pos: number }
