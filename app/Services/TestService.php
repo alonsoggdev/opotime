@@ -304,7 +304,7 @@ class TestService
     private function shuffleOptions(array $options, int $attemptId, int $questionId): array
     {
         foreach ($options as $o) {
-            if ($this->referencesOtherOptions((string) $o['text'])) {
+            if (QuestionModel::referencesOtherOptions((string) $o['text'])) {
                 return $options;
             }
         }
@@ -312,24 +312,6 @@ class TestService
         usort($options, static fn ($a, $b) => crc32("{$attemptId}-{$questionId}-{$a['id']}") <=> crc32("{$attemptId}-{$questionId}-{$b['id']}"));
 
         return $options;
-    }
-
-    // ¿El texto de una opción depende de la posición/letra de las demás?
-    private function referencesOtherOptions(string $text): bool
-    {
-        $patterns = [
-            '/\b(todas|ninguna|ambas|cualquiera)\b.*\b(anteriores|dos primeras|dos últimas)\b/iu',
-            '/\bambas\b|\blas\s+dos\b|\blas\s+tres\b/iu',
-            '/\b(la|las|opci[oó]n|opciones|respuestas?|apartados?|letras?|incisos?)\s+\(?[a-e]\)?(?![\p{L}])/iu',
-            '/(?<![\p{L}])[a-e]\)?\s*(,|y|e|o|\+)\s*(la\s+|las\s+)?[a-e]\)?(?![\p{L}])/iu',
-        ];
-        foreach ($patterns as $re) {
-            if (preg_match($re, $text) === 1) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     // Preguntas sin tema: las de la prueba y las que no son de ninguna
