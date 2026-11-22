@@ -16,6 +16,7 @@ import Subscript from '@tiptap/extension-subscript'
 import Superscript from '@tiptap/extension-superscript'
 import { Markdown } from '@tiptap/markdown'
 import { Callout } from './Callout'
+import { NoteLink } from './NoteLink'
 import { FailureCard } from './FailureCard'
 import { BlockShortcuts } from './blockCommands'
 import { MentionMenu } from './MentionMenu'
@@ -82,7 +83,8 @@ function placeholderFor(typeName: string, level: number | undefined, parentName:
   return "Escribe «/» para ver los comandos o «@» para enlazar un tema"
 }
 
-export function buildExtensions(options: NoteExtensionOptions): AnyExtension[] {
+// Extensiones del documento (las mismas en el editor y en las previsualizaciones de solo lectura)
+function documentExtensions(): AnyExtension[] {
   return [
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
@@ -94,15 +96,6 @@ export function buildExtensions(options: NoteExtensionOptions): AnyExtension[] {
         defaultProtocol: 'https',
         protocols: ['mailto', 'tel'],
         HTMLAttributes: { rel: 'noopener noreferrer nofollow', target: '_blank' },
-      },
-    }),
-    Placeholder.configure({
-      includeChildren: true,
-      showOnlyCurrent: true,
-      placeholder: ({ node, editor, pos }) => {
-        const $pos = editor.state.doc.resolve(Math.min(pos + 1, editor.state.doc.content.size))
-        const parent = $pos.depth > 0 ? $pos.node($pos.depth - 1) : null
-        return placeholderFor(node.type.name, node.attrs.level as number | undefined, parent?.type.name)
       },
     }),
     CharacterCount,
@@ -125,6 +118,23 @@ export function buildExtensions(options: NoteExtensionOptions): AnyExtension[] {
     Superscript,
     Callout,
     FailureCard,
+    NoteLink,
+  ]
+}
+
+// Extensiones del editor: lo anterior más los menús "/" y "@", los atajos de bloque y el Markdown
+export function buildExtensions(options: NoteExtensionOptions): AnyExtension[] {
+  return [
+    ...documentExtensions(),
+    Placeholder.configure({
+      includeChildren: true,
+      showOnlyCurrent: true,
+      placeholder: ({ node, editor, pos }) => {
+        const $pos = editor.state.doc.resolve(Math.min(pos + 1, editor.state.doc.content.size))
+        const parent = $pos.depth > 0 ? $pos.node($pos.depth - 1) : null
+        return placeholderFor(node.type.name, node.attrs.level as number | undefined, parent?.type.name)
+      },
+    }),
     BlockShortcuts,
     SlashCommand(options.actions),
     NoteMention.configure({
@@ -144,3 +154,20 @@ export function buildExtensions(options: NoteExtensionOptions): AnyExtension[] {
     Markdown,
   ]
 }
+
+// Extensiones para mostrar un fragmento sin editarlo (previsualización de un enlace, selector de destino)
+export function buildReadOnlyExtensions(): AnyExtension[] {
+  return [
+    ...documentExtensions(),
+    Mention.configure({
+      HTMLAttributes: { class: 'note-mention' },
+      renderText: ({ node }) => `@${node.attrs.label ?? node.attrs.id}`,
+      renderHTML: ({ options: opts, node }) => [
+        'span',
+        mergeAttributes({ 'data-type': 'mention' }, opts.HTMLAttributes, { 'data-id': node.attrs.id, 'data-label': node.attrs.label }),
+        `@${node.attrs.label ?? node.attrs.id}`,
+      ],
+    }),
+  ]
+}
+

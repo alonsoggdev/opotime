@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react'
-import { fetchNote } from '../../services/notes'
-import type { NoteDoc, TopicNote, UserTopic } from '../../types'
+import { fetchNote, saveNote } from '../../services/notes'
+import { fetchAnnex, saveAnnexContent } from '../../services/annexes'
+import type { Annex, AnnexSummary, NoteDoc, NoteLinkAttrs, NoteRef, NoteSummary, UserTopic } from '../../types'
 import { buildExtensions } from './extensions'
 import type { MentionItem } from './extensions/MentionMenu'
 import { BubbleToolbar } from './BubbleToolbar'
@@ -14,38 +15,68 @@ import type { LinkTarget } from './linkUtils'
 import { Outline } from './Outline'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { useAutosave } from './useAutosave'
-import type { SaveStatus } from './useAutosave'
+import type { SaveFn, SaveStatus } from './useAutosave'
+import { AnnexHeader } from './AnnexHeader'
+import { NoteLinkPicker } from './NoteLinkPicker'
+import { NoteLinkPreview } from './NoteLinkPreview'
+import { findQuote } from './noteAnchors'
 import { MOD, compressImage, looksLikeMarkdown, readingMinutes, relativeTime } from './noteUtils'
 import './notes.css'
 
 interface Props {
-  topic: UserTopic
+  // Documento abierto: el apunte de un tema o un anexo
+  doc: NoteRef
   topics: UserTopic[]
-  noteTopicIds: Set<number>
-  onOpenTopic: (topicId: number) => void
-  onOpenSidebar: () => void
+  annexes: AnnexSummary[]
+  notes: NoteSummary[]
+  sidebarOpen: boolean
+  onToggleSidebar: () => void
+  onOpenDoc: (ref: NoteRef, jump?: NoteLinkAttrs) => void
+  onOpenDrawer: () => void
   onSaved: () => void
+  // Fragmento al que saltar al abrir el documento (viene de un enlace entre apuntes)
+  jump: NoteLinkAttrs | null
+  onJumpDone: () => void
+  onAnnexDeleted: () => void
 }
 
-type Load = { key: string; state: 'error' } | { key: string; state: 'ready'; note: TopicNote }
+// Lo que necesita el editor de cualquiera de los dos tipos de documento
+interface Loaded {
+  content: NoteDoc | null
+  revision: number
+  updated_at: string | null
+  word_count: number
+  annex: Annex | null
+}
 
-// Carga los apuntes del tema y monta el editor. Siempre se pide al servidor (nunca de una caché):
+async function fetchDoc(doc: NoteRef): Promise<Loaded> {
+  if (doc.kind === 'topic') {
+    const { note } = await fetchNote(doc.id)
+    return { content: note.content, revision: note.revision, updated_at: note.updated_at, word_count: note.word_count, annex: null }
+  }
+  const { annex } = await fetchAnnex(doc.id)
+  return { content: annex.content, revision: annex.revision, updated_at: annex.updated_at, word_count: annex.word_count, annex }
+}
+
+type Load = { key: string; state: 'error' } | { key: string; state: 'ready'; loaded: Loaded }
+
+// Carga el documento y monta el editor. Siempre se pide al servidor (nunca de una caché):
 // el editor trabaja sobre esa versión y la revisión que devuelve.
 export function NoteEditor(props: Props) {
   const [result, setResult] = useState<Load | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const topicId = Number(props.topic.topic_id)
-  const key = `${topicId}-${attempt}`
+  const { kind, id } = props.doc
+  const key = `${kind}-${id}-${attempt}`
 
   useEffect(() => {
     let cancelled = false
-    fetchNote(topicId)
-      .then(({ note }) => { if (!cancelled) setResult({ key, state: 'ready', note }) })
+    fetchDoc({ kind, id })
+      .then((loaded) => { if (!cancelled) setResult({ key, state: 'ready', loaded }) })
       .catch(() => { if (!cancelled) setResult({ key, state: 'error' }) })
     return () => { cancelled = true }
-  }, [topicId, key])
+  }, [kind, id, key])
 
-  // Mientras no haya respuesta para este tema (o este intento) se muestra el esqueleto
+  // Mientras no haya respuesta para este documento (o este intento) se muestra el esqueleto
   const load = result?.key === key ? result : null
 
   if (!load) {
@@ -64,7 +95,7 @@ export function NoteEditor(props: Props) {
     return (
       <div className="mx-auto max-w-md px-6 py-24 text-center">
         <span className="material-symbols-outlined text-4xl text-error">cloud_off</span>
-        <p className="mt-2 font-semibold text-on-surface">No se pudieron cargar los apuntes</p>
+        <p className="mt-2 font-semibold text-on-surface">No se pudo cargar el documento</p>
         <p className="mt-1 text-sm text-on-surface-variant">Revisa tu conexión e inténtalo de nuevo.</p>
         <button type="button" onClick={() => setAttempt((a) => a + 1)} className="mt-4 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-on-primary">
           Reintentar
@@ -73,7 +104,7 @@ export function NoteEditor(props: Props) {
     )
   }
 
-  return <NoteEditorBody key={`${topicId}-${attempt}`} {...props} note={load.note} />
+  return <NoteEditorBody key={key} {...props} loaded={load.loaded} />
 }
 
 const STATUS: Record<SaveStatus, { label: string; icon: string; cls: string }> = {
@@ -88,11 +119,37 @@ function slugify(text: string): string {
   return text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'apuntes'
 }
 
-function NoteEditorBody({ topic, topics, noteTopicIds, note, onOpenTopic, onOpenSidebar, onSaved }: Props & { note: TopicNote }) {
-  const topicId = Number(topic.topic_id)
+// Datos de un enlace entre apuntes leídos del elemento del texto
+function linkAttrsFrom(el: Element): NoteLinkAttrs {
+  return {
+    kind: el.getAttribute('data-kind') === 'annex' ? 'annex' : 'topic',
+    id: Number(el.getAttribute('data-id')) || 0,
+    quote: el.getAttribute('data-quote') ?? '',
+    prefix: el.getAttribute('data-prefix') ?? '',
+    suffix: el.getAttribute('data-suffix') ?? '',
+  }
+}
+
+interface PreviewState {
+  attrs: NoteLinkAttrs
+  el: HTMLElement
+  // Abierta con un clic/toque: no se cierra al sacar el ratón
+  pinned: boolean
+}
+
+function NoteEditorBody({ doc, topics, annexes, notes, loaded, sidebarOpen, onToggleSidebar, onOpenDoc, onOpenDrawer, onSaved, jump, onJumpDone, onAnnexDeleted }: Props & { loaded: Loaded }) {
+  const topic = doc.kind === 'topic' ? topics.find((t) => Number(t.topic_id) === doc.id) ?? null : null
+  const annex = loaded.annex
+  const annexParent = annex?.topic_id ? topics.find((t) => Number(t.topic_id) === annex.topic_id) ?? null : null
+  const docTitle = topic ? topic.title : annex?.title ?? 'Documento'
+  const exportTitle = topic ? `Tema ${topic.topic_number}: ${topic.title}` : docTitle
   const editorRef = useRef<Editor | null>(null)
   const [linkTarget, setLinkTarget] = useState<LinkTarget | null>(null)
   const [imageDialog, setImageDialog] = useState(false)
+  const [picker, setPicker] = useState<{ from: number; to: number; text: string } | null>(null)
+  const [preview, setPreview] = useState<PreviewState | null>(null)
+  const openTimer = useRef<number | undefined>(undefined)
+  const closeTimer = useRef<number | undefined>(undefined)
   const [shortcuts, setShortcuts] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -102,10 +159,28 @@ function NoteEditorBody({ topic, topics, noteTopicIds, note, onOpenTopic, onOpen
   const autosaveRef = useRef<ReturnType<typeof useAutosave> | null>(null)
 
   // Las funciones del editor leen siempre lo último a través de refs (el editor se crea una sola vez)
-  const topicsRef = useRef({ topics, noteTopicIds, topicId })
-  useEffect(() => { topicsRef.current = { topics, noteTopicIds, topicId } })
-  const onOpenTopicRef = useRef(onOpenTopic)
-  useEffect(() => { onOpenTopicRef.current = onOpenTopic })
+  const lookup = useRef({ topics, annexes, notes, doc })
+  useEffect(() => { lookup.current = { topics, annexes, notes, doc } })
+  const onOpenDocRef = useRef(onOpenDoc)
+  useEffect(() => { onOpenDocRef.current = onOpenDoc })
+
+  // Previsualización de enlaces: se abre con una pequeña espera al pasar el ratón y al instante con un clic o un toque
+  const openPreview = useCallback((el: HTMLElement, pinned: boolean) => {
+    window.clearTimeout(closeTimer.current)
+    window.clearTimeout(openTimer.current)
+    const show = () => setPreview((cur) => (cur && cur.el === el ? { ...cur, pinned: cur.pinned || pinned } : { attrs: linkAttrsFrom(el), el, pinned }))
+    if (pinned) show(); else openTimer.current = window.setTimeout(show, 350)
+  }, [])
+  const closePreviewSoon = useCallback(() => {
+    window.clearTimeout(openTimer.current)
+    window.clearTimeout(closeTimer.current)
+    closeTimer.current = window.setTimeout(() => setPreview((cur) => (cur?.pinned ? cur : null)), 280)
+  }, [])
+  const keepPreview = useCallback(() => window.clearTimeout(closeTimer.current), [])
+  useEffect(() => () => {
+    window.clearTimeout(openTimer.current)
+    window.clearTimeout(closeTimer.current)
+  }, [])
 
   const showNotice = useCallback((text: string) => {
     setNotice(text)
@@ -127,26 +202,41 @@ function NoteEditorBody({ topic, topics, noteTopicIds, note, onOpenTopic, onOpen
   const extensions = useMemo(() => buildExtensions({
     actions: { requestImage: () => setImageDialog(true) },
     getMentionItems: (query): MentionItem[] => {
-      const { topics: all, noteTopicIds: withNotes, topicId: current } = topicsRef.current
+      const { topics: allTopics, annexes: allAnnexes, notes: all, doc: current } = lookup.current
+      const withNotes = new Set(all.map((n) => n.topic_id))
       const q = query.trim().toLowerCase()
-      return all
-        .filter((t) => Number(t.topic_id) !== current)
+      const fromTopics = allTopics
+        .filter((t) => !(current.kind === 'topic' && current.id === Number(t.topic_id)))
         .filter((t) => !q || t.title.toLowerCase().includes(q) || String(t.topic_number) === q || `tema ${t.topic_number}`.includes(q))
-        .slice(0, 8)
-        .map((t) => ({ id: Number(t.topic_id), label: `T${t.topic_number} · ${t.title}`, hint: t.category, hasNote: withNotes.has(Number(t.topic_id)) }))
+        .map((t): MentionItem => ({ id: String(t.topic_id), label: `T${t.topic_number} · ${t.title}`, hint: t.category, hasNote: withNotes.has(Number(t.topic_id)), kind: 'topic' }))
+      const fromAnnexes = allAnnexes
+        .filter((a) => !(current.kind === 'annex' && current.id === a.id))
+        .filter((a) => !q || a.title.toLowerCase().includes(q) || 'anexo'.startsWith(q))
+        .map((a): MentionItem => {
+          const parent = a.topic_id ? allTopics.find((t) => Number(t.topic_id) === a.topic_id) : null
+          return { id: `a${a.id}`, label: `Anexo · ${a.title}`, hint: parent ? `Anexo del tema ${parent.topic_number}` : 'Anexo suelto', hasNote: true, kind: 'annex' }
+        })
+      return [...fromTopics, ...fromAnnexes].slice(0, 8)
     },
   }), [])
 
   const instance = useEditor({
     extensions,
-    content: (note.content ?? undefined) as NoteDoc | undefined,
+    content: (loaded.content ?? undefined) as NoteDoc | undefined,
     editorProps: {
-      attributes: { spellcheck: 'true', lang: 'es', 'aria-label': 'Apuntes del tema' },
+      attributes: { spellcheck: 'true', lang: 'es', 'aria-label': 'Texto del documento' },
       handleKeyDown: (_view, event) => {
         const mod = event.metaKey || event.ctrlKey
         const ed = editorRef.current
         if (!mod || !ed) return false
         const key = event.key.toLowerCase()
+        if (key === 'k' && event.shiftKey) {
+          const { from, to } = ed.state.selection
+          if (from === to) return false
+          event.preventDefault()
+          setPicker({ from, to, text: ed.state.doc.textBetween(from, to, ' ').trim() })
+          return true
+        }
         if (key === 'k') {
           const target = currentLinkTarget(ed)
           if (!target) return false // sin selección: lo gestiona el buscador de la página
@@ -165,7 +255,8 @@ function NoteEditorBody({ topic, topics, noteTopicIds, note, onOpenTopic, onOpen
         const el = event.target as HTMLElement
         const mention = el.closest('[data-type="mention"]')
         if (mention) {
-          onOpenTopicRef.current(Number(mention.getAttribute('data-id')))
+          const raw = mention.getAttribute('data-id') ?? ''
+          onOpenDocRef.current(raw.startsWith('a') ? { kind: 'annex', id: Number(raw.slice(1)) } : { kind: 'topic', id: Number(raw) })
           return true
         }
         const link = el.closest('a[href]')
@@ -174,6 +265,24 @@ function NoteEditorBody({ topic, topics, noteTopicIds, note, onOpenTopic, onOpen
           return true
         }
         return false
+      },
+      handleDOMEvents: {
+        mouseover: (_view, event) => {
+          // En pantallas táctiles no hay "pasar por encima": allí se abre con el toque
+          if (window.matchMedia('(hover: none)').matches) return false
+          const ref = (event.target as HTMLElement).closest?.<HTMLElement>('[data-note-link]')
+          if (ref) openPreview(ref, false)
+          return false
+        },
+        click: (_view, event) => {
+          const ref = (event.target as HTMLElement).closest?.<HTMLElement>('[data-note-link]')
+          if (ref) openPreview(ref, true)
+          return false
+        },
+        mouseout: (_view, event) => {
+          if ((event.target as HTMLElement).closest?.('[data-note-link]')) closePreviewSoon()
+          return false
+        },
       },
       handlePaste: (_view, event) => {
         const ed = editorRef.current
@@ -215,14 +324,31 @@ function NoteEditorBody({ topic, topics, noteTopicIds, note, onOpenTopic, onOpen
     if (import.meta.env.DEV) (window as unknown as { __noteEditor?: Editor | null }).__noteEditor = instance
   }, [instance])
 
+  const saveDoc = useCallback<SaveFn>(
+    (payload, options) => (doc.kind === 'topic' ? saveNote(doc.id, payload, options) : saveAnnexContent(doc.id, payload, options)),
+    [doc.kind, doc.id],
+  )
+
   const autosave = useAutosave({
     editor: instance,
-    topicId,
-    initialRevision: note.revision,
-    initialUpdatedAt: note.updated_at,
+    saveDoc,
+    initialRevision: loaded.revision,
+    initialUpdatedAt: loaded.updated_at,
     onSaved,
   })
   useEffect(() => { autosaveRef.current = autosave })
+
+  // Al llegar desde un enlace entre apuntes: ir al fragmento enlazado y seleccionarlo
+  useEffect(() => {
+    if (!instance || !jump || jump.kind !== doc.kind || jump.id !== doc.id) return
+    const timer = window.setTimeout(() => {
+      const range = findQuote(instance.state.doc, jump)
+      if (range) instance.chain().focus().setTextSelection(range).scrollIntoView().run()
+      else if (jump.quote) showNotice('Ese texto ya no está en el documento (se habrá editado).')
+      onJumpDone()
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [instance, jump, doc.kind, doc.id, onJumpDone, showNotice])
 
   // Cerrar el menú de exportar al hacer clic fuera
   useEffect(() => {
@@ -247,7 +373,7 @@ function NoteEditorBody({ topic, topics, noteTopicIds, note, onOpenTopic, onOpen
   }
 
   function markdownText(): string {
-    return `# Tema ${topic.topic_number}: ${topic.title}\n\n${editorRef.current?.getMarkdown() ?? ''}\n`
+    return `# ${exportTitle}\n\n${editorRef.current?.getMarkdown() ?? ''}\n`
   }
 
   function downloadMarkdown() {
@@ -255,7 +381,7 @@ function NoteEditorBody({ topic, topics, noteTopicIds, note, onOpenTopic, onOpen
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `tema-${topic.topic_number}-${slugify(topic.title)}.md`
+    a.download = `${topic ? `tema-${topic.topic_number}` : 'anexo'}-${slugify(docTitle)}.md`
     a.click()
     URL.revokeObjectURL(url)
     setExportOpen(false)
@@ -279,13 +405,26 @@ function NoteEditorBody({ topic, topics, noteTopicIds, note, onOpenTopic, onOpen
       {/* Barra superior */}
       <div className="no-print sticky top-[6.25rem] z-20 border-b border-outline-variant/40 bg-surface/90 backdrop-blur md:top-0">
         <div className="flex items-center gap-1.5 px-3 py-2 md:px-5">
-          <button type="button" onClick={onOpenSidebar} className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-semibold text-on-surface-variant hover:bg-surface-container-high lg:hidden">
+          <button type="button" onClick={onOpenDrawer} className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-semibold text-on-surface-variant hover:bg-surface-container-high lg:hidden">
             <span className="material-symbols-outlined text-[20px]">menu_open</span>
             Temas
           </button>
+          <button
+            type="button"
+            onClick={onToggleSidebar}
+            title={`${sidebarOpen ? 'Ocultar' : 'Mostrar'} la lista de temas (${MOD}+\\)`}
+            aria-label={sidebarOpen ? 'Ocultar la lista de temas' : 'Mostrar la lista de temas'}
+            className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface lg:flex"
+          >
+            <span className="material-symbols-outlined text-[20px]">{sidebarOpen ? 'left_panel_close' : 'left_panel_open'}</span>
+          </button>
           <span className="hidden min-w-0 truncate text-sm text-on-surface-variant lg:block">
-            Apuntes <span className="mx-1 opacity-50">/</span> {topic.category ?? 'Sin bloque'} <span className="mx-1 opacity-50">/</span>
-            <span className="font-semibold text-on-surface">Tema {topic.topic_number}</span>
+            Apuntes <span className="mx-1 opacity-50">/</span>
+            {topic ? (
+              <>{topic.category ?? 'Sin bloque'} <span className="mx-1 opacity-50">/</span> <span className="font-semibold text-on-surface">Tema {topic.topic_number}</span></>
+            ) : (
+              <>{annexParent ? `Tema ${annexParent.topic_number}` : 'Anexos'} <span className="mx-1 opacity-50">/</span> <span className="font-semibold text-on-surface">{docTitle}</span></>
+            )}
           </span>
 
           <div className="ml-auto flex items-center gap-1">
@@ -350,17 +489,29 @@ function NoteEditorBody({ topic, topics, noteTopicIds, note, onOpenTopic, onOpen
       <div className="flex justify-center gap-10 px-4 md:px-6 xl:px-8">
         <div className="notes-printable w-full min-w-0 max-w-[820px] pb-10 md:pl-12" style={wide ? { maxWidth: 'none' } : undefined}>
           {/* Cabecera del documento */}
-          <header className="note-doc-header pb-4 pt-8 md:pt-12">
-            <p className="text-xs font-bold uppercase tracking-wider text-primary">
-              Tema {topic.topic_number}{topic.category ? ` · ${topic.category}` : ''}
-            </p>
-            <h1 className="mt-1 font-headline text-3xl font-extrabold leading-tight tracking-tight text-on-surface md:text-4xl">{topic.title}</h1>
-            <p className="mt-2 text-xs text-on-surface-variant">
-              {words} {words === 1 ? 'palabra' : 'palabras'}
-              {words > 0 && <> · {readingMinutes(words)} min de lectura</>}
-              {autosave.savedAt && <> · editado {relativeTime(autosave.savedAt)}</>}
-            </p>
-          </header>
+          {annex ? (
+            <AnnexHeader
+              annexId={annex.id}
+              title={annex.title}
+              topicId={annex.topic_id}
+              topics={topics}
+              words={words}
+              edited={autosave.savedAt ? relativeTime(autosave.savedAt) : ''}
+              onDeleted={onAnnexDeleted}
+            />
+          ) : (
+            <header className="note-doc-header pb-4 pt-8 md:pt-12">
+              <p className="text-xs font-bold uppercase tracking-wider text-primary">
+                Tema {topic?.topic_number}{topic?.category ? ` · ${topic.category}` : ''}
+              </p>
+              <h1 className="mt-1 font-headline text-3xl font-extrabold leading-tight tracking-tight text-on-surface md:text-4xl">{docTitle}</h1>
+              <p className="mt-2 text-xs text-on-surface-variant">
+                {words} {words === 1 ? 'palabra' : 'palabras'}
+                {words > 0 && <> · {readingMinutes(words)} min de lectura</>}
+                {autosave.savedAt && <> · editado {relativeTime(autosave.savedAt)}</>}
+              </p>
+            </header>
+          )}
 
           {instance && <EditorContent editor={instance} />}
           {/* Un clic en el hueco bajo el texto lleva el cursor al final, como en Notion */}
@@ -377,7 +528,16 @@ function NoteEditorBody({ topic, topics, noteTopicIds, note, onOpenTopic, onOpen
 
       {editor && (
         <>
-          {!linkTarget && <BubbleToolbar editor={editor} onLink={() => { const t = currentLinkTarget(editor); if (t) setLinkTarget(t) }} />}
+          {!linkTarget && !picker && (
+            <BubbleToolbar
+              editor={editor}
+              onLink={() => { const t = currentLinkTarget(editor); if (t) setLinkTarget(t) }}
+              onNoteLink={() => {
+                const { from, to } = editor.state.selection
+                if (from !== to) setPicker({ from, to, text: editor.state.doc.textBetween(from, to, ' ').trim() })
+              }}
+            />
+          )}
           <LinkMenu editor={editor} onEdit={() => { const t = currentLinkTarget(editor); if (t) setLinkTarget(t) }} />
           <TableMenu editor={editor} />
           <BlockHandle editor={editor} />
@@ -389,6 +549,44 @@ function NoteEditorBody({ topic, topics, noteTopicIds, note, onOpenTopic, onOpen
         <ImageDialog
           onClose={() => { setImageDialog(false); editor.commands.focus() }}
           onSubmit={(url) => { editor.chain().focus().setImage({ src: url }).run(); setImageDialog(false) }}
+        />
+      )}
+      {editor && picker && (
+        <NoteLinkPicker
+          topics={topics}
+          annexes={annexes}
+          notes={notes}
+          current={doc}
+          sourceText={picker.text}
+          onClose={() => { setPicker(null); editor.commands.focus() }}
+          onPick={(attrs) => {
+            editor.chain().focus().setTextSelection({ from: picker.from, to: picker.to }).setNoteLink(attrs).run()
+            setPicker(null)
+            showNotice('Enlace creado: pasa el ratón por encima para ver el texto al que lleva')
+          }}
+        />
+      )}
+      {editor && preview && (
+        <NoteLinkPreview
+          attrs={preview.attrs}
+          anchor={preview.el}
+          topics={topics}
+          annexes={annexes}
+          canEdit
+          onEnter={keepPreview}
+          onLeave={closePreviewSoon}
+          onClose={() => setPreview(null)}
+          onOpen={() => {
+            const attrs = preview.attrs
+            setPreview(null)
+            onOpenDoc({ kind: attrs.kind, id: attrs.id }, attrs)
+          }}
+          onRemove={() => {
+            // Se coloca el cursor dentro del enlace para quitar la marca entera
+            const pos = editor.view.posAtDOM(preview.el, 0)
+            editor.chain().focus().setTextSelection(pos + 1).extendMarkRange('noteLink').unsetNoteLink().run()
+            setPreview(null)
+          }}
         />
       )}
       {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}

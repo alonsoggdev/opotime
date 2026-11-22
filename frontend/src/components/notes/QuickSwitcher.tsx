@@ -1,19 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { NoteSummary, UserTopic } from '../../types'
+import type { AnnexSummary, NoteRef, NoteSummary, UserTopic } from '../../types'
 import { useNotesSearch } from '../../hooks/useNotes'
 import { topicMatches } from './noteUtils'
 
 interface Row {
-  topic: UserTopic
-  snippet?: string
-  hasNote: boolean
+  ref: NoteRef
+  title: string
+  subtitle: string
+  icon: string
 }
 
-// Buscador rápido (Ctrl/⌘ + K) para saltar a cualquier tema o a un texto escrito en tus apuntes
-export function QuickSwitcher({ topics, summary, onSelect, onClose }: {
+// Buscador rápido (Ctrl/⌘ + K) para saltar a cualquier tema, anexo o texto escrito en tus apuntes
+export function QuickSwitcher({ topics, annexes, summary, onSelect, onClose }: {
   topics: UserTopic[]
+  annexes: AnnexSummary[]
   summary: NoteSummary[]
-  onSelect: (topicId: number) => void
+  onSelect: (ref: NoteRef) => void
   onClose: () => void
 }) {
   const [query, setQuery] = useState('')
@@ -29,22 +31,40 @@ export function QuickSwitcher({ topics, summary, onSelect, onClose }: {
 
   const rows = useMemo<Row[]>(() => {
     const withNote = new Set(summary.map((n) => n.topic_id))
-    const byId = new Map(topics.map((t) => [Number(t.topic_id), t]))
-    const q = query.trim()
+    const topicById = new Map(topics.map((t) => [Number(t.topic_id), t]))
+    const annexById = new Map(annexes.map((a) => [a.id, a]))
 
-    if (!q) {
-      const recent = summary.map((n) => byId.get(n.topic_id)).filter((t): t is UserTopic => !!t)
-      const rest = topics.filter((t) => !withNote.has(Number(t.topic_id)))
-      return [...recent, ...rest].slice(0, 12).map((topic) => ({ topic, hasNote: withNote.has(Number(topic.topic_id)) }))
+    const topicRow = (t: UserTopic, snippet?: string): Row => ({
+      ref: { kind: 'topic', id: Number(t.topic_id) },
+      title: `Tema ${t.topic_number}: ${t.title}`,
+      subtitle: snippet ?? t.category ?? 'Sin bloque',
+      icon: withNote.has(Number(t.topic_id)) ? 'description' : 'article',
+    })
+    const annexRow = (a: AnnexSummary, snippet?: string): Row => {
+      const parent = a.topic_id ? topicById.get(a.topic_id) : null
+      return { ref: { kind: 'annex', id: a.id }, title: a.title, subtitle: snippet ?? (parent ? `Anexo · Tema ${parent.topic_number}` : 'Anexo suelto'), icon: 'menu_book' }
     }
 
-    const byTitle = topics.filter((t) => topicMatches(t, q)).slice(0, 8)
-    const seen = new Set(byTitle.map((t) => Number(t.topic_id)))
-    const byContent = hits
-      .filter((h) => !seen.has(h.topic_id) && byId.has(h.topic_id))
-      .map((h) => ({ topic: byId.get(h.topic_id) as UserTopic, snippet: h.snippet, hasNote: true }))
-    return [...byTitle.map((topic) => ({ topic, hasNote: withNote.has(Number(topic.topic_id)) })), ...byContent]
-  }, [query, topics, summary, hits])
+    const q = query.trim().toLowerCase()
+    if (!q) {
+      const recent = summary.map((n) => topicById.get(n.topic_id)).filter((t): t is UserTopic => !!t).map((t) => topicRow(t))
+      const rest = topics.filter((t) => !withNote.has(Number(t.topic_id))).map((t) => topicRow(t))
+      return [...annexes.map((a) => annexRow(a)), ...recent, ...rest].slice(0, 12)
+    }
+
+    const byTitle: Row[] = [
+      ...annexes.filter((a) => a.title.toLowerCase().includes(q)).map((a) => annexRow(a)),
+      ...topics.filter((t) => topicMatches(t, q)).map((t) => topicRow(t)),
+    ].slice(0, 8)
+    const seen = new Set(byTitle.map((r) => `${r.ref.kind}${r.ref.id}`))
+    const byContent: Row[] = []
+    for (const h of hits) {
+      if (seen.has(`${h.kind}${h.id}`)) continue
+      if (h.kind === 'topic' && topicById.has(h.id)) byContent.push(topicRow(topicById.get(h.id) as UserTopic, h.snippet))
+      if (h.kind === 'annex' && annexById.has(h.id)) byContent.push(annexRow(annexById.get(h.id) as AnnexSummary, h.snippet))
+    }
+    return [...byTitle, ...byContent]
+  }, [query, topics, annexes, summary, hits])
 
   const active = Math.min(index, Math.max(rows.length - 1, 0))
 
@@ -56,7 +76,7 @@ export function QuickSwitcher({ topics, summary, onSelect, onClose }: {
     if (e.key === 'Escape') { onClose(); return }
     if (e.key === 'ArrowDown') { e.preventDefault(); setIndex(Math.min(active + 1, rows.length - 1)) }
     if (e.key === 'ArrowUp') { e.preventDefault(); setIndex(Math.max(active - 1, 0)) }
-    if (e.key === 'Enter' && rows[active]) { e.preventDefault(); onSelect(Number(rows[active].topic.topic_id)) }
+    if (e.key === 'Enter' && rows[active]) { e.preventDefault(); onSelect(rows[active].ref) }
   }
 
   return (
@@ -69,26 +89,26 @@ export function QuickSwitcher({ topics, summary, onSelect, onClose }: {
             value={query}
             onChange={(e) => { setQuery(e.target.value); setIndex(0) }}
             onKeyDown={onKeyDown}
-            placeholder="Buscar un tema o un texto de tus apuntes…"
+            placeholder="Buscar un tema, un anexo o un texto de tus apuntes…"
             className="w-full bg-transparent py-3.5 text-base outline-none"
           />
           <kbd className="rounded border border-outline-variant/60 px-1.5 text-[11px] text-on-surface-variant">Esc</kbd>
         </div>
         <div ref={listRef} className="max-h-[52vh] overflow-y-auto p-1.5">
-          {!query.trim() && <p className="px-3 pb-1 pt-2 text-[11px] font-bold uppercase tracking-wide text-on-surface-variant/70">Recientes</p>}
+          {!query.trim() && <p className="px-3 pb-1 pt-2 text-[11px] font-bold uppercase tracking-wide text-on-surface-variant/70">Anexos y recientes</p>}
           {rows.map((row, i) => (
             <button
-              key={row.topic.topic_id}
+              key={`${row.ref.kind}${row.ref.id}`}
               type="button"
               data-index={i}
-              onClick={() => onSelect(Number(row.topic.topic_id))}
+              onClick={() => onSelect(row.ref)}
               onMouseMove={() => setIndex(i)}
               className={`flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left ${i === active ? 'bg-primary-fixed/60' : ''}`}
             >
-              <span className="material-symbols-outlined mt-0.5 text-[20px] text-on-surface-variant">{row.hasNote ? 'description' : 'article'}</span>
+              <span className={`material-symbols-outlined mt-0.5 text-[20px] ${row.ref.kind === 'annex' ? 'text-primary' : 'text-on-surface-variant'}`}>{row.icon}</span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold text-on-surface">Tema {row.topic.topic_number}: {row.topic.title}</span>
-                <span className="block truncate text-xs text-on-surface-variant">{row.snippet ?? row.topic.category ?? 'Sin bloque'}</span>
+                <span className="block truncate text-sm font-semibold text-on-surface">{row.title}</span>
+                <span className="block truncate text-xs text-on-surface-variant">{row.subtitle}</span>
               </span>
               {i === active && <span className="mt-1 text-[11px] text-on-surface-variant">↵</span>}
             </button>

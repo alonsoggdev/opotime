@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { navigate, usePathname } from '../router'
@@ -19,8 +20,28 @@ const NAV = [
   { label: 'Ajustes',    icon: 'manage_accounts',  path: '/settings'   },
 ]
 
+const COLLAPSE_KEY = 'sidebar_collapsed'
+
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(COLLAPSE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth()
+  // Panel lateral plegado (solo iconos): se recuerda entre visitas
+  const [collapsed, setCollapsed] = useState(readCollapsed)
+
+  function toggleCollapsed() {
+    setCollapsed((cur) => {
+      try { localStorage.setItem(COLLAPSE_KEY, cur ? '0' : '1') } catch { /* sin almacenamiento */ }
+      return !cur
+    })
+  }
+
   const pathname = usePathname()
   const { data: examsData } = useExams()
 
@@ -47,13 +68,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="bg-surface text-on-surface min-h-screen md:flex">
 
       {/* ── Sidebar desktop ─────────────────────────────────────────── */}
-      <aside className="hidden md:flex flex-col w-56 shrink-0 border-r border-outline-variant/50 bg-surface-container-lowest sticky top-0 h-screen">
-        <div className="flex items-center gap-2.5 px-5 h-16 border-b border-outline-variant/50 shrink-0">
+      <aside className={`hidden md:flex flex-col shrink-0 border-r border-outline-variant/50 bg-surface-container-lowest sticky top-0 h-screen transition-[width] duration-200 ${collapsed ? 'w-[4.25rem]' : 'w-56'}`}>
+        <div className={`flex items-center h-16 border-b border-outline-variant/50 shrink-0 ${collapsed ? 'justify-center' : 'gap-2.5 px-5'}`}>
           <img src="/assets/img/logo-clean.svg" alt="" className="h-9 w-auto" />
-          <span className="font-headline font-bold text-primary tracking-tight">OpoTime</span>
+          {!collapsed && <span className="font-headline font-bold text-primary tracking-tight">OpoTime</span>}
         </div>
 
-        <nav className="flex-1 p-3 space-y-0.5">
+        <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
           {nav.map((item) => {
             const active = isActive(item.path)
             return (
@@ -61,7 +82,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                 key={item.path}
                 type="button"
                 onClick={() => navigate(item.path)}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all text-left active:scale-[0.97] ${
+                title={collapsed ? item.label : undefined}
+                aria-label={item.label}
+                className={`w-full flex items-center rounded-xl text-sm font-semibold transition-all text-left active:scale-[0.97] ${collapsed ? 'justify-center py-2.5' : 'gap-3 px-3 py-2.5'} ${
                   active
                     ? 'bg-secondary-container text-on-secondary-container'
                     : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
@@ -73,21 +96,34 @@ export function AppShell({ children }: { children: ReactNode }) {
                 >
                   {item.icon}
                 </span>
-                {item.label}
+                {!collapsed && item.label}
               </button>
             )
           })}
         </nav>
 
-        <div className="p-3 border-t border-outline-variant/50 shrink-0">
-          <p className="px-3 py-1.5 text-xs text-on-surface-variant truncate">{user?.email}</p>
+        <div className="p-3 border-t border-outline-variant/50 shrink-0 space-y-0.5">
+          {!collapsed && <p className="px-3 py-1.5 text-xs text-on-surface-variant truncate">{user?.email}</p>}
           <button
             type="button"
             onClick={handleLogout}
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-on-surface-variant hover:bg-surface-container hover:text-on-surface active:scale-[0.97] transition-all"
+            title={collapsed ? 'Cerrar sesión' : undefined}
+            aria-label="Cerrar sesión"
+            className={`w-full flex items-center rounded-xl text-sm font-semibold text-on-surface-variant hover:bg-surface-container hover:text-on-surface active:scale-[0.97] transition-all ${collapsed ? 'justify-center py-2.5' : 'gap-3 px-3 py-2.5'}`}
           >
             <span className="material-symbols-outlined text-xl">logout</span>
-            Cerrar sesión
+            {!collapsed && 'Cerrar sesión'}
+          </button>
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            title={collapsed ? 'Desplegar el panel lateral' : 'Plegar el panel lateral'}
+            aria-label={collapsed ? 'Desplegar el panel lateral' : 'Plegar el panel lateral'}
+            aria-expanded={!collapsed}
+            className={`w-full flex items-center rounded-xl text-sm font-semibold text-on-surface-variant hover:bg-surface-container hover:text-on-surface active:scale-[0.97] transition-all ${collapsed ? 'justify-center py-2.5' : 'gap-3 px-3 py-2.5'}`}
+          >
+            <span className="material-symbols-outlined text-xl">{collapsed ? 'keyboard_double_arrow_right' : 'keyboard_double_arrow_left'}</span>
+            {!collapsed && 'Plegar panel'}
           </button>
         </div>
       </aside>

@@ -495,3 +495,43 @@
   .note-editor .ProseMirror { min-height: 0; padding-bottom: 0; }
   .note-failure, .note-callout, .note-editor .ProseMirror table, .note-editor .ProseMirror pre { break-inside: avoid; }
 }
+
+/* ── Enlaces entre apuntes y sus previsualizaciones ───────────────────────── */
+
+.note-editor .ProseMirror .note-ref {
+  background: rgba(96, 99, 238, 0.1);
+  border-bottom: 2px dotted #6063ee;
+  border-radius: 3px;
+  cursor: help;
+  padding: 0 0.05em;
+  transition: background 0.12s;
+}
+
+.note-editor .ProseMirror .note-ref:hover { background: rgba(96, 99, 238, 0.2); }
+
+/* Fragmentos de solo lectura: sin la altura mínima ni el hueco final del editor */
+.note-editor .note-preview-body .ProseMirror,
+.note-editor.note-picker-reader .ProseMirror {
+  min-height: 0;
+  padding: 0.25rem 0 0.5rem;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.note-editor .note-preview-body .ProseMirror { font-size: 0.92rem; line-height: 1.6; }
+.note-editor .note-preview-body .note-ref { cursor: default; }
+.note-editor .note-preview-body .ProseMirror [data-type='details'] > div > [data-type='detailsContent'] { display: block; }
+
+/* Título editable del anexo (el reset global de inputs pisa las utilidades de Tailwind: se fija aquí) */
+.note-editor .annex-title-input {
+  font-family: Manrope, Inter, sans-serif;
+  font-size: 1.875rem;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+@media (min-width: 768px) {
+  .note-editor .annex-title-input { font-size: 2.25rem; }
+}

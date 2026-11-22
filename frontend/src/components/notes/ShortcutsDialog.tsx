@@ -7,7 +7,9 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
     rows: [
       ['/', 'Menú de bloques (títulos, listas, tabla, destacados…)'],
       ['@', 'Enlazar otro tema'],
-      [`${MOD} + K`, 'Con texto seleccionado: enlace · Sin selección: buscar apuntes'],
+      [`${MOD} + K`, 'Con texto seleccionado: enlace web · Sin selección: buscar apuntes'],
+      [`${MOD} + Shift + K`, 'Con texto seleccionado: enlazarlo a una frase de otro tema o anexo'],
+      [`${MOD} + \\`, 'Plegar o desplegar la lista de temas y anexos'],
       ['Enter dos veces', 'Salir de un destacado, cita o lista'],
       ['Tab / Shift + Tab', 'Sangrar o reducir un elemento de lista'],
     ],

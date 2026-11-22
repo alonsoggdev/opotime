@@ -410,10 +410,52 @@ export interface NoteSummary {
   preview: string
 }
 
+// Un documento del editor es el apunte de un tema o un anexo
+export type NoteKind = 'topic' | 'annex'
+
+export interface NoteRef {
+  kind: NoteKind
+  id: number
+}
+
 export interface NoteSearchResult {
-  topic_id: number
+  kind: NoteKind
+  // Tema o anexo donde se encontró el texto
+  id: number
+  topic_id: number | null
   snippet: string
   updated_at: string
+}
+
+// Anexo: fuente de información (la Constitución, una ley…) que amplía un tema
+export interface AnnexSummary {
+  id: number
+  // Tema del que cuelga (null = suelto)
+  topic_id: number | null
+  title: string
+  word_count: number
+  updated_at: string
+  preview: string
+}
+
+export interface Annex {
+  id: number
+  topic_id: number | null
+  title: string
+  content: NoteDoc | null
+  revision: number
+  word_count: number
+  updated_at: string | null
+}
+
+// Destino de un enlace entre apuntes: un documento y, opcionalmente, un fragmento de su texto
+export interface NoteLinkAttrs {
+  kind: NoteKind
+  id: number
+  // Texto enlazado en el destino ('' = el documento entero) y el contexto que lo localiza
+  quote: string
+  prefix: string
+  suffix: string
 }
 
 export type NoteFailureSkipReason = 'not_found' | 'no_topic' | 'already'
