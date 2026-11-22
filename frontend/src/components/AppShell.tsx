@@ -10,6 +10,7 @@ import { hasDevelopment, hasTest } from '../utils/examFormat'
 const NAV = [
   { label: 'Hoy',        icon: 'today',           path: '/dashboard'  },
   { label: 'Temas',      icon: 'menu_book',        path: '/topics'     },
+  { label: 'Apuntes',    icon: 'edit_note',        path: '/notes'      },
   { label: 'Simulacros', icon: 'quiz',             path: '/mock-exams' },
   { label: 'Tests',      icon: 'checklist',        path: '/tests'      },
   { label: 'Práctica',   icon: 'cases',            path: '/practica'   },

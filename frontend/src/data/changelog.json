@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.3",
+    "date": "Noviembre 2026",
+    "description": "Nueva pestaña «Apuntes»: un editor al estilo Notion para escribir tus apuntes de cada tema, con títulos, listas, tablas, desplegables, destacados, menciones entre temas y guardado automático. Desde la corrección de un test puedes enviar tus fallos a «Mis fallos» en los apuntes del tema para repasarlos con calma."
+  },
+  {
     "version": "2.2",
     "date": "Noviembre 2026",
     "description": "El temporizador de estudio ahora te acompaña en todas las pantallas y, con el pomodoro, te avisa con una notificación del navegador al pasar de estudio a descanso y al revés. Nuevo mapa de calor de tu constancia en «Hoy», curva del olvido en cada tema, botones para añadir o quitar temas del plan según el SM-2 y nuevos tests de «Solo falladas» y «Falladas + por olvidar»."

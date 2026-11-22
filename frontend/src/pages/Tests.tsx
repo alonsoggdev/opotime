@@ -3,6 +3,7 @@ import { useExams } from '../hooks/useExams'
 import { useTopics } from '../hooks/useTopics'
 import { useQuestions, useUpdateQuestion } from '../hooks/useQuestions'
 import { useTests, useAvailableQuestions, useCreateTest, useCompleteTest, useDeleteTest } from '../hooks/useTests'
+import { useSendFailuresToNotes } from '../hooks/useNotes'
 import { fetchTest } from '../services/tests'
 import { QuestionBank, QuestionLinkChip } from '../components/QuestionBank'
 import { TopicPicker } from '../components/TopicPicker'
@@ -751,7 +752,68 @@ function ActiveStep({
 
 // ─── Corrección ───────────────────────────────────────────────────────────────
 
-function QuestionReview({ q, n, topics }: { q: TestQuestion; n: number; topics: UserTopic[] }) {
+// Botón «Enviar a apuntes» de una pregunta fallada: añade una tarjeta a «Mis fallos» en los apuntes de su tema
+function SendToNotes({ q, topicId, inNotes, onSent }: {
+  q: TestQuestion
+  topicId: number | null
+  inNotes: boolean
+  onSent: (ids: number[]) => void
+}) {
+  const send = useSendFailuresToNotes()
+  const [error, setError] = useState<string | null>(null)
+
+  if (inNotes) {
+    return (
+      <button
+        type="button"
+        onClick={() => topicId && navigate(`/notes?topic=${topicId}`)}
+        className="flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+      >
+        <span className="material-symbols-outlined text-base" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+        En tus apuntes · abrir
+      </button>
+    )
+  }
+
+  if (!topicId) return null
+
+  function handleSend() {
+    setError(null)
+    send.mutate(
+      { question_ids: [Number(q.question_id)], test_id: Number(q.test_attempt_id) },
+      {
+        onSuccess: (res) => {
+          if (res.added.length + res.skipped.filter((s) => s.reason === 'already').length > 0) onSent([Number(q.question_id)])
+          else setError('No se pudo enviar: la pregunta no tiene un tema válido.')
+        },
+        onError: () => setError('No se pudo enviar a tus apuntes. Inténtalo de nuevo.'),
+      },
+    )
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        onClick={handleSend}
+        disabled={send.isPending}
+        className="flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/10 active:scale-[0.97] disabled:opacity-50"
+      >
+        <span className="material-symbols-outlined text-base">edit_note</span>
+        {send.isPending ? 'Enviando…' : 'Enviar a apuntes'}
+      </button>
+      {error && <span className="text-xs text-error">{error}</span>}
+    </div>
+  )
+}
+
+function QuestionReview({ q, n, topics, inNotes, onSent }: {
+  q: TestQuestion
+  n: number
+  topics: UserTopic[]
+  inNotes: boolean
+  onSent: (ids: number[]) => void
+}) {
   const update = useUpdateQuestion()
   const [linked, setLinked] = useState<UserTopic | null>(null)
   const selected = new Set(q.selected_option_ids.map(Number))
@@ -771,6 +833,9 @@ function QuestionReview({ q, n, topics }: { q: TestQuestion; n: number; topics: 
   }
 
   const untagged = !q.topic_id && !q.category_id && !linked
+  // Tema al que iría la tarjeta: el de la pregunta o el que se acaba de asignar aquí
+  const noteTopicId = linked ? Number(linked.topic_id) : q.topic_id ? Number(q.topic_id) : null
+  const canSend = q.statement !== null && q.result !== 'correct'
 
   return (
     <div className="bg-surface-container-lowest rounded-xl px-4 py-4 space-y-3">
@@ -817,6 +882,8 @@ function QuestionReview({ q, n, topics }: { q: TestQuestion; n: number; topics: 
         </p>
       )}
 
+      {canSend && <SendToNotes q={q} topicId={noteTopicId} inNotes={inNotes} onSent={onSent} />}
+
       {untagged ? (
         q.statement !== null && topics.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -848,6 +915,10 @@ function QuestionReview({ q, n, topics }: { q: TestQuestion; n: number; topics: 
 
 function ResultsStep({ detail, topics, onBack }: { detail: TestDetail; topics: UserTopic[]; onBack: () => void }) {
   const [onlyFailed, setOnlyFailed] = useState(false)
+  // Preguntas que ya están en los apuntes (las que venían marcadas + las enviadas desde esta pantalla)
+  const [inNotes, setInNotes] = useState<Set<number>>(() => new Set(detail.questions.filter((q) => q.in_notes).map((q) => Number(q.question_id))))
+  const sendAll = useSendFailuresToNotes()
+  const [bulkMessage, setBulkMessage] = useState<string | null>(null)
   const t = detail.test
   const topicName = useMemo(() => new Map(topics.map((x) => [Number(x.topic_id), `T${x.topic_number} · ${x.title}`])), [topics])
   const untaggedCount = detail.questions.filter((q) => !q.topic_id && q.statement !== null).length
@@ -860,6 +931,30 @@ function ResultsStep({ detail, topics, onBack }: { detail: TestDetail; topics: U
   const shown = detail.questions
     .map((q, i) => ({ q, n: i + 1 }))
     .filter(({ q }) => !onlyFailed || q.result !== 'correct')
+
+  // Fallos y blancos con tema que aún no están en los apuntes
+  const sendable = detail.questions.filter((q) => q.statement !== null && q.result !== 'correct' && !!q.topic_id && !inNotes.has(Number(q.question_id)))
+
+  function markSent(ids: number[]) {
+    setInNotes((cur) => new Set([...cur, ...ids]))
+  }
+
+  function handleSendAll() {
+    setBulkMessage(null)
+    sendAll.mutate(
+      { question_ids: sendable.map((q) => Number(q.question_id)), test_id: Number(t.id) },
+      {
+        onSuccess: (res) => {
+          markSent([...res.added, ...res.skipped.filter((x) => x.reason === 'already')].map((x) => x.question_id))
+          const topicCount = new Set(res.added.map((x) => x.topic_id)).size
+          setBulkMessage(res.added.length > 0
+            ? `${res.added.length} ${res.added.length === 1 ? 'pregunta enviada' : 'preguntas enviadas'} a «Mis fallos» de ${topicCount} ${topicCount === 1 ? 'tema' : 'temas'}.`
+            : 'No había nada nuevo que enviar.')
+        },
+        onError: () => setBulkMessage('No se pudieron enviar. Inténtalo de nuevo.'),
+      },
+    )
+  }
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 py-8 space-y-6">
@@ -935,8 +1030,29 @@ function ResultsStep({ detail, topics, onBack }: { detail: TestDetail; topics: U
         </label>
       </div>
 
+      {(sendable.length > 0 || bulkMessage) && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3">
+          <span className="material-symbols-outlined text-primary">edit_note</span>
+          <p className="min-w-0 flex-1 text-sm text-on-surface">
+            {bulkMessage ?? `Guarda tus ${sendable.length === 1 ? 'fallo' : `${sendable.length} fallos`} en los apuntes de cada tema para repasarlos con calma.`}
+          </p>
+          {sendable.length > 0 && (
+            <button
+              type="button"
+              onClick={handleSendAll}
+              disabled={sendAll.isPending}
+              className="rounded-xl bg-primary px-3.5 py-2 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              {sendAll.isPending ? 'Enviando…' : `Enviar ${sendable.length === 1 ? 'el fallo' : `los ${sendable.length} fallos`} a apuntes`}
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="space-y-3">
-        {shown.map(({ q, n }) => <QuestionReview key={q.question_id} q={q} n={n} topics={topics} />)}
+        {shown.map(({ q, n }) => (
+          <QuestionReview key={q.question_id} q={q} n={n} topics={topics} inNotes={inNotes.has(Number(q.question_id))} onSent={markSent} />
+        ))}
         {shown.length === 0 && <p className="text-sm text-on-surface-variant text-center py-6">¡Sin fallos!</p>}
       </div>
     </div>
