@@ -329,6 +329,8 @@ export interface TestQuestion {
   // Opciones marcadas como posibles (dudas) además de la contestada
   possible_option_ids: number[]
   result: AnswerResult | null
+  // La pregunta ya está en los apuntes de su tema (tarjeta en «Mis fallos»)
+  in_notes?: boolean
 }
 
 export interface TestTopicSummary {
@@ -371,4 +373,52 @@ export interface TestStats {
   // Aciertos según entre cuántas opciones se dudaba (candidates = 1: sin dudas).
   // in_candidates: veces que la correcta estaba entre las candidatas.
   by_doubt: (AccuracyStat & { candidates: number; in_candidates: number })[]
+}
+
+// ─── Apuntes ──────────────────────────────────────────────────────────────────
+
+// Documento del editor (ProseMirror/TipTap) en JSON
+export interface NoteNode {
+  type?: string
+  attrs?: Record<string, unknown>
+  content?: NoteNode[]
+  marks?: { type: string; attrs?: Record<string, unknown> }[]
+  text?: string
+}
+
+export interface NoteDoc {
+  type: 'doc'
+  content?: NoteNode[]
+}
+
+export interface TopicNote {
+  topic_id: number
+  // null mientras el tema no tiene apuntes guardados
+  content: NoteDoc | null
+  // Sube con cada guardado; se envía de vuelta para detectar ediciones desde otra ventana
+  revision: number
+  word_count: number
+  updated_at: string | null
+}
+
+export type NoteMeta = Pick<TopicNote, 'topic_id' | 'revision' | 'word_count' | 'updated_at'>
+
+export interface NoteSummary {
+  topic_id: number
+  word_count: number
+  updated_at: string
+  preview: string
+}
+
+export interface NoteSearchResult {
+  topic_id: number
+  snippet: string
+  updated_at: string
+}
+
+export type NoteFailureSkipReason = 'not_found' | 'no_topic' | 'already'
+
+export interface SendFailuresResult {
+  added: { question_id: number; topic_id: number }[]
+  skipped: { question_id: number; reason: NoteFailureSkipReason }[]
 }

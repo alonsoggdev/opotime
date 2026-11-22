@@ -4,7 +4,9 @@ import { useTopics, useUpdateTopic, useDeleteTopic, useDeleteTopicsBatch, useDel
 import { BlockSelect } from '../components/BlockSelect'
 import { ExamSelector } from '../components/ExamSelector'
 import { useExams } from '../hooks/useExams'
-import type { Exam, TopicImportance, UserTopic } from '../types'
+import type { Exam, NoteSummary, TopicImportance, UserTopic } from '../types'
+import { useNotesSummary } from '../hooks/useNotes'
+import { navigate } from '../router'
 import { IMPORTANCE_NOTE, IMPORTANCE_OPTIONS, importanceOf, importanceRank } from '../utils/importance'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -198,8 +200,10 @@ function Stat({ label, value, highlight }: { label: string; value: string | numb
 
 // ─── Fila de la tabla con acordeón ───────────────────────────────────────────
 
-function TopicRow({ topic, expanded, onToggle }: {
+function TopicRow({ topic, note, expanded, onToggle }: {
   topic: UserTopic
+  // Resumen de los apuntes del tema (undefined = aún no tiene)
+  note?: NoteSummary
   expanded: boolean
   onToggle: () => void
 }) {
@@ -222,6 +226,11 @@ function TopicRow({ topic, expanded, onToggle }: {
                   Tema {topic.topic_number}: {topic.title}
                 </p>
                 <ImportanceBadge topic={topic} />
+                {note && (
+                  <span title={`Apuntes · ${note.word_count} palabras`} className="material-symbols-outlined text-[16px] text-primary/70 shrink-0">
+                    edit_note
+                  </span>
+                )}
               </div>
               {overdue && (
                 <span className="text-[10px] font-bold text-error flex items-center gap-1 mt-0.5">
@@ -291,6 +300,27 @@ function TopicRow({ topic, expanded, onToggle }: {
                 <ForgettingCurve topicId={topic.topic_id} className="max-w-md" />
               </div>
               <div className="mt-5 pt-4 border-t border-outline-variant/20">
+                <p className="text-xs text-on-surface-variant mb-1.5">Apuntes</p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/notes?topic=${topic.topic_id}`)}
+                    className="flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90 active:scale-[0.97]"
+                  >
+                    <span className="material-symbols-outlined text-lg">edit_note</span>
+                    {note ? 'Abrir apuntes' : 'Escribir apuntes'}
+                  </button>
+                  {note ? (
+                    <p className="min-w-0 flex-1 text-xs text-on-surface-variant">
+                      <span className="font-semibold text-on-surface">{note.word_count} palabras</span>
+                      {note.preview && <> · <span className="italic">{note.preview.length > 110 ? `${note.preview.slice(0, 110)}…` : note.preview}</span></>}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-on-surface-variant">Todavía no has escrito nada de este tema.</p>
+                  )}
+                </div>
+              </div>
+              <div className="mt-5 pt-4 border-t border-outline-variant/20">
                 <p className="text-xs text-on-surface-variant mb-1.5">Importancia</p>
                 <ImportancePicker
                   value={importanceOf(topic)}
@@ -330,8 +360,9 @@ function ExamSelect({ exams, value, onChange, className = '' }: {
   )
 }
 
-function ManageRow({ topic, exams, selected, onSelect, onSaved, onDeleted }: {
+function ManageRow({ topic, note, exams, selected, onSelect, onSaved, onDeleted }: {
   topic: UserTopic
+  note?: NoteSummary
   exams: Exam[]
   selected: boolean
   onSelect: (checked: boolean) => void
@@ -471,6 +502,11 @@ function ManageRow({ topic, exams, selected, onSelect, onSaved, onDeleted }: {
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <span className="text-sm text-on-surface">
               ¿Eliminar <strong>Tema {topic.topic_number}: {topic.title}</strong>?
+              {note && (
+                <span className="mt-0.5 block text-xs font-semibold text-error">
+                  Se borrarán también tus apuntes de este tema ({note.word_count} palabras).
+                </span>
+              )}
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -730,6 +766,8 @@ export function Topics() {
   const exams = useMemo(() => examsData?.exams ?? [], [examsData])
 
   const topics = data?.topics ?? []
+  const { data: notesSummary } = useNotesSummary()
+  const noteByTopic = useMemo(() => new Map((notesSummary ?? []).map((n) => [n.topic_id, n])), [notesSummary])
 
   const mastered = topics.filter((t) => t.status === 'mastered').length
   const atRisk   = topics.filter((t) => isDue(t.next_review_at) && t.status !== 'not_started').length
@@ -811,6 +849,11 @@ export function Topics() {
   const someSelected = selected.size > 0
 
   function handleDeleteSelected() {
+    // Borrar un tema borra también sus apuntes: se pide confirmación si alguno de los elegidos los tiene
+    const withNotes = [...selected].filter((id) => noteByTopic.has(Number(id))).length
+    if (withNotes > 0 && !window.confirm(
+      `${withNotes === 1 ? 'Uno de los temas seleccionados tiene apuntes' : `${withNotes} de los temas seleccionados tienen apuntes`} y se borrarán con ${withNotes === 1 ? 'él' : 'ellos'}. ¿Continuar?`,
+    )) return
     deleteBatch.mutate([...selected], {
       onSuccess: () => setSelected(new Set()),
     })
@@ -911,7 +954,7 @@ export function Topics() {
 
               {confirmDeleteAll ? (
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-on-surface-variant">¿Eliminar todos?</span>
+                  <span className="text-xs text-on-surface-variant">¿Eliminar todos? También se borrarán tus apuntes.</span>
                   <button
                     type="button"
                     onClick={handleDeleteAll}
@@ -1053,6 +1096,7 @@ export function Topics() {
                     <ManageRow
                       key={topic.id}
                       topic={topic}
+                      note={noteByTopic.get(Number(topic.topic_id))}
                       exams={exams}
                       selected={selected.has(topic.topic_id)}
                       onSelect={(checked) => toggleSelect(topic.topic_id, checked)}
@@ -1085,6 +1129,7 @@ export function Topics() {
                           <TopicRow
                             key={topic.id}
                             topic={topic}
+                            note={noteByTopic.get(Number(topic.topic_id))}
                             expanded={expandedId === topic.id}
                             onToggle={() => setExpandedId(expandedId === topic.id ? null : topic.id)}
                           />
@@ -1106,6 +1151,7 @@ export function Topics() {
                       <TopicRow
                         key={topic.id}
                         topic={topic}
+                        note={noteByTopic.get(Number(topic.topic_id))}
                         expanded={expandedId === topic.id}
                         onToggle={() => setExpandedId(expandedId === topic.id ? null : topic.id)}
                       />

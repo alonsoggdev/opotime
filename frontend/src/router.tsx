@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { useAuth } from './context/AuthContext'
 import { AppShell } from './components/AppShell'
 import { Dashboard } from './pages/Dashboard'
@@ -14,6 +14,9 @@ import { Subscription } from './pages/Subscription'
 import { Onboarding } from './pages/Onboarding'
 import { OposicionSettings } from './pages/OposicionSettings'
 import { OAuthAuthorize } from './pages/OAuthAuthorize'
+
+// El editor de apuntes pesa bastante: solo se descarga al abrir la pestaña
+const Notes = lazy(() => import('./pages/Notes').then((m) => ({ default: m.Notes })))
 
 export function navigate(path: string) {
   if (window.location.pathname === path) {
@@ -152,6 +155,16 @@ export function AppRouter() {
 
   if (pathname === '/topics') {
     return <AppShell><Topics /></AppShell>
+  }
+
+  if (pathname === '/notes') {
+    return (
+      <AppShell>
+        <Suspense fallback={<div className="p-10 text-center text-sm text-on-surface-variant">Cargando editor…</div>}>
+          <Notes />
+        </Suspense>
+      </AppShell>
+    )
   }
 
   if (pathname === '/mock-exams') {
