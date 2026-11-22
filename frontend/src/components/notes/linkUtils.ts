@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/core'
+import { TextSelection } from '@tiptap/pm/state'
 
 export interface LinkTarget {
   from: number
@@ -28,6 +29,8 @@ export function normalizeUrl(input: string): string | null {
 // Texto que hay que enlazar al pulsar Ctrl/⌘+K o el botón de enlace: la selección o el enlace bajo el cursor
 export function currentLinkTarget(editor: Editor): LinkTarget | null {
   const { selection } = editor.state
+  // Solo texto: con una imagen o un bloque seleccionado no hay nada que enlazar
+  if (!(selection instanceof TextSelection)) return null
   if (editor.isActive('link')) {
     editor.chain().extendMarkRange('link').run()
     const { from, to } = editor.state.selection

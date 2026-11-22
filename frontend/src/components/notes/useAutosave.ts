@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { ApiError } from '../../services/api'
-import { saveNote } from '../../services/notes'
 import type { NoteDoc, NoteMeta, TopicNote } from '../../types'
 
 export type SaveStatus = 'saved' | 'dirty' | 'saving' | 'error' | 'conflict'
@@ -11,9 +10,15 @@ const RETRY_MS = 6000
 // Los guardados al cerrar la pestaña (keepalive) tienen un límite de 64 KB en los navegadores
 const KEEPALIVE_LIMIT = 60_000
 
+export type SaveFn = (
+  payload: { content: NoteDoc; revision: number; force?: boolean },
+  options: { keepalive?: boolean },
+) => Promise<{ note: NoteMeta }>
+
 interface Options {
   editor: Editor | null
-  topicId: number
+  // Guarda el documento (el de un tema o el de un anexo); con un conflicto lanza ApiError 409 con { note }
+  saveDoc: SaveFn
   initialRevision: number
   initialUpdatedAt: string | null
   onSaved?: (meta: NoteMeta) => void
@@ -21,7 +26,7 @@ interface Options {
 
 // Guarda los apuntes solos: espera a que se deje de escribir, reintenta si falla y detecta
 // cuando la nota se ha cambiado desde otra ventana (revisión distinta → conflicto).
-export function useAutosave({ editor, topicId, initialRevision, initialUpdatedAt, onSaved }: Options) {
+export function useAutosave({ editor, saveDoc, initialRevision, initialUpdatedAt, onSaved }: Options) {
   const [status, setStatus] = useState<SaveStatus>('saved')
   const [savedAt, setSavedAt] = useState<string | null>(initialUpdatedAt)
   const [conflict, setConflict] = useState<TopicNote | null>(null)
@@ -56,7 +61,7 @@ export function useAutosave({ editor, topicId, initialRevision, initialUpdatedAt
     const payload = { content, revision: revision.current, force: opts.force }
     const keepalive = opts.keepalive && JSON.stringify(payload).length < KEEPALIVE_LIMIT
 
-    const request = saveNote(topicId, payload, { keepalive })
+    const request = saveDoc(payload, { keepalive })
       .then(({ note }) => {
         revision.current = note.revision
         blocked.current = false
@@ -86,7 +91,7 @@ export function useAutosave({ editor, topicId, initialRevision, initialUpdatedAt
 
     inflight.current = request
     await request
-  }, [editor, topicId, schedule])
+  }, [editor, saveDoc, schedule])
 
   useEffect(() => { saveRef.current = save }, [save])
 

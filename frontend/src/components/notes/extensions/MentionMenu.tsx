@@ -3,11 +3,13 @@ import type { SuggestionProps } from '@tiptap/suggestion'
 import type { SuggestionListHandle } from './suggestionPopup'
 
 export interface MentionItem {
-  id: number
+  // Tema: «12»; anexo: «a12»
+  id: string
   label: string
   // Bloque del tema, como pista
   hint: string | null
   hasNote: boolean
+  kind: 'topic' | 'annex'
 }
 
 export const MentionMenu = forwardRef<SuggestionListHandle, SuggestionProps<MentionItem, { id: string; label: string }>>(
@@ -26,7 +28,7 @@ export const MentionMenu = forwardRef<SuggestionListHandle, SuggestionProps<Ment
     }, [index])
 
     function pick(item: MentionItem) {
-      command({ id: String(item.id), label: item.label })
+      command({ id: item.id, label: item.label })
     }
 
     useImperativeHandle(ref, () => ({
@@ -45,8 +47,8 @@ export const MentionMenu = forwardRef<SuggestionListHandle, SuggestionProps<Ment
         className="max-h-72 w-80 overflow-y-auto rounded-xl border border-outline-variant/60 bg-white p-1.5 shadow-xl"
         onMouseDown={(e) => e.preventDefault()}
       >
-        <p className="px-2 pb-1 pt-1.5 text-[11px] font-bold uppercase tracking-wide text-on-surface-variant/70">Enlazar un tema</p>
-        {items.length === 0 && <p className="px-2 py-2 text-sm text-on-surface-variant">Ningún tema coincide</p>}
+        <p className="px-2 pb-1 pt-1.5 text-[11px] font-bold uppercase tracking-wide text-on-surface-variant/70">Enlazar un tema o anexo</p>
+        {items.length === 0 && <p className="px-2 py-2 text-sm text-on-surface-variant">Nada coincide</p>}
         {items.map((item, i) => (
           <button
             key={item.id}
@@ -57,7 +59,7 @@ export const MentionMenu = forwardRef<SuggestionListHandle, SuggestionProps<Ment
             className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left ${i === index ? 'bg-primary-fixed/60' : ''}`}
           >
             <span className="material-symbols-outlined text-[18px] text-on-surface-variant">
-              {item.hasNote ? 'description' : 'article'}
+              {item.kind === 'annex' ? 'menu_book' : item.hasNote ? 'description' : 'article'}
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold text-on-surface">{item.label}</span>

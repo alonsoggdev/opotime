@@ -495,3 +495,123 @@
   .note-editor .ProseMirror { min-height: 0; padding-bottom: 0; }
   .note-failure, .note-callout, .note-editor .ProseMirror table, .note-editor .ProseMirror pre { break-inside: avoid; }
 }
+
+/* ── Enlaces entre apuntes y sus previsualizaciones ───────────────────────── */
+
+.note-editor .ProseMirror .note-ref {
+  background: rgba(96, 99, 238, 0.1);
+  border-bottom: 2px dotted #6063ee;
+  border-radius: 3px;
+  cursor: help;
+  padding: 0 0.05em;
+  transition: background 0.12s;
+}
+
+.note-editor .ProseMirror .note-ref:hover { background: rgba(96, 99, 238, 0.2); }
+
+/* Fragmentos de solo lectura: sin la altura mínima ni el hueco final del editor */
+.note-editor .note-preview-body .ProseMirror,
+.note-editor.note-picker-reader .ProseMirror {
+  min-height: 0;
+  padding: 0.25rem 0 0.5rem;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.note-editor .note-preview-body .ProseMirror { font-size: 0.92rem; line-height: 1.6; }
+.note-editor .note-preview-body .note-ref { cursor: default; }
+.note-editor .note-preview-body .ProseMirror [data-type='details'] > div > [data-type='detailsContent'] { display: block; }
+
+/* Título editable del anexo (el reset global de inputs pisa las utilidades de Tailwind: se fija aquí) */
+.note-editor .annex-title-input {
+  font-family: Manrope, Inter, sans-serif;
+  font-size: 1.875rem;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+@media (min-width: 768px) {
+  .note-editor .annex-title-input { font-size: 2.25rem; }
+}
+
+/* ── Títulos desplegables (toggle headings) ───────────────────────────────── */
+
+.note-editor .ProseMirror .note-toggle-heading {
+  --th-size: 1.95rem;
+  --th-weight: 800;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.1rem;
+  margin: 1.5rem 0 0.35rem;
+}
+
+.note-editor .ProseMirror .note-toggle-heading[data-level='2'] { --th-size: 1.5rem; --th-weight: 700; }
+.note-editor .ProseMirror .note-toggle-heading[data-level='3'] { --th-size: 1.2rem; --th-weight: 700; }
+
+.note-editor .ProseMirror > .note-toggle-heading:first-child { margin-top: 0.4rem; }
+
+/* La flecha mide como la primera línea del título para quedar centrada con ella */
+.note-editor .ProseMirror .note-toggle-heading-arrow {
+  flex: 0 0 auto;
+  width: 1.55rem;
+  height: calc(var(--th-size) * 1.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #5b5a6e;
+  cursor: pointer;
+}
+
+.note-editor .ProseMirror .note-toggle-heading-arrow:hover { background: #ecebf5; }
+
+.note-editor .ProseMirror .note-toggle-heading-arrow::before {
+  content: '';
+  border-style: solid;
+  border-width: 0.3rem 0 0.3rem 0.48rem;
+  border-color: transparent transparent transparent currentColor;
+  transition: transform 0.15s;
+}
+
+.note-editor .ProseMirror .note-toggle-heading[data-open='true'] > .note-toggle-heading-arrow::before { transform: rotate(90deg); }
+
+.note-editor .ProseMirror .note-toggle-heading-body { flex: 1 1 auto; min-width: 0; }
+
+.note-editor .ProseMirror [data-type='toggleHeadingSummary'] {
+  font-family: Manrope, Inter, sans-serif;
+  font-size: var(--th-size);
+  font-weight: var(--th-weight);
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  padding: 0;
+}
+
+/* Lo que cuelga del título: alineado con el texto del título, como en Notion */
+.note-editor .ProseMirror [data-type='toggleHeadingContent'] { margin-top: 0.3rem; }
+.note-editor .ProseMirror [data-type='toggleHeadingContent'] > * + * { margin-top: 0.2rem; }
+
+.note-editor .ProseMirror .note-toggle-heading[data-open='false'] > .note-toggle-heading-body > [data-node-view-content-react] > [data-type='toggleHeadingContent'] { display: none; }
+
+.note-editor .ProseMirror [data-type='toggleHeadingSummary'].is-empty::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: #a4a2b6;
+  pointer-events: none;
+}
+
+/* En vistas de solo lectura (previsualización y selector de destino) se ve todo y no hay flecha */
+.note-editor .note-preview-body .note-toggle-heading > .note-toggle-heading-body > [data-node-view-content-react] > [data-type='toggleHeadingContent'],
+.note-editor.note-picker-reader .note-toggle-heading > .note-toggle-heading-body > [data-node-view-content-react] > [data-type='toggleHeadingContent'] { display: block !important; }
+.note-editor .note-preview-body .note-toggle-heading-arrow,
+.note-editor.note-picker-reader .note-toggle-heading-arrow { display: none; }
+
+@media print {
+  .note-toggle-heading > .note-toggle-heading-body > [data-node-view-content-react] > [data-type='toggleHeadingContent'] { display: block !important; }
+  .note-toggle-heading-arrow { display: none !important; }
+}

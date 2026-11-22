@@ -47,7 +47,7 @@ const Sep = () => <span className="mx-0.5 h-5 w-px bg-outline-variant/60" />
 type Menu = 'turn' | 'color' | 'more' | null
 
 // Barra flotante al seleccionar texto: formato rápido, enlace, color y conversión del bloque
-export function BubbleToolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
+export function BubbleToolbar({ editor, onLink, onNoteLink }: { editor: Editor; onLink: () => void; onNoteLink: () => void }) {
   const [menu, setMenu] = useState<Menu>(null)
   const rootRef = useRef<HTMLDivElement>(null)
 
@@ -60,6 +60,7 @@ export function BubbleToolbar({ editor, onLink }: { editor: Editor; onLink: () =
       strike: e.isActive('strike'),
       code: e.isActive('code'),
       link: e.isActive('link'),
+      noteLink: e.isActive('noteLink'),
       sub: e.isActive('subscript'),
       sup: e.isActive('superscript'),
       color: (e.getAttributes('textStyle').color as string | undefined) ?? null,
@@ -110,7 +111,8 @@ export function BubbleToolbar({ editor, onLink }: { editor: Editor; onLink: () =
           <Btn label="Tachado" shortcut={`${MOD}+Shift+S`} active={state.strike} onClick={() => c().toggleStrike().run()}><span className="line-through">S</span></Btn>
           <Btn label="Código" shortcut={`${MOD}+E`} active={state.code} onClick={() => c().toggleCode().run()}><span className="material-symbols-outlined text-[18px]">code</span></Btn>
           <Sep />
-          <Btn label="Enlace" shortcut={`${MOD}+K`} active={state.link} onClick={onLink}><span className="material-symbols-outlined text-[18px]">link</span></Btn>
+          <Btn label="Enlace web" shortcut={`${MOD}+K`} active={state.link} onClick={onLink}><span className="material-symbols-outlined text-[18px]">link</span></Btn>
+          <Btn label="Enlazar a otro apunte" shortcut={`${MOD}+Shift+K`} active={state.noteLink} onClick={onNoteLink}><span className="material-symbols-outlined text-[18px]">add_link</span></Btn>
           <button
             type="button"
             title="Color y resaltado"
