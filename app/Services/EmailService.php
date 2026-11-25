@@ -39,7 +39,7 @@ class EmailService
 
     public function sendDailyDigest(array $user, array $planTitles, string $accessMessage, string $streakMessage): void
     {
-        $frontendUrl = ENVIRONMENT === 'production' ? 'https://app.opotime.com' : 'http://localhost:5173';
+        $frontendUrl = service('oauth')->frontendUrl();
 
         if (! empty($planTitles)) {
             $items = '';

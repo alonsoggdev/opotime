@@ -7,6 +7,7 @@ import { OppyFloating } from './Oppy'
 import { StudySessionHost } from './StudySessionHost'
 import { useExams } from '../hooks/useExams'
 import { hasDevelopment, hasTest } from '../utils/examFormat'
+import { assetUrl } from '../basePath'
 
 const NAV = [
   { label: 'Hoy',        icon: 'today',           path: '/dashboard'  },
@@ -70,7 +71,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* ── Sidebar desktop ─────────────────────────────────────────── */}
       <aside className={`hidden md:flex flex-col shrink-0 border-r border-outline-variant/50 bg-surface-container-lowest sticky top-0 h-screen transition-[width] duration-200 ${collapsed ? 'w-[4.25rem]' : 'w-56'}`}>
         <div className={`flex items-center h-16 border-b border-outline-variant/50 shrink-0 ${collapsed ? 'justify-center' : 'gap-2.5 px-5'}`}>
-          <img src="/assets/img/logo-clean.svg" alt="" className="h-9 w-auto" />
+          <img src={assetUrl('assets/img/logo-clean.svg')} alt="" className="h-9 w-auto" />
           {!collapsed && <span className="font-headline font-bold text-primary tracking-tight">OpoTime</span>}
         </div>
 
@@ -135,7 +136,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="md:hidden sticky top-0 z-10 bg-surface-container-lowest border-b border-outline-variant/50">
           <div className="flex items-center justify-between px-4 h-14">
             <div className="flex items-center">
-              <img src="/assets/img/logo-lettering.svg" alt="OpoTime" className="h-7 w-auto" />
+              <img src={assetUrl('assets/img/logo-lettering.svg')} alt="OpoTime" className="h-7 w-auto" />
             </div>
             <div className="flex items-center gap-3">
               <span className="text-xs text-on-surface-variant truncate max-w-[120px]">{user?.email}</span>

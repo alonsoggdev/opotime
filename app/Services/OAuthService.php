@@ -36,7 +36,9 @@ class OAuthService
     // URL de la app (frontend) donde el usuario aprueba la conexión
     public function frontendUrl(): string
     {
-        return rtrim((string) env('FRONTEND_URL', 'http://localhost:5173'), '/');
+        $default = ENVIRONMENT === 'production' ? 'https://opotime.com/app' : 'http://localhost:5173/app';
+
+        return rtrim((string) env('FRONTEND_URL', $default), '/');
     }
 
     public function authorizationServerMetadata(): array

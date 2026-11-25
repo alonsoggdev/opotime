@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { useAuth } from './context/AuthContext'
+import { stripBase, withBase } from './basePath'
 import { AppShell } from './components/AppShell'
 import { Dashboard } from './pages/Dashboard'
 import { Topics } from './pages/Topics'
@@ -19,19 +20,21 @@ import { OAuthAuthorize } from './pages/OAuthAuthorize'
 const Notes = lazy(() => import('./pages/Notes').then((m) => ({ default: m.Notes })))
 
 export function navigate(path: string) {
-  if (window.location.pathname === path) {
+  const target = withBase(path)
+
+  if (window.location.pathname === target) {
     return
   }
 
-  window.history.pushState({}, '', path)
+  window.history.pushState({}, '', target)
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
 
 export function usePathname() {
-  const [pathname, setPathname] = useState(window.location.pathname)
+  const [pathname, setPathname] = useState(stripBase(window.location.pathname))
 
   useEffect(() => {
-    const handler = () => setPathname(window.location.pathname)
+    const handler = () => setPathname(stripBase(window.location.pathname))
 
     window.addEventListener('popstate', handler)
     return () => window.removeEventListener('popstate', handler)

@@ -38,9 +38,7 @@ class LandingController extends BaseController
         $yearlyEquiv   = $yearly / 12;
         $yearlySavings = ($monthly * 12) - $yearly;
 
-        $appUrl = ENVIRONMENT === 'production'
-            ? 'https://app.opotime.com'
-            : 'http://localhost:5173';
+        $appUrl = service('oauth')->frontendUrl();
 
         return view('landing/index', [
             'locale'        => $locale,
