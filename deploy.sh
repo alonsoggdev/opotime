@@ -11,6 +11,7 @@
 #     Está en el .gitignore: se crea una sola vez a mano y el pull no lo toca.
 #
 # Variables opcionales:
+#   PHP_BIN    directorio con php (si no se indica se busca en /opt/plesk/php)
 #   NODE_BIN   directorio con node y npm (si no se indica se busca en /opt/plesk/node)
 #   SKIP_PHP=1 saltarse composer
 #
@@ -26,8 +27,19 @@ die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 # 1. Backend (PHP)
 # ---------------------------------------------------------------------------
 if [ "${SKIP_PHP:-0}" != "1" ]; then
+  # Localizar PHP (composer es un script PHP y falla si `php` no está en el PATH):
+  # PHP_BIN > PATH actual > última versión de /opt/plesk/php
+  if [ -n "${PHP_BIN:-}" ]; then
+    export PATH="$PHP_BIN:$PATH"
+  elif ! command -v php >/dev/null 2>&1; then
+    PLESK_PHP="$(ls -d /opt/plesk/php/*/bin 2>/dev/null | sort -V | tail -n 1 || true)"
+    [ -n "$PLESK_PHP" ] && export PATH="$PLESK_PHP:$PATH"
+  fi
+  command -v php >/dev/null 2>&1 || die "No se encuentra php. Define PHP_BIN (p. ej. PHP_BIN=/opt/plesk/php/8.2/bin) o usa SKIP_PHP=1."
+  php -r 'exit(PHP_VERSION_ID >= 80200 ? 0 : 1);' || die "Se necesita PHP >= 8.2 y el PATH usa $(php -v | head -n 1). Define PHP_BIN."
+
   if command -v composer >/dev/null 2>&1; then
-    log "Composer: instalando dependencias de producción"
+    log "Composer: instalando dependencias de producción (PHP $(php -r 'echo PHP_VERSION;'))"
     composer install --no-dev --optimize-autoloader --no-interaction
   else
     echo "AVISO: composer no está en el PATH, se omite (usa SKIP_PHP=1 para silenciar)."
