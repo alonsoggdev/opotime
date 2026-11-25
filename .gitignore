@@ -64,3 +64,10 @@ $RECYCLE.BIN/
 .vagrant
 Vagrantfile
 /results/
+
+# -------------------------
+# Build del frontend publicado por deploy.sh
+# -------------------------
+/public/app/
+/public/app.new/
+/public/app.old/
