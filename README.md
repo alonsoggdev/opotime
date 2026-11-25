@@ -73,3 +73,18 @@ Additionally, make sure that the following extensions are enabled in your PHP:
 
 - Raíz: backend (CodeIgniter 4 / PHP).
 - `frontend/`: aplicación web (Vite + React). Ver `frontend/README.md`.
+
+### Despliegue en producción (un solo dominio)
+
+Todo se sirve desde `https://opotime.com`:
+
+- Backend: document root `public/` (API en `/api`, MCP/OAuth, landing, admin).
+- Frontend: la app se publica en `public/app/` (URL `https://opotime.com/app/`).
+
+```bash
+cd frontend && npm ci && npm run build
+# copiar el contenido de frontend/dist/ a public/app/
+```
+
+En el `.env` de producción: `FRONTEND_URL = https://opotime.com/app`.
+En desarrollo, `npm run dev` sirve la app en `http://localhost:5173/app/`.

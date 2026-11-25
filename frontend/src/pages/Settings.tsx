@@ -1,3 +1,4 @@
+import { withBase } from '../basePath'
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { changePassword, resetAllData } from '../services/profile'
@@ -84,7 +85,7 @@ export function Settings() {
     try {
       await resetAllData()
       setShowResetModal(false)
-      window.location.href = '/dashboard'
+      window.location.href = withBase('/dashboard')
     } catch (err) {
       setResetError(err instanceof ApiError ? err.message : 'Error al borrar los datos.')
     } finally {

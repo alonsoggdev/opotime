@@ -1,3 +1,4 @@
+import { assetUrl } from '../basePath'
 // Notificaciones de navegador para los cambios de fase del pomodoro
 
 export type NotifyPermission = NotificationPermission | 'unsupported'
@@ -22,7 +23,7 @@ export function notify(title: string, body: string) {
   try {
     const n = new Notification(title, {
       body,
-      icon: '/assets/img/logo-clean.svg',
+      icon: assetUrl('assets/img/logo-clean.svg'),
       // Una sola notificación viva: la nueva sustituye a la anterior
       tag: 'opotime-pomodoro',
     })

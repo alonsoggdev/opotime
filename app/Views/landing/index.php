@@ -158,7 +158,7 @@
                             <div style="width:10px;height:10px;border-radius:50%;background:#4648d4;opacity:0.45"></div>
                         </div>
                         <div style="flex:1;background:#eeeeef;border-radius:100px;padding:3px 10px;font-size:10px;color:#767586;text-align:center;font-family:'Inter',sans-serif">
-                            app.opotime.com
+                            opotime.com/app
                         </div>
                     </div>
                     <!-- App shell -->
