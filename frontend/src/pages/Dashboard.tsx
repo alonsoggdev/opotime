@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from 'react'
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTopics, useCreateTopic, useCreateTopicsBatch } from '../hooks/useTopics'
@@ -26,6 +26,9 @@ import { startSession as startSessionApi } from '../services/studySessions'
 import { createReview as createReviewApi } from '../services/topicReviews'
 import { buildDemoTopics } from '../data/demoTopics'
 import { sortedPlanTopics } from '../utils/planUtils'
+import { useTodayPlanDay } from '../hooks/useStudyPlan'
+import { DAY_TYPE_STYLE } from '../utils/calendarStyles'
+import type { PlanDay } from '../services/studyPlan'
 
 // ─── Formulario de un tema a la vez ──────────────────────────────────────────
 
@@ -1321,6 +1324,35 @@ function ExamProgressCard({ exam, topics, highlighted }: { exam: Exam; topics: U
 
 // ─── Vista principal del dashboard ────────────────────────────────────────────
 
+// Lo que toca hoy en el calendario de estudio, enlazado con el calendario
+function CalendarTodayStrip({ day }: { day: PlanDay }) {
+  const style = DAY_TYPE_STYLE[day.type]
+  const topics = day.topics.filter((t) => t.role === 'nuevo')
+
+  return (
+    <button
+      type="button"
+      onClick={() => navigate(`/calendario?date=${day.date}`)}
+      className={`w-full mb-4 flex items-center gap-3 rounded-xl border px-4 py-3 text-left hover:brightness-95 active:scale-[0.995] transition-all ${style.cell}`}
+    >
+      <span className="material-symbols-outlined text-xl">{style.icon}</span>
+      <span className="flex-1 min-w-0">
+        <span className="block text-xs font-semibold uppercase tracking-wider opacity-70">Hoy en tu calendario</span>
+        <span className="block text-sm font-bold truncate">
+          {day.label}
+          {topics.length > 0 && `: ${topics.map((t) => `T${t.number}${t.studied ? ' ✓' : ''}`).join(', ')}`}
+          {topics.length === 0 && day.blocks.length > 0 && `: ${day.blocks.map((b) => b.name).join(', ')}`}
+          {day.status === 'done' && ' · hecho'}
+        </span>
+      </span>
+      <span className="text-xs font-semibold shrink-0 flex items-center gap-0.5">
+        Ver calendario
+        <span className="material-symbols-outlined text-base">chevron_right</span>
+      </span>
+    </button>
+  )
+}
+
 function MainDashboard({
   topics,
   exams,
@@ -1339,6 +1371,7 @@ function MainDashboard({
   onRemoveTopic,
   canRemove,
   onOpenAcademia,
+  calendarDay,
 }: {
   topics: UserTopic[]
   exams: Exam[]
@@ -1357,6 +1390,8 @@ function MainDashboard({
   onRemoveTopic: () => void
   canRemove: boolean
   onOpenAcademia: () => void
+  // Lo que toca hoy en el calendario de estudio (null si no hay calendario)
+  calendarDay: PlanDay | null
 }) {
   const { mastered, inProgress, percentage } = consolidation(topics)
 
@@ -1620,6 +1655,7 @@ function MainDashboard({
               )}
             </div>
           </div>
+          {calendarDay && <CalendarTodayStrip day={calendarDay} />}
           <div className="space-y-4">
             {planTopics.map((topic) => {
               const score = completedToday.get(topic.topic_id)
@@ -1701,6 +1737,7 @@ export function Dashboard() {
   const queryClient = useQueryClient()
 
   const { mutate: updatePref } = useUpdatePreference()
+  const { data: calendarDay, isFetched: calendarFetched } = useTodayPlanDay()
 
   const studyByBlocks = prefsData?.study_by_blocks === '1'
 
@@ -1743,9 +1780,24 @@ export function Dashboard() {
 
   const exams = examsData?.exams ?? []
 
+  // Los temas nuevos que tocan hoy en el calendario de estudio entran en el plan del día, una vez al día
+  // (si luego se quitan a mano, no vuelven)
+  const withCalendarTopics = useCallback((ids: number[], today: string): number[] => {
+    if (!calendarDay || calendarDay.date !== today || prefsData?.daily_plan_calendar === today) return ids
+    updatePref({ key: 'daily_plan_calendar', value: today })
+    const known = new Set(topicsData?.topics.map((t) => t.topic_id) ?? [])
+    const missing = calendarDay.topics
+      .filter((t) => t.role === 'nuevo' && known.has(t.topic_id) && !ids.includes(t.topic_id))
+      .map((t) => t.topic_id)
+    if (missing.length === 0) return ids
+    const merged = [...missing, ...ids]
+    updatePref({ key: 'daily_plan_ids', value: JSON.stringify(merged) })
+    return merged
+  }, [calendarDay, prefsData, topicsData, updatePref])
+
   useEffect(() => {
     if (step !== null) return
-    if (topicsData === undefined || examsData === undefined || prefsData === undefined) {
+    if (topicsData === undefined || examsData === undefined || prefsData === undefined || !calendarFetched) {
       if (topicsError || examsError) setStep('topics')
       return
     }
@@ -1769,23 +1821,24 @@ export function Dashboard() {
         setStep('done')
         if (prefsData.daily_plan_date === today && prefsData.daily_plan_ids) {
           try {
-            setFrozenPlanIds(JSON.parse(prefsData.daily_plan_ids) as number[])
+            setFrozenPlanIds(withCalendarTopics(JSON.parse(prefsData.daily_plan_ids) as number[], today))
           } catch {
             // datos corruptos → se recalculará
           }
         }
       }
     }
-  }, [topicsData, examsData, prefsData, topicsError, examsError, step])
+  }, [topicsData, examsData, prefsData, topicsError, examsError, step, calendarFetched, withCalendarTopics])
 
   useEffect(() => {
     if (step === 'done' && topicsData && frozenPlanIds === null) {
-      const ids = sortedPlanTopics(topicsData.topics, dailyGoal, studyByBlocks, examsData?.exams).map((t) => t.topic_id)
-      setFrozenPlanIds(ids)
-      updatePref({ key: 'daily_plan_date', value: new Date().toISOString().slice(0, 10) })
-      updatePref({ key: 'daily_plan_ids', value: JSON.stringify(ids) })
+      const today = new Date().toISOString().slice(0, 10)
+      const sorted = sortedPlanTopics(topicsData.topics, dailyGoal, studyByBlocks, examsData?.exams).map((t) => t.topic_id)
+      updatePref({ key: 'daily_plan_date', value: today })
+      updatePref({ key: 'daily_plan_ids', value: JSON.stringify(sorted) })
+      setFrozenPlanIds(withCalendarTopics(sorted, today))
     }
-  }, [step, topicsData, examsData, dailyGoal, frozenPlanIds, updatePref, studyByBlocks])
+  }, [step, topicsData, examsData, dailyGoal, frozenPlanIds, updatePref, studyByBlocks, withCalendarTopics])
 
   function handleProgressDone() {
     updatePref({ key: 'initial_progress_done', value: '1' })
@@ -1951,6 +2004,7 @@ export function Dashboard() {
           canRemove={(frozenPlanIds ?? currentPlan.map((t) => t.topic_id)).length > 1
             && (frozenPlanIds ?? currentPlan.map((t) => t.topic_id)).some((id) => !completedToday.has(id) && id !== activeSession?.topicId)}
           onOpenAcademia={() => setShowAcademiaModal(true)}
+          calendarDay={calendarDay ?? null}
         />
       )}
 

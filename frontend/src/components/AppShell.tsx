@@ -11,6 +11,7 @@ import { assetUrl } from '../basePath'
 
 const NAV = [
   { label: 'Hoy',        icon: 'today',           path: '/dashboard'  },
+  { label: 'Calendario', icon: 'calendar_month',   path: '/calendario' },
   { label: 'Temas',      icon: 'menu_book',        path: '/topics'     },
   { label: 'Apuntes',    icon: 'edit_note',        path: '/notes'      },
   { label: 'Simulacros', icon: 'quiz',             path: '/mock-exams' },

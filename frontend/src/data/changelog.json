@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.5",
+    "date": "Diciembre 2026",
+    "description": "Nuevo «Calendario»: un plan de estudio día a día desde mañana hasta la fecha de tu examen en «Mi proceso», con temas nuevos, repasos, simulacros por bloque y parciales, repaso de fallos, casos prácticos y descansos. Se reajusta solo si vas adelantado o te retrasas, respeta los días que edites a mano y los temas del día aparecen también en «Hoy». Tu Claude o ChatGPT conectado también puede consultarlo y modificarlo."
+  },
+  {
     "version": "2.4",
     "date": "Noviembre 2026",
     "description": "Enlaces entre apuntes: selecciona una frase y enlázala con un texto de otro tema o anexo; al pasar el ratón (o tocar) aparece una ventana con el texto enlazado, sin salir de lo que estás leyendo. Nuevos «Anexos»: fuentes como la Constitución que amplían tus temas. Los títulos desplegables (toggle headings) funcionan como en Notion: se crean con «/» o «>##», cuelgan bloques de ellos y se convierten en títulos normales y al revés. Y ahora puedes plegar el panel lateral de la aplicación y la lista de temas de Apuntes."

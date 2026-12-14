@@ -38,6 +38,8 @@ export function useCompleteTest() {
   return useMutation({
     mutationFn: ({ id, payload }: { id: number; payload: CompleteTestPayload }) => completeTest(id, payload),
     onSuccess: () => {
+      // Un test corregido puede completar un día del calendario de estudio
+      void qc.invalidateQueries({ queryKey: ['study-plan'] })
       // La corrección cambia el historial, las estadísticas de cada pregunta y el SM-2 de los temas
       void qc.invalidateQueries({ queryKey: TESTS_KEY })
       void qc.invalidateQueries({ queryKey: QUESTIONS_KEY })

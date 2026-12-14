@@ -36,7 +36,13 @@ class StudyPlanController extends BaseController
     public function day(string $date): ResponseInterface
     {
         $plans = $this->plans();
-        $date  = $date === 'today' ? $plans->today() : $date;
+
+        if ($date === 'today') {
+            // Para "Hoy": sin plan o sin día planificado hoy no es un error
+            $day = $plans->day($this->userId(), $plans->today());
+
+            return is_string($day) ? $this->response->setContentType('application/json')->setBody('null') : $this->respond($day);
+        }
 
         return $this->result($plans->day($this->userId(), $date));
     }

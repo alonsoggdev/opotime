@@ -165,6 +165,19 @@ final class StudyPlanTest extends CIUnitTestCase
         $this->api()->post('api/study-plan', [])->assertStatus(400);
     }
 
+    public function testTodayWithoutPlannedDayIsNullNotAnError(): void
+    {
+        // Sin calendario: "Hoy" pregunta igualmente y no debe dar error
+        $response = $this->api()->get('api/study-plan/days/today');
+        $response->assertStatus(200);
+        $this->assertSame('null', trim($response->response()->getBody()));
+
+        // El plan empieza mañana: hoy sigue sin día planificado
+        $this->createPlan();
+        $this->assertSame('null', trim($this->api()->get('api/study-plan/days/today')->response()->getBody()));
+        $this->assertSame('2027-01-12', $this->json($this->api()->get('api/study-plan/days/2027-01-12'))['date']);
+    }
+
     public function testExamDateChangeInProcessRegeneratesPlan(): void
     {
         $this->createPlan();

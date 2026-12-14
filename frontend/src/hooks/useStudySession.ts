@@ -31,6 +31,8 @@ export function useCreateReview() {
       queryClient.invalidateQueries({ queryKey: ['today-reviews'] })
       queryClient.invalidateQueries({ queryKey: ['review-history'] })
       queryClient.invalidateQueries({ queryKey: ['study-activity'] })
+      // Estudiar un tema cuenta como hecho en el calendario de estudio
+      queryClient.invalidateQueries({ queryKey: ['study-plan'] })
     },
   })
 }
