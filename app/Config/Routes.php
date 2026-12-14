@@ -99,6 +99,20 @@ $routes->group('api', static function ($routes) {
     $routes->post('study-sessions/(:num)/end', 'Api\StudySessionController::end/$1', ['filter' => ['auth', 'access']]);
     $routes->get('study-sessions/activity', 'Api\StudySessionController::activity', ['filter' => ['auth', 'access']]);
 
+    // Calendario de estudio
+    $routes->get('study-plan', 'Api\StudyPlanController::show', ['filter' => ['auth', 'access']]);
+    $routes->post('study-plan', 'Api\StudyPlanController::create', ['filter' => ['auth', 'access']]);
+    $routes->delete('study-plan', 'Api\StudyPlanController::delete', ['filter' => ['auth', 'access']]);
+    $routes->get('study-plan/calendar', 'Api\StudyPlanController::calendar', ['filter' => ['auth', 'access']]);
+    $routes->put('study-plan/settings', 'Api\StudyPlanController::settings', ['filter' => ['auth', 'access']]);
+    $routes->post('study-plan/regenerate', 'Api\StudyPlanController::regenerate', ['filter' => ['auth', 'access']]);
+    $routes->put('study-plan/paces/(:num)', 'Api\StudyPlanController::pace/$1', ['filter' => ['auth', 'access']]);
+    $routes->post('study-plan/exceptions', 'Api\StudyPlanController::addException', ['filter' => ['auth', 'access']]);
+    $routes->delete('study-plan/exceptions/(:segment)', 'Api\StudyPlanController::removeException/$1', ['filter' => ['auth', 'access']]);
+    $routes->get('study-plan/days/(:segment)', 'Api\StudyPlanController::day/$1', ['filter' => ['auth', 'access']]);
+    $routes->put('study-plan/days/(:segment)', 'Api\StudyPlanController::updateDay/$1', ['filter' => ['auth', 'access']]);
+    $routes->post('study-plan/days/(:segment)/test', 'Api\StudyPlanController::dayTest/$1', ['filter' => ['auth', 'access']]);
+
     // Repasos (con cálculo SM-2)
     $routes->get('topic-reviews/history', 'Api\TopicReviewController::history', ['filter' => ['auth', 'access']]);
     $routes->get('topic-reviews/today', 'Api\TopicReviewController::today', ['filter' => ['auth', 'access']]);

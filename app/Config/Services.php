@@ -84,6 +84,15 @@ class Services extends BaseService
         return new \App\Services\OAuthService();
     }
 
+    public static function studyPlan(bool $getShared = true)
+    {
+        if ($getShared) {
+            return static::getSharedInstance('studyPlan');
+        }
+
+        return new \App\Services\StudyPlanService();
+    }
+
     public static function aiChat(bool $getShared = true)
     {
         if ($getShared) {

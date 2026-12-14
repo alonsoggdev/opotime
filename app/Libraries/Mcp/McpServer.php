@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace App\Libraries\Mcp;
 
 use App\Models\OppyNoteModel;
-use App\Models\TestAttemptModel;
 use App\Models\TopicCategoryModel;
 use App\Services\ProcessService;
 use App\Models\UserTopicModel;
 use App\Services\StudyInsightsService;
+use App\Services\StudyPlanService;
 
 // Servidor MCP (Model Context Protocol) de OpoTime, transporte "Streamable HTTP" sin SSE:
 // cada POST lleva un mensaje JSON-RPC 2.0 (o un lote) y se responde con JSON.
@@ -83,7 +83,9 @@ class McpServer
                 . 'los que más falla y su temario. Úsalos para guiarle como un tutor: explica sus fallos, propón qué '
                 . 'repasar y, cuando tengas una recomendación concreta, déjasela con send_oppy_message para que '
                 . 'Oppy, la mascota de la app, se la muestre. Puedes prepararle simulacros con create_practice_test '
-                . 'y añadir a su banco preguntas que leas de otras webs con add_questions. Responde en español.',
+                . 'y añadir a su banco preguntas que leas de otras webs con add_questions. Su calendario de estudio '
+                . '(qué toca cada día hasta el examen) está en get_calendar_plan y get_calendar_day; ajústalo con '
+                . 'update_calendar_day, set_block_pace y add_calendar_exception. Responde en español.',
         ];
     }
 
@@ -244,6 +246,130 @@ class McpServer
                 ],
                 'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => true, 'openWorldHint' => false],
             ],
+            ...$this->calendarTools(),
+        ];
+    }
+
+    private function calendarTools(): array
+    {
+        $date      = ['type' => 'string', 'format' => 'date', 'description' => 'Fecha YYYY-MM-DD'];
+        $types     = array_values(array_diff(array_keys(StudyPlanService::TYPE_LABELS), ['examen']));
+        $writes    = ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => true, 'openWorldHint' => false];
+
+        return [
+            [
+                'name'        => 'get_calendar_plan',
+                'title'       => 'Calendario de estudio',
+                'description' => 'Calendario de estudio del opositor hasta el examen: resumen (temas cubiertos y pendientes, '
+                    . 'si va adelantado o atrasado, fin del temario, ritmo de cada bloque, festivos) y los días entre from y to, '
+                    . 'cada uno con su tipo (nuevo, repaso, simulacro_bloque, repaso_bloque, simulacro_parcial, repaso_fallos, '
+                    . 'caso_practico, descanso, festivo, examen), temas, nº de preguntas y estado (done, pending, missed, upcoming). '
+                    . 'Por defecto, de hoy a 14 días. El plan se recalcula solo si cambia la fecha del examen o el progreso real.',
+                'inputSchema' => [
+                    'type'       => 'object',
+                    'properties' => [
+                        'from' => [...$date, 'description' => 'Desde (YYYY-MM-DD). Por defecto, hoy'],
+                        'to'   => [...$date, 'description' => 'Hasta (YYYY-MM-DD). Por defecto, from + 14 días; máximo un año'],
+                    ],
+                    'additionalProperties' => false,
+                ],
+                'annotations' => ['readOnlyHint' => true, 'openWorldHint' => false],
+            ],
+            [
+                'name'        => 'get_calendar_day',
+                'title'       => 'Día del calendario',
+                'description' => 'Qué toca un día concreto del calendario: tipo, temas con su bloque, checklist, estado y los '
+                    . 'argumentos de create_practice_test para preparar el test de ese día. Sin date, hoy.',
+                'inputSchema' => [
+                    'type'                 => 'object',
+                    'properties'           => ['date' => $date],
+                    'additionalProperties' => false,
+                ],
+                'annotations' => ['readOnlyHint' => true, 'openWorldHint' => false],
+            ],
+            [
+                'name'        => 'regenerate_calendar_plan',
+                'title'       => 'Recalcular el calendario',
+                'description' => 'Recalcula el calendario de hoy en adelante, sin tocar los días pasados ni los editados a mano. '
+                    . 'Con exam_date cambia antes la fecha de la prueba en Mi proceso (el plan siempre sale de ahí). '
+                    . 'Si el opositor aún no tiene calendario, lo crea empezando mañana.',
+                'inputSchema' => [
+                    'type'       => 'object',
+                    'properties' => [
+                        'exam_date' => [...$date, 'description' => 'Nueva fecha del examen (YYYY-MM-DD), si ha cambiado'],
+                        'reason'    => ['type' => 'string', 'maxLength' => 255, 'description' => 'Motivo, para el historial del plan'],
+                    ],
+                    'additionalProperties' => false,
+                ],
+                'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => true, 'openWorldHint' => false],
+            ],
+            [
+                'name'        => 'update_calendar_day',
+                'title'       => 'Cambiar un día del calendario',
+                'description' => 'Cambia un día del calendario. status marca el día como hecho (done), pendiente, saltado '
+                    . '(skipped) o vuelve al estado automático (auto). Los cambios de contenido (type, add_topic_ids, '
+                    . 'remove_topic_ids, move_topic_ids con move_to, question_count) dejan el día fijo y el resto del plan se '
+                    . 'reorganiza alrededor; reset lo devuelve al plan automático. Los días pasados solo admiten status, '
+                    . 'checklist y note.',
+                'inputSchema' => [
+                    'type'       => 'object',
+                    'properties' => [
+                        'date'             => $date,
+                        'status'           => ['type' => 'string', 'enum' => ['done', 'pending', 'skipped', 'auto']],
+                        'type'             => ['type' => 'string', 'enum' => $types, 'description' => 'Nuevo tipo de día'],
+                        'add_topic_ids'    => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 10, 'description' => 'Temas que añadir (topic_id de list_topics)'],
+                        'remove_topic_ids' => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 10],
+                        'move_topic_ids'   => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 10, 'description' => 'Temas que pasar a move_to (por defecto, todos los nuevos del día)'],
+                        'move_to'          => [...$date, 'description' => 'Día al que mover los temas (YYYY-MM-DD)'],
+                        'question_count'   => ['type' => 'integer', 'minimum' => 5, 'maximum' => 200],
+                        'checklist'        => ['type' => 'object', 'additionalProperties' => ['type' => 'boolean'], 'description' => 'Tareas de la checklist marcadas (clave → true/false)'],
+                        'note'             => ['type' => 'string', 'maxLength' => 500],
+                        'reset'            => ['type' => 'boolean', 'description' => 'Quitar la edición manual del día'],
+                    ],
+                    'required'             => ['date'],
+                    'additionalProperties' => false,
+                ],
+                'annotations' => $writes,
+            ],
+            [
+                'name'        => 'set_block_pace',
+                'title'       => 'Ritmo de un bloque',
+                'description' => 'Ajusta cuántos temas nuevos al día se estudian de un bloque (block_id de list_topics). '
+                    . 'comfort: comodo (2/día), normal (1/día), dificil (1/día, nunca se acelera) o auto (lo decide el plan '
+                    . 'según los aciertos en tests y el tiempo hasta el examen). topics_per_day fija el número (1-3; null = '
+                    . 'según comfort). Recalcula el calendario.',
+                'inputSchema' => [
+                    'type'       => 'object',
+                    'properties' => [
+                        'block_id'       => ['type' => 'integer'],
+                        'comfort'        => ['type' => 'string', 'enum' => ['auto', 'comodo', 'normal', 'dificil']],
+                        'topics_per_day' => ['type' => ['integer', 'null'], 'minimum' => 1, 'maximum' => 3],
+                    ],
+                    'required'             => ['block_id'],
+                    'additionalProperties' => false,
+                ],
+                'annotations' => $writes,
+            ],
+            [
+                'name'        => 'add_calendar_exception',
+                'title'       => 'Festivo o descanso en el calendario',
+                'description' => 'Marca un día (o de date a until, como un viaje) como festivo personal o descanso, y el plan '
+                    . 'reparte lo que tocaba en los días siguientes. Los festivos nacionales ya vienen puestos. Con remove: true '
+                    . 'quita la excepción de esas fechas.',
+                'inputSchema' => [
+                    'type'       => 'object',
+                    'properties' => [
+                        'date'   => $date,
+                        'until'  => [...$date, 'description' => 'Último día (YYYY-MM-DD), para varios días seguidos'],
+                        'type'   => ['type' => 'string', 'enum' => ['festivo', 'descanso'], 'description' => 'Por defecto, festivo'],
+                        'reason' => ['type' => 'string', 'maxLength' => 255],
+                        'remove' => ['type' => 'boolean', 'description' => 'Quitar la excepción en vez de añadirla'],
+                    ],
+                    'required'             => ['date'],
+                    'additionalProperties' => false,
+                ],
+                'annotations' => $writes,
+            ],
         ];
     }
 
@@ -270,6 +396,18 @@ class McpServer
             'send_oppy_message'         => $this->sendOppyMessage($args),
             'create_practice_test'      => $this->createPracticeTest($args),
             'add_questions'             => $this->addQuestions($args),
+            'get_calendar_plan'         => $this->calendarPlan($args),
+            'get_calendar_day'          => $this->plans()->day($this->userId, $this->dateArg($args, 'date') ?? $this->plans()->today()),
+            'regenerate_calendar_plan'  => $this->regenerateCalendar($args),
+            'update_calendar_day'       => $this->plans()->updateDay($this->userId, (string) ($args['date'] ?? ''), array_diff_key($args, ['date' => true])),
+            'set_block_pace'            => $this->plans()->setBlockPace(
+                $this->userId,
+                (int) ($args['block_id'] ?? 0),
+                isset($args['comfort']) ? (string) $args['comfort'] : null,
+                $args['topics_per_day'] ?? null,
+                array_key_exists('topics_per_day', $args),
+            ),
+            'add_calendar_exception'    => $this->calendarException($args),
             default                     => throw new \InvalidArgumentException("Unknown tool: {$name}"),
         };
 
@@ -281,6 +419,69 @@ class McpServer
             'content'           => [['type' => 'text', 'text' => json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT)]],
             'structuredContent' => $data,
         ];
+    }
+
+    // ── Calendario de estudio ─────────────────────────────────────────────────
+
+    private function plans(): StudyPlanService
+    {
+        return service('studyPlan');
+    }
+
+    private function dateArg(array $args, string $key): ?string
+    {
+        $value = $args[$key] ?? null;
+
+        return is_string($value) && $value !== '' ? $value : null;
+    }
+
+    private function calendarPlan(array $args): array|string
+    {
+        $from = $this->dateArg($args, 'from') ?? $this->plans()->today();
+        $to   = $this->dateArg($args, 'to');
+        if ($to === null) {
+            $time = strtotime($from . ' +14 days');
+            $to   = $time !== false ? date('Y-m-d', $time) : $from;
+        }
+
+        return $this->plans()->calendar($this->userId, $from, $to);
+    }
+
+    private function regenerateCalendar(array $args): array|string
+    {
+        $plans    = $this->plans();
+        $examDate = $this->dateArg($args, 'exam_date');
+        if ($examDate !== null) {
+            $error = $plans->setExamDate($this->userId, $examDate);
+            if ($error !== null) {
+                return $error;
+            }
+        }
+        if ($plans->plan($this->userId) === null) {
+            return $plans->create($this->userId);
+        }
+        $reason = trim((string) ($args['reason'] ?? ''));
+        $reason = $reason !== '' ? $reason : ($examDate !== null ? "Nueva fecha de examen: {$examDate}" : 'Recalculado por el asistente');
+        $result = $plans->regenerate($this->userId, mb_substr($reason, 0, 255));
+
+        return is_string($result) ? $result : $plans->state($this->userId);
+    }
+
+    private function calendarException(array $args): array|string
+    {
+        $date  = (string) ($args['date'] ?? '');
+        $until = $this->dateArg($args, 'until');
+        if (! empty($args['remove'])) {
+            return $this->plans()->removeException($this->userId, $date, $until);
+        }
+
+        return $this->plans()->addException(
+            $this->userId,
+            $date,
+            $until,
+            (string) ($args['type'] ?? 'festivo'),
+            isset($args['reason']) ? (string) $args['reason'] : null,
+        );
     }
 
     private function testAnalysis(array $args): array|string
@@ -349,11 +550,6 @@ class McpServer
 
     private function createPracticeTest(array $args): array|string
     {
-        $exam      = service('process')->defaultExam($this->userId, ProcessService::TEST_TYPES);
-        $examCount = (int) ($exam['test_question_count'] ?? 0);
-        $examTime  = (int) ($exam['test_duration_minutes'] ?? 0);
-        $count     = $this->intArg($args, 'question_count', $examCount > 0 ? $examCount : 20, 1, 200);
-
         // Solo temas del propio usuario
         $ownTopics = array_map(static fn ($t) => (int) $t['topic_id'], (new UserTopicModel())->findForUser($this->userId));
         $requested = array_map('intval', (array) ($args['topic_ids'] ?? []));
@@ -368,54 +564,37 @@ class McpServer
         if (($args['block_ids'] ?? []) !== [] && $blockIds === []) {
             return 'Esos bloques no existen. Consulta list_topics.';
         }
-        $filtered = $topicIds !== [] || $blockIds !== [];
 
-        $data = [
-            'mode'           => ! empty($args['only_failed']) ? 'failed' : ($filtered ? 'topics' : 'full'),
-            'question_count' => $count,
-            'exam_id'        => $exam['id'] ?? null,
-        ];
-        if ($filtered) {
-            $data['topic_ids']    = $topicIds;
-            $data['category_ids'] = $blockIds;
-        }
-
-        $result = service('tests')->create($this->userId, $data);
+        $result = service('tests')->createPractice($this->userId, [
+            'topic_ids'        => $topicIds,
+            'block_ids'        => $blockIds,
+            'question_count'   => $args['question_count'] ?? null,
+            'only_failed'      => ! empty($args['only_failed']),
+            'duration_minutes' => array_key_exists('duration_minutes', $args) ? (int) $args['duration_minutes'] : null,
+        ]);
         if (is_string($result)) {
             return $result;
         }
 
-        // Tiempo: el indicado o proporcional al del examen real (con el nº real de preguntas del test)
-        $real    = (int) $result['test']['question_count'];
-        $minutes = array_key_exists('duration_minutes', $args)
-            ? max(0, (int) $args['duration_minutes'])
-            : ($examCount > 0 && $examTime > 0 ? max(1, (int) round($real * $examTime / $examCount)) : 0);
-        $testId = (int) $result['test']['id'];
-        (new TestAttemptModel())->update($testId, ['duration_minutes' => $minutes > 0 ? $minutes : null]);
-
-        $url = service('oauth')->frontendUrl() . '/tests?open=' . $testId;
         if (($args['notify'] ?? true) !== false) {
-            (new OppyNoteModel())->add(
-                $this->userId,
-                $this->connectionName,
-                'Tienes un test preparado',
-                sprintf('%d preguntas%s. ¡A por ello!', $real, $minutes > 0 ? " en {$minutes} minutos" : ', sin límite de tiempo'),
-                [],
-                $testId,
-            );
+            $this->notifyTest($result);
         }
 
-        return [
-            'test_id'          => $testId,
-            'question_count'   => $real,
-            'duration_minutes' => $minutes ?: null,
-            'penalty'          => (float) $result['test']['penalty'],
-            'app_url'          => $url,
-            'topics'           => array_values(array_unique(array_filter(array_map(
-                static fn ($q) => $q['topic_title'] ?? null,
-                $result['questions'],
-            )))),
-        ];
+        return $result;
+    }
+
+    // Oppy avisa en la app de que hay un test preparado, con un botón para empezarlo
+    private function notifyTest(array $test): void
+    {
+        $minutes = (int) ($test['duration_minutes'] ?? 0);
+        (new OppyNoteModel())->add(
+            $this->userId,
+            $this->connectionName,
+            'Tienes un test preparado',
+            sprintf('%d preguntas%s. ¡A por ello!', $test['question_count'], $minutes > 0 ? " en {$minutes} minutos" : ', sin límite de tiempo'),
+            [],
+            (int) $test['test_id'],
+        );
     }
 
     private function addQuestions(array $args): array|string

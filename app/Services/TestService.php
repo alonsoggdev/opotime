@@ -94,6 +94,56 @@ class TestService
         ];
     }
 
+    // Test "rápido" de unos temas o bloques, con el tiempo proporcional al del examen real si no se indica.
+    // Lo usan el MCP (create_practice_test) y el calendario de estudio. $opts:
+    // { mode?: full|topics|failed|review, topic_ids?, block_ids?, question_count?, duration_minutes?, only_failed? }
+    // Los temas y bloques deben venir ya validados. Devuelve el resumen del test o un mensaje de error.
+    public function createPractice(int $userId, array $opts): array|string
+    {
+        $exam      = service('process')->defaultExam($userId, ProcessService::TEST_TYPES);
+        $examCount = (int) ($exam['test_question_count'] ?? 0);
+        $examTime  = (int) ($exam['test_duration_minutes'] ?? 0);
+        $count     = isset($opts['question_count']) && is_numeric($opts['question_count'])
+            ? max(1, min(200, (int) $opts['question_count']))
+            : ($examCount > 0 ? $examCount : 20);
+
+        $topicIds = array_values(array_map('intval', (array) ($opts['topic_ids'] ?? [])));
+        $blockIds = array_values(array_map('intval', (array) ($opts['block_ids'] ?? [])));
+        $filtered = $topicIds !== [] || $blockIds !== [];
+
+        $mode = $opts['mode'] ?? (! empty($opts['only_failed']) ? 'failed' : ($filtered ? 'topics' : 'full'));
+        $data = ['mode' => $mode, 'question_count' => $count, 'exam_id' => $exam['id'] ?? null];
+        if ($filtered && in_array($mode, ['topics', 'failed', 'review'], true)) {
+            $data['topic_ids']    = $topicIds;
+            $data['category_ids'] = $blockIds;
+        }
+
+        $result = $this->create($userId, $data);
+        if (is_string($result)) {
+            return $result;
+        }
+
+        // Tiempo: el indicado o proporcional al del examen real (con el nº real de preguntas del test)
+        $real    = (int) $result['test']['question_count'];
+        $minutes = array_key_exists('duration_minutes', $opts) && $opts['duration_minutes'] !== null
+            ? max(0, (int) $opts['duration_minutes'])
+            : ($examCount > 0 && $examTime > 0 ? max(1, (int) round($real * $examTime / $examCount)) : 0);
+        $testId = (int) $result['test']['id'];
+        (new TestAttemptModel())->update($testId, ['duration_minutes' => $minutes > 0 ? $minutes : null]);
+
+        return [
+            'test_id'          => $testId,
+            'question_count'   => $real,
+            'duration_minutes' => $minutes ?: null,
+            'penalty'          => (float) $result['test']['penalty'],
+            'app_url'          => service('oauth')->frontendUrl() . '/tests?open=' . $testId,
+            'topics'           => array_values(array_unique(array_filter(array_map(
+                static fn ($q) => $q['topic_title'] ?? null,
+                $result['questions'],
+            )))),
+        ];
+    }
+
     // Preguntas que pueden salir en un test de los modos full/topics/failed/review. Devuelve el builder
     // (select q.id) o un mensaje de error si el filtro no es válido.
     private function candidates(int $userId, ?array $exam, string $mode, array $data): BaseBuilder|string

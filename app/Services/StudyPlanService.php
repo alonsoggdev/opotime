@@ -1,0 +1,1224 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Libraries\StudyPlan\StudyPlanGenerator as Generator;
+use App\Models\ExamModel;
+use App\Models\UserTopicModel;
+
+// Calendario de estudio del proceso activo: lo crea, lo guarda, lo mantiene al día con el progreso real
+// y lo sirve a la app (StudyPlanController) y al MCP con el mismo formato.
+//
+// El plan es dinámico: cada lectura comprueba si la fecha de la prueba ha cambiado en "Mi proceso" o si el
+// opositor va más lento o más rápido de lo previsto, y en ese caso lo recalcula en silencio de hoy en adelante.
+// Los días pasados y los editados a mano (is_locked) no se tocan.
+class StudyPlanService
+{
+    public const TYPE_LABELS = [
+        'nuevo'             => 'Temas nuevos',
+        'repaso'            => 'Repaso semanal',
+        'simulacro_bloque'  => 'Simulacro de bloque',
+        'repaso_bloque'     => 'Repaso de bloque',
+        'simulacro_parcial' => 'Simulacro parcial',
+        'repaso_fallos'     => 'Repaso de fallos',
+        'caso_practico'     => 'Caso práctico',
+        'descanso'          => 'Descanso',
+        'festivo'           => 'Festivo',
+        'examen'            => 'Examen',
+    ];
+
+    public const REST_TYPES = ['descanso', 'festivo', 'examen'];
+
+    // Repasos que cuentan como estudio de un tema (los tests actualizan el SM-2, pero no son "estudiar el tema")
+    private const STUDY_SOURCES = ['self', 'academia'];
+
+    private const DEFAULT_QUESTIONS = ['repaso' => 20, 'simulacro_bloque' => 50, 'repaso_bloque' => 30, 'simulacro_parcial' => 60, 'repaso_fallos' => 30];
+
+    private ?string $today = null;
+
+    // Para los tests: fija el día de "hoy"
+    public function setToday(?string $date): void
+    {
+        $this->today = $date;
+    }
+
+    public function today(): string
+    {
+        return $this->today ?? date('Y-m-d');
+    }
+
+    // ── Lectura ───────────────────────────────────────────────────────────────
+
+    // Plan del proceso activo (tras sincronizarlo) con su resumen, o null si aún no hay plan
+    public function state(int $userId): array
+    {
+        $plan   = $this->sync($userId);
+        $target = $this->targetExam($userId);
+
+        return [
+            'today'       => $this->today(),
+            'target_exam' => $target,
+            'plan'        => $plan !== null ? $this->formatPlan($userId, $plan) : null,
+        ];
+    }
+
+    // Días de un rango (máx. ~1 año), con el estado y el detalle de cada uno
+    public function calendar(int $userId, string $from, string $to): array|string
+    {
+        if (! self::validDate($from) || ! self::validDate($to) || $from > $to) {
+            return 'Rango de fechas no válido (usa YYYY-MM-DD)';
+        }
+        if (Generator::addDays($from, 400) < $to) {
+            return 'El rango no puede pasar de un año';
+        }
+        $plan = $this->sync($userId);
+        if ($plan === null) {
+            return $this->noPlanMessage($userId);
+        }
+
+        return [
+            'today' => $this->today(),
+            'plan'  => $this->formatPlan($userId, $plan),
+            'days'  => $this->formatDays($userId, $plan, $from, $to),
+        ];
+    }
+
+    public function day(int $userId, string $date): array|string
+    {
+        if (! self::validDate($date)) {
+            return 'Fecha no válida (usa YYYY-MM-DD)';
+        }
+        $plan = $this->sync($userId);
+        if ($plan === null) {
+            return $this->noPlanMessage($userId);
+        }
+        $days = $this->formatDays($userId, $plan, $date, $date);
+        if ($days === []) {
+            return $date < $plan['start_date']
+                ? "El plan empieza el {$plan['start_date']}."
+                : "No hay nada planificado el {$date} (el examen es el {$plan['exam_date']}).";
+        }
+
+        return $days[0];
+    }
+
+    // ── Creación y ajustes ─────────────────────────────────────────────────────
+
+    // Crea el plan del proceso activo. $opts: start_date? (por defecto mañana), start_from_scratch?, settings?
+    public function create(int $userId, array $opts = []): array|string
+    {
+        $process = service('process')->activeProcess($userId);
+        if ($process === null) {
+            return 'No tienes un proceso de oposición activo. Configúralo en Mi proceso.';
+        }
+        if ($this->plan($userId) !== null) {
+            return 'Ya tienes un calendario de estudio.';
+        }
+        $start = (string) ($opts['start_date'] ?? Generator::addDays($this->today(), 1));
+        if (! self::validDate($start)) {
+            return 'Fecha de inicio no válida (usa YYYY-MM-DD)';
+        }
+
+        $settings = Generator::settings([
+            ...(array) ($opts['settings'] ?? []),
+            ...(array_key_exists('start_from_scratch', $opts) ? ['start_from_scratch' => (bool) $opts['start_from_scratch']] : []),
+        ]);
+        $now = date('Y-m-d H:i:s');
+        db_connect()->table('study_plans')->insert([
+            'user_id'    => $userId,
+            'process_id' => (int) $process['id'],
+            'start_date' => $start,
+            'settings'   => json_encode($settings),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        $result = $this->regenerate($userId, 'Calendario creado');
+
+        return is_string($result) ? $result : $this->state($userId);
+    }
+
+    // Cambia la fecha de inicio y los ajustes (patrón semanal, taper, simulacros, festivos…) y regenera
+    public function updateSettings(int $userId, array $data): array|string
+    {
+        $plan = $this->plan($userId);
+        if ($plan === null) {
+            return $this->noPlanMessage($userId);
+        }
+        $fields = [];
+        if (isset($data['start_date'])) {
+            if (! self::validDate((string) $data['start_date'])) {
+                return 'Fecha de inicio no válida (usa YYYY-MM-DD)';
+            }
+            $fields['start_date'] = (string) $data['start_date'];
+        }
+        $settings = (array) ($data['settings'] ?? []);
+        if (isset($settings['weekly_pattern'])
+            && array_filter((array) $settings['weekly_pattern'], static fn ($v) => ! in_array($v, Generator::PATTERN_TYPES, true)) !== []) {
+            return 'El patrón semanal solo admite nuevo, repaso o descanso';
+        }
+        $merged = Generator::settings([...json_decode((string) $plan['settings'], true) ?: [], ...$settings]);
+        if (! in_array('nuevo', $merged['weekly_pattern'], true)) {
+            return 'El patrón semanal necesita al menos un día de temas nuevos';
+        }
+        $fields['settings'] = json_encode($merged);
+
+        $this->updatePlan((int) $plan['id'], $fields);
+        $result = $this->regenerate($userId, 'Ajustes del calendario cambiados');
+
+        return is_string($result) ? $result : $this->state($userId);
+    }
+
+    // Ritmo de un bloque: comfort (auto | comodo | normal | dificil) y/o temas por día fijos (1-3, null = según comfort)
+    public function setBlockPace(int $userId, int $blockId, ?string $comfort, mixed $topicsPerDay, bool $hasTopicsPerDay): array|string
+    {
+        $plan = $this->plan($userId);
+        if ($plan === null) {
+            return $this->noPlanMessage($userId);
+        }
+        $block = $this->scopeBlocks($userId)[$blockId] ?? null;
+        if ($block === null) {
+            return 'Ese bloque no está en tu temario. Consulta list_topics.';
+        }
+        if ($comfort !== null && ! in_array($comfort, ['auto', 'comodo', 'normal', 'dificil'], true)) {
+            return 'comfort debe ser auto, comodo, normal o dificil';
+        }
+        $tpd = $topicsPerDay === null || $topicsPerDay === '' ? null : (int) $topicsPerDay;
+        if ($tpd !== null && ($tpd < 1 || $tpd > 3)) {
+            return 'topics_per_day debe estar entre 1 y 3';
+        }
+
+        $db       = db_connect();
+        $existing = $db->table('study_plan_block_paces')->where(['user_id' => $userId, 'category_id' => $blockId])->get()->getRowArray();
+        $now      = date('Y-m-d H:i:s');
+        $row      = [
+            'comfort'        => $comfort ?? ($existing['comfort'] ?? 'auto'),
+            'topics_per_day' => $hasTopicsPerDay ? $tpd : ($existing['topics_per_day'] ?? null),
+            'updated_at'     => $now,
+        ];
+        // Elegir cómo se siente con el bloque vuelve a dejar el ritmo en manos del plan
+        if ($comfort !== null && ! $hasTopicsPerDay) {
+            $row['topics_per_day'] = null;
+        }
+        if ($existing !== null) {
+            $db->table('study_plan_block_paces')->where('id', $existing['id'])->update($row);
+        } else {
+            $db->table('study_plan_block_paces')->insert([...$row, 'user_id' => $userId, 'category_id' => $blockId, 'created_at' => $now]);
+        }
+
+        $label  = $row['topics_per_day'] !== null ? "{$row['topics_per_day']} tema(s)/día" : $row['comfort'];
+        $result = $this->regenerate($userId, "Ritmo del bloque {$block}: {$label}");
+
+        return is_string($result) ? $result : $this->state($userId);
+    }
+
+    // Festivo personal o descanso forzado en una fecha (o de date a until, para un viaje)
+    public function addException(int $userId, string $date, ?string $until, string $type, ?string $reason): array|string
+    {
+        $plan = $this->plan($userId);
+        if ($plan === null) {
+            return $this->noPlanMessage($userId);
+        }
+        $until ??= $date;
+        if (! self::validDate($date) || ! self::validDate($until) || $until < $date) {
+            return 'Fechas no válidas (usa YYYY-MM-DD)';
+        }
+        if ($date < $this->today()) {
+            return 'Solo se pueden añadir excepciones de hoy en adelante';
+        }
+        if (Generator::addDays($date, 60) < $until) {
+            return 'Como mucho 60 días seguidos';
+        }
+        if (! in_array($type, ['festivo', 'descanso'], true)) {
+            return 'type debe ser festivo o descanso';
+        }
+        if ($plan['exam_date'] !== null && $until >= $plan['exam_date']) {
+            return "El examen es el {$plan['exam_date']}: la excepción tiene que ser antes.";
+        }
+
+        $db     = db_connect();
+        $reason = $reason !== null ? mb_substr(trim($reason), 0, 255) : null;
+        for ($d = $date; $d <= $until; $d = Generator::addDays($d, 1)) {
+            $db->table('study_plan_exceptions')->where(['user_id' => $userId, 'date' => $d])->delete();
+            $db->table('study_plan_exceptions')->insert([
+                'user_id' => $userId, 'date' => $d, 'type' => $type, 'reason' => $reason ?: null, 'created_at' => date('Y-m-d H:i:s'),
+            ]);
+            // La excepción manda sobre un día editado a mano
+            $db->table('study_plan_days')->where(['plan_id' => $plan['id'], 'date' => $d])->delete();
+        }
+
+        $what   = $type === 'festivo' ? 'Festivo' : 'Descanso';
+        $result = $this->regenerate($userId, $what . ($date === $until ? " el {$date}" : " del {$date} al {$until}") . ($reason ? ": {$reason}" : ''));
+
+        return is_string($result) ? $result : [
+            'added'  => ['from' => $date, 'until' => $until, 'type' => $type, 'reason' => $reason],
+            'plan'   => $this->formatPlan($userId, $this->plan($userId)),
+        ];
+    }
+
+    public function removeException(int $userId, string $date, ?string $until = null): array|string
+    {
+        $plan = $this->plan($userId);
+        if ($plan === null) {
+            return $this->noPlanMessage($userId);
+        }
+        $until ??= $date;
+        $deleted = db_connect()->table('study_plan_exceptions')
+            ->where('user_id', $userId)->where('date >=', $date)->where('date <=', $until)->delete();
+        $count = db_connect()->affectedRows();
+        if (! $deleted || $count === 0) {
+            return 'No hay excepciones en esas fechas';
+        }
+        $result = $this->regenerate($userId, 'Excepción quitada');
+
+        return is_string($result) ? $result : ['removed' => $count, 'plan' => $this->formatPlan($userId, $this->plan($userId))];
+    }
+
+    public function exceptions(int $userId): array
+    {
+        return array_map(static fn ($e) => ['date' => $e['date'], 'type' => $e['type'], 'reason' => $e['reason']], db_connect()->table('study_plan_exceptions')
+            ->where('user_id', $userId)->where('date >=', $this->today())->orderBy('date')->get()->getResultArray());
+    }
+
+    public function delete(int $userId): bool
+    {
+        $plan = $this->plan($userId);
+        if ($plan === null) {
+            return false;
+        }
+        db_connect()->table('study_plans')->where('id', $plan['id'])->delete();
+
+        return true;
+    }
+
+    // Cambia la fecha de la prueba objetivo en "Mi proceso" (de ahí sale siempre la fecha del plan) y regenera
+    public function setExamDate(int $userId, string $date): ?string
+    {
+        if (! self::validDate($date) || $date <= $this->today()) {
+            return 'La fecha del examen tiene que ser posterior a hoy (YYYY-MM-DD)';
+        }
+        $target = $this->targetExam($userId);
+        $examId = $target['exam_id'] ?? null;
+        if ($examId === null) {
+            $process = service('process')->activeProcess($userId);
+            $exams   = $process !== null ? (new ExamModel())->findForProcess((int) $process['id']) : [];
+            $pending = array_values(array_filter($exams, static fn ($e) => $e['status'] === 'pending'));
+            $examId  = isset($pending[0]) ? (int) $pending[0]['id'] : null;
+        }
+        if ($examId === null) {
+            return 'No tienes ninguna prueba pendiente en Mi proceso. Añádela en la app.';
+        }
+        (new ExamModel())->update($examId, ['exam_date' => $date, 'updated_at' => date('Y-m-d H:i:s')]);
+
+        return null;
+    }
+
+    // ── Edición de días ───────────────────────────────────────────────────────
+
+    /**
+     * Cambios en un día. Los que cambian su contenido (type, add_topic_ids, remove_topic_ids, move_topic_ids +
+     * move_to, question_count) lo dejan bloqueado: la regeneración lo respeta. status, checklist y note no.
+     * reset: true quita la edición manual y deja que el plan vuelva a decidir el día.
+     */
+    public function updateDay(int $userId, string $date, array $changes): array|string
+    {
+        if (! self::validDate($date)) {
+            return 'Fecha no válida (usa YYYY-MM-DD)';
+        }
+        $plan = $this->sync($userId);
+        if ($plan === null) {
+            return $this->noPlanMessage($userId);
+        }
+        $db  = db_connect();
+        $day = $db->table('study_plan_days')->where(['plan_id' => $plan['id'], 'date' => $date])->get()->getRowArray();
+        if ($day === null) {
+            return "No hay ningún día planificado el {$date}.";
+        }
+        $scope   = $this->scopeTopics($userId);
+        $now     = date('Y-m-d H:i:s');
+        $fields  = [];
+        $reasons = [];
+        $structural = array_intersect(array_keys($changes), ['type', 'add_topic_ids', 'remove_topic_ids', 'move_topic_ids', 'move_to', 'question_count']) !== [];
+
+        if ($structural && $date < $this->today()) {
+            return 'Los días pasados no se pueden reorganizar; solo marcarlos como hechos o no.';
+        }
+        if ($structural && $day['type'] === 'examen') {
+            return 'El día del examen sale de Mi proceso: cambia allí la fecha.';
+        }
+
+        if (array_key_exists('status', $changes)) {
+            $status = (string) $changes['status'];
+            if (! in_array($status, ['done', 'pending', 'skipped', 'auto'], true)) {
+                return 'status debe ser done, pending, skipped o auto';
+            }
+            $fields['manual_status'] = $status === 'auto' ? null : $status;
+        }
+        if (isset($changes['checklist']) && is_array($changes['checklist'])) {
+            $state = json_decode((string) $day['checklist_state'], true) ?: [];
+            foreach ($changes['checklist'] as $key => $value) {
+                $state[(string) $key] = (bool) $value;
+            }
+            $fields['checklist_state'] = json_encode($state);
+        }
+        if (array_key_exists('note', $changes)) {
+            $note           = trim((string) $changes['note']);
+            $fields['note'] = $note === '' ? null : mb_substr($note, 0, 500);
+        }
+
+        if (! empty($changes['reset'])) {
+            $fields['is_locked'] = 0;
+            $db->table('study_plan_days')->where('id', $day['id'])->update([...$fields, 'updated_at' => $now]);
+            $this->regenerate($userId, "Día {$date} devuelto al plan automático");
+
+            return $this->day($userId, $date);
+        }
+
+        $topics = $this->dayTopics((int) $day['id']);
+        $type   = $day['type'];
+
+        if (isset($changes['type'])) {
+            $type = (string) $changes['type'];
+            if (! isset(self::TYPE_LABELS[$type]) || $type === 'examen') {
+                return 'Tipo no válido: ' . implode(', ', array_diff(array_keys(self::TYPE_LABELS), ['examen']));
+            }
+            if ($type !== $day['type']) {
+                // Los temas nuevos se quedan solo si sigue siendo un día de temas nuevos; los de repaso, en los repasos
+                $topics = in_array($type, self::REST_TYPES, true) || $type === 'caso_practico' || $type === 'repaso_fallos' || $type === 'simulacro_parcial'
+                    ? []
+                    : array_values(array_filter($topics, static fn ($t) => $t['role'] === ($type === 'nuevo' ? 'nuevo' : 'repaso')));
+                $fields['question_count'] = self::DEFAULT_QUESTIONS[$type] ?? null;
+                $fields['block_ids']      = null;
+                $reasons[] = 'tipo ' . self::TYPE_LABELS[$type];
+            }
+        }
+        $role = $type === 'nuevo' ? 'nuevo' : 'repaso';
+
+        if (isset($changes['question_count'])) {
+            $fields['question_count'] = max(5, min(200, (int) $changes['question_count']));
+        }
+
+        foreach ((array) ($changes['remove_topic_ids'] ?? []) as $id) {
+            $topics = array_values(array_filter($topics, static fn ($t) => $t['topic_id'] !== (int) $id));
+        }
+        foreach ((array) ($changes['add_topic_ids'] ?? []) as $id) {
+            if (! isset($scope[(int) $id])) {
+                return "El tema {$id} no está en tu temario. Consulta list_topics.";
+            }
+            if (in_array($type, self::REST_TYPES, true)) {
+                return 'No se pueden poner temas en un día de descanso: cambia antes su tipo.';
+            }
+            $topics[] = ['topic_id' => (int) $id, 'role' => $role];
+        }
+
+        // Mover temas a otro día: el de destino pasa a ser de temas nuevos y queda bloqueado
+        $moveTo = $changes['move_to'] ?? null;
+        if ($moveTo !== null) {
+            $moveTo = (string) $moveTo;
+            if (! self::validDate($moveTo) || $moveTo < $this->today() || $moveTo === $date) {
+                return 'move_to tiene que ser una fecha de hoy en adelante (YYYY-MM-DD)';
+            }
+            $target = $db->table('study_plan_days')->where(['plan_id' => $plan['id'], 'date' => $moveTo])->get()->getRowArray();
+            if ($target === null || $target['type'] === 'examen') {
+                return "No se pueden mover temas al {$moveTo}.";
+            }
+            $ids = isset($changes['move_topic_ids'])
+                ? array_map('intval', (array) $changes['move_topic_ids'])
+                : array_map(static fn ($t) => $t['topic_id'], array_filter($topics, static fn ($t) => $t['role'] === 'nuevo'));
+            $moving = array_values(array_filter($topics, static fn ($t) => in_array($t['topic_id'], $ids, true)));
+            if ($moving === []) {
+                return 'Ese día no tiene esos temas.';
+            }
+            $topics = array_values(array_filter($topics, static fn ($t) => ! in_array($t['topic_id'], $ids, true)));
+
+            $targetTopics = $target['type'] === 'nuevo' ? $this->dayTopics((int) $target['id']) : [];
+            foreach ($moving as $t) {
+                $targetTopics[] = ['topic_id' => $t['topic_id'], 'role' => 'nuevo'];
+            }
+            $db->table('study_plan_days')->where('id', $target['id'])->update([
+                'type' => 'nuevo', 'block_ids' => null, 'question_count' => null, 'is_locked' => 1, 'updated_at' => $now,
+            ]);
+            $this->saveDayTopics((int) $target['id'], $targetTopics);
+            $reasons[] = count($moving) . " tema(s) movidos al {$moveTo}";
+        }
+
+        if ($structural) {
+            $fields['type']      = $type;
+            // Mover temas a otro día deja este en manos del plan (si no se ha cambiado nada más)
+            $fields['is_locked'] = $moveTo !== null && array_diff(array_keys($changes), ['move_to', 'move_topic_ids']) === [] ? (int) $day['is_locked'] : 1;
+            $this->saveDayTopics((int) $day['id'], $topics);
+        }
+        if ($fields !== []) {
+            $db->table('study_plan_days')->where('id', $day['id'])->update([...$fields, 'updated_at' => $now]);
+        }
+        if ($structural) {
+            $this->regenerate($userId, "Cambio manual del {$date}" . ($reasons !== [] ? ': ' . implode(', ', $reasons) : ''));
+        }
+
+        return $this->day($userId, $date);
+    }
+
+    // Crea en la app el test que toca ese día y lo enlaza al día
+    public function createDayTest(int $userId, string $date): array|string
+    {
+        $day = $this->day($userId, $date);
+        if (is_string($day)) {
+            return $day;
+        }
+        if ($day['test'] === null) {
+            return 'Ese día no tiene test.';
+        }
+        // Si ya hay un test del día sin terminar, se reutiliza
+        $existing = $day['test']['test_attempt_id'] ?? null;
+        if ($existing !== null) {
+            $attempt = db_connect()->table('test_attempts')->where(['id' => $existing, 'user_id' => $userId])->get()->getRowArray();
+            if ($attempt !== null && $attempt['status'] !== 'completed') {
+                return [
+                    'test_id'        => (int) $attempt['id'],
+                    'question_count' => (int) ($attempt['question_count'] ?? 0),
+                    'reused'         => true,
+                    'app_url'        => $day['test']['test_url'],
+                ];
+            }
+        }
+        $result = service('tests')->createPractice($userId, $day['test']['params']);
+        if (is_string($result)) {
+            return $result;
+        }
+        $plan = $this->plan($userId);
+        db_connect()->table('study_plan_days')->where(['plan_id' => $plan['id'], 'date' => $date])
+            ->update(['test_attempt_id' => $result['test_id'], 'updated_at' => date('Y-m-d H:i:s')]);
+
+        return $result;
+    }
+
+    // ── Sincronización y regeneración ─────────────────────────────────────────
+
+    // Plan del proceso activo, recalculado en silencio si la fecha del examen ha cambiado o si el progreso
+    // real no cuadra con lo planificado (temas atrasados o adelantados)
+    public function sync(int $userId): ?array
+    {
+        $plan = $this->plan($userId);
+        if ($plan === null) {
+            return null;
+        }
+        $reason = $this->driftReason($userId, $plan);
+        if ($reason !== null) {
+            $this->regenerate($userId, $reason);
+            $plan = $this->plan($userId);
+        }
+
+        return $plan;
+    }
+
+    // Recalcula de hoy en adelante (o de mañana, si hoy ya se ha empezado). No toca el pasado ni los días editados.
+    public function regenerate(int $userId, string $reason): array|string
+    {
+        $plan = $this->plan($userId);
+        if ($plan === null) {
+            return $this->noPlanMessage($userId);
+        }
+        $target = $this->targetExam($userId);
+        if ($target === null) {
+            $this->updatePlan((int) $plan['id'], ['exam_id' => null, 'exam_date' => null, 'last_reason' => 'Falta la fecha de la prueba en Mi proceso']);
+
+            return 'Para generar el calendario, pon la fecha de la prueba en Mi proceso.';
+        }
+
+        $db       = db_connect();
+        $today    = $this->today();
+        $settings = Generator::settings(json_decode((string) $plan['settings'], true) ?: []);
+        $ctx      = $this->context($userId, $plan, $settings);
+        $days     = $this->loadDays((int) $plan['id']);
+
+        $todayStarted = isset($days[$today]) && $this->dayStarted($days[$today], $ctx['covered']);
+        $fillFrom     = $todayStarted ? Generator::addDays($today, 1) : $today;
+
+        // Días fijos: los anteriores a fillFrom y los editados a mano (hasta el examen). Un día cambiado a mano
+        // a "nuevo" o "repaso" sin temas solo fija el tipo: el contenido lo pone el plan.
+        $fixed  = [];
+        $forced = [];
+        $taken  = [];
+        foreach ($days as $date => $d) {
+            if ($date < $plan['start_date'] || $date > $target['exam_date']) {
+                continue;
+            }
+            if ($date >= $fillFrom && $d['is_locked'] && in_array($d['type'], ['nuevo', 'repaso'], true) && $d['topics'] === []) {
+                $forced[$date] = $d['type'];
+                continue;
+            }
+            if ($date < $fillFrom || $d['is_locked']) {
+                $fixed[$date] = [
+                    'type'      => $d['type'],
+                    'topic_ids' => array_values(array_map(static fn ($t) => $t['topic_id'], array_filter($d['topics'], static fn ($t) => $t['role'] === 'nuevo'))),
+                    'block_ids' => $d['block_ids'],
+                ];
+                if ($date >= $today) {
+                    array_push($taken, ...$fixed[$date]['topic_ids']);
+                }
+            }
+        }
+
+        $pending = array_values(array_diff($ctx['uncovered'], $taken));
+        $exceptions = [];
+        foreach ($db->table('study_plan_exceptions')->where('user_id', $userId)->where('date >=', $fillFrom)->get()->getResultArray() as $e) {
+            $exceptions[$e['date']] = $e['type'];
+        }
+        $paces = [];
+        foreach ($db->table('study_plan_block_paces')->where('user_id', $userId)->get()->getResultArray() as $p) {
+            $paces[(int) $p['category_id']] = ['comfort' => $p['comfort'], 'topics_per_day' => $p['topics_per_day'] !== null ? (int) $p['topics_per_day'] : null];
+        }
+        $accuracy = [];
+        foreach (service('studyInsights')->weakBlocks($userId, 100, 20) as $b) {
+            $accuracy[$b['category_id']] = (int) $b['accuracy'];
+        }
+
+        $result = (new Generator())->generate([
+            'plan_start'          => $plan['start_date'],
+            'fill_from'           => $fillFrom,
+            'exam_date'           => $target['exam_date'],
+            'settings'            => $settings,
+            'exam_question_count' => $target['test_question_count'],
+            'topics'              => array_values($ctx['topics']),
+            'pending_ids'         => $pending,
+            'fixed_days'          => $fixed,
+            'exceptions'          => $exceptions,
+            'forced_slots'        => $forced,
+            'paces'               => $paces,
+            'accuracy'            => $accuracy,
+        ]);
+
+        $now = date('Y-m-d H:i:s');
+        $db->transStart();
+        $db->table('study_plan_days')->where('plan_id', $plan['id'])->where('date >=', $fillFrom)->where('is_locked', 0)->delete();
+        if ($forced !== []) {
+            $db->table('study_plan_days')->where('plan_id', $plan['id'])->whereIn('date', array_keys($forced))->delete();
+        }
+        $db->table('study_plan_days')->where('plan_id', $plan['id'])->where('date >=', $today)->where('date >', $target['exam_date'])->delete();
+        $db->table('study_plan_days')->where('plan_id', $plan['id'])->where('date >=', $today)->where('date <', $plan['start_date'])->delete();
+
+        $rows = [];
+        foreach ($result['days'] as $date => $d) {
+            $rows[] = [
+                'plan_id'        => $plan['id'],
+                'date'           => $date,
+                'type'           => $d['type'],
+                'phase'          => $d['phase'],
+                'block_ids'      => $d['block_ids'] !== [] ? json_encode($d['block_ids']) : null,
+                'question_count' => $d['question_count'],
+                'is_locked'      => isset($forced[$date]) ? 1 : 0,
+                'created_at'     => $now,
+                'updated_at'     => $now,
+            ];
+        }
+        if ($rows !== []) {
+            $db->table('study_plan_days')->insertBatch($rows);
+            $ids = [];
+            foreach ($db->table('study_plan_days')->select('id, date')->where('plan_id', $plan['id'])->whereIn('date', array_keys($result['days']))->get()->getResultArray() as $r) {
+                $ids[$r['date']] = (int) $r['id'];
+            }
+            $topicRows = [];
+            foreach ($result['days'] as $date => $d) {
+                $role = $d['type'] === 'nuevo' ? 'nuevo' : 'repaso';
+                foreach (array_values($d['topic_ids']) as $pos => $topicId) {
+                    $topicRows[] = ['day_id' => $ids[$date], 'topic_id' => $topicId, 'role' => $role, 'position' => $pos];
+                }
+            }
+            foreach (array_chunk($topicRows, 500) as $chunk) {
+                $db->table('study_plan_day_topics')->insertBatch($chunk);
+            }
+        }
+
+        $this->updatePlan((int) $plan['id'], [
+            'exam_id'             => $target['exam_id'],
+            'exam_date'           => $target['exam_date'],
+            'unscheduled'         => json_encode($result['unscheduled']),
+            'paces'               => json_encode(array_values($result['paces'])),
+            'last_regenerated_at' => $now,
+            'last_reason'         => mb_substr($reason, 0, 255),
+        ]);
+        $db->transComplete();
+
+        return ['regenerated_from' => $fillFrom, 'reason' => $reason, 'warnings' => $result['warnings']];
+    }
+
+    // Motivo para recalcular el plan, o null si está al día
+    private function driftReason(int $userId, array $plan): ?string
+    {
+        $target = $this->targetExam($userId);
+        if ($target === null) {
+            return $plan['exam_date'] !== null ? 'Falta la fecha de la prueba en Mi proceso' : null;
+        }
+        if ($plan['exam_date'] !== $target['exam_date'] || (int) $plan['exam_id'] !== $target['exam_id']) {
+            return $plan['exam_date'] === null
+                ? 'Fecha del examen añadida en Mi proceso'
+                : "La fecha del examen ha cambiado en Mi proceso ({$target['exam_date']})";
+        }
+        $today = $this->today();
+        if ($today > $plan['exam_date']) {
+            return null;
+        }
+
+        $settings = Generator::settings(json_decode((string) $plan['settings'], true) ?: []);
+        $ctx      = $this->context($userId, $plan, $settings);
+        $days     = $this->loadDays((int) $plan['id'], $today);
+        if ($days === []) {
+            return 'Calendario ampliado hasta el examen';
+        }
+        $todayStarted = isset($days[$today]) && $this->dayStarted($days[$today], $ctx['covered']);
+
+        $scheduled = json_decode((string) $plan['unscheduled'], true) ?: [];
+        $ahead     = [];
+        foreach ($days as $date => $d) {
+            foreach ($d['topics'] as $t) {
+                if ($t['role'] !== 'nuevo') {
+                    continue;
+                }
+                $scheduled[] = $t['topic_id'];
+                // Tema ya estudiado en un día futuro que el plan puede mover
+                $movable = ! $d['is_locked'] && ($date > $today || ($date === $today && ! $todayStarted));
+                if ($movable && isset($ctx['covered'][$t['topic_id']])) {
+                    $ahead[] = $t['topic_id'];
+                }
+            }
+        }
+        $behind = array_diff($ctx['uncovered'], $scheduled);
+
+        if ($behind !== []) {
+            return sprintf('Vas con retraso: %d tema(s) reprogramados', count($behind));
+        }
+        if ($ahead !== []) {
+            return sprintf('Vas adelantado: %d tema(s) ya estudiados', count(array_unique($ahead)));
+        }
+
+        return null;
+    }
+
+    // Hoy ya se ha empezado: no se regenera hasta mañana
+    private function dayStarted(array $day, array $covered): bool
+    {
+        if ($day['manual_status'] !== null || $day['test_attempt_id'] !== null || in_array(true, $day['checklist'], true)) {
+            return true;
+        }
+        foreach ($day['topics'] as $t) {
+            if (($covered[$t['topic_id']] ?? null) === $day['date']) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // ── Datos ─────────────────────────────────────────────────────────────────
+
+    public function plan(int $userId): ?array
+    {
+        $process = service('process')->activeProcess($userId);
+        if ($process === null) {
+            return null;
+        }
+        $row = db_connect()->table('study_plans')->where('process_id', $process['id'])->get()->getRowArray();
+
+        return $row ?: null;
+    }
+
+    // Prueba de la que sale la fecha del plan: la pendiente con fecha (de hoy en adelante) más cercana del
+    // proceso activo; a igual fecha, la eliminatoria
+    public function targetExam(int $userId): ?array
+    {
+        $process = service('process')->activeProcess($userId);
+        if ($process === null) {
+            return null;
+        }
+        $exams = (new ExamModel())->findForProcess((int) $process['id']);
+        $best  = null;
+        foreach ($exams as $e) {
+            if ($e['status'] !== 'pending' || empty($e['exam_date']) || $e['exam_date'] < $this->today()) {
+                continue;
+            }
+            if ($best === null || $e['exam_date'] < $best['exam_date']
+                || ($e['exam_date'] === $best['exam_date'] && (int) $e['is_eliminatory'] > (int) $best['is_eliminatory'])) {
+                $best = $e;
+            }
+        }
+        if ($best === null) {
+            return null;
+        }
+        $testExam = in_array($best['type'], ProcessService::TEST_TYPES, true)
+            ? $best
+            : service('process')->defaultExam($userId, ProcessService::TEST_TYPES);
+
+        return [
+            'exam_id'             => (int) $best['id'],
+            'name'                => $best['name'],
+            'exam_date'           => $best['exam_date'],
+            'test_question_count' => isset($testExam['test_question_count']) ? ((int) $testExam['test_question_count'] ?: null) : null,
+        ];
+    }
+
+    // Temario del plan (temas activos del usuario que siguen entrando en alguna prueba pendiente), por número
+    private function scopeTopics(int $userId): array
+    {
+        $retired = array_flip(service('process')->retiredTopicIds($userId));
+        $topics  = [];
+        foreach ((new UserTopicModel())->findForUser($userId) as $t) {
+            $id = (int) $t['topic_id'];
+            if (isset($retired[$id])) {
+                continue;
+            }
+            $topics[$id] = [
+                'topic_id' => $id,
+                'block_id' => $t['category_id'] !== null ? (int) $t['category_id'] : null,
+                'block'    => $t['category'],
+                'number'   => (int) $t['topic_number'],
+                'title'    => (string) $t['title'],
+                'status'   => $t['status'],
+            ];
+        }
+        uasort($topics, static fn ($a, $b) => [$a['number'], $a['topic_id']] <=> [$b['number'], $b['topic_id']]);
+
+        return $topics;
+    }
+
+    private function scopeBlocks(int $userId): array
+    {
+        $blocks = [];
+        foreach ($this->scopeTopics($userId) as $t) {
+            if ($t['block_id'] !== null) {
+                $blocks[$t['block_id']] = $t['block'];
+            }
+        }
+
+        return $blocks;
+    }
+
+    // Temario, temas ya estudiados (topic_id => fecha del primer estudio desde el inicio del plan, o 'antes')
+    // y temas pendientes, en orden
+    private function context(int $userId, array $plan, array $settings): array
+    {
+        $topics  = $this->scopeTopics($userId);
+        // Empezando de cero cuenta lo estudiado desde que se creó el plan (aunque empiece mañana)
+        $since   = $settings['start_from_scratch'] ? min($plan['start_date'] . ' 00:00:00', (string) $plan['created_at']) : '1970-01-01 00:00:00';
+        $covered = [];
+        if ($topics !== []) {
+            $rows = db_connect()->table('topic_reviews')
+                ->select('topic_id, MIN(DATE(reviewed_at)) AS first_date')
+                ->where('user_id', $userId)
+                ->whereIn('source', self::STUDY_SOURCES)
+                ->where('reviewed_at >=', $since)
+                ->whereIn('topic_id', array_keys($topics))
+                ->groupBy('topic_id')
+                ->get()->getResultArray();
+            foreach ($rows as $r) {
+                $covered[(int) $r['topic_id']] = $r['first_date'];
+            }
+        }
+        // Sin empezar de cero, lo ya estudiado antes del plan tampoco se repite como nuevo
+        if (! $settings['start_from_scratch']) {
+            foreach ($topics as $id => $t) {
+                if ($t['status'] !== 'not_started' && ! isset($covered[$id])) {
+                    $covered[$id] = 'antes';
+                }
+            }
+        }
+        $uncovered = array_values(array_filter(array_keys($topics), static fn ($id) => ! isset($covered[$id])));
+
+        return ['topics' => $topics, 'covered' => $covered, 'uncovered' => $uncovered];
+    }
+
+    // Días guardados (desde $from) con sus temas → [date => día]
+    private function loadDays(int $planId, ?string $from = null, ?string $to = null): array
+    {
+        $db = db_connect();
+        $q  = $db->table('study_plan_days')->where('plan_id', $planId);
+        if ($from !== null) {
+            $q->where('date >=', $from);
+        }
+        if ($to !== null) {
+            $q->where('date <=', $to);
+        }
+        $rows = $q->orderBy('date')->get()->getResultArray();
+        if ($rows === []) {
+            return [];
+        }
+        $topics = [];
+        foreach ($db->table('study_plan_day_topics')->whereIn('day_id', array_column($rows, 'id'))->orderBy('position')->get()->getResultArray() as $t) {
+            $topics[(int) $t['day_id']][] = ['topic_id' => (int) $t['topic_id'], 'role' => $t['role']];
+        }
+        $days = [];
+        foreach ($rows as $r) {
+            $days[$r['date']] = [
+                'id'              => (int) $r['id'],
+                'date'            => $r['date'],
+                'type'            => $r['type'],
+                'phase'           => $r['phase'],
+                'block_ids'       => array_map('intval', json_decode((string) $r['block_ids'], true) ?: []),
+                'question_count'  => $r['question_count'] !== null ? (int) $r['question_count'] : null,
+                'manual_status'   => $r['manual_status'],
+                'is_locked'       => (bool) $r['is_locked'],
+                'checklist'       => json_decode((string) $r['checklist_state'], true) ?: [],
+                'test_attempt_id' => $r['test_attempt_id'] !== null ? (int) $r['test_attempt_id'] : null,
+                'note'            => $r['note'],
+                'topics'          => $topics[(int) $r['id']] ?? [],
+            ];
+        }
+
+        return $days;
+    }
+
+    private function dayTopics(int $dayId): array
+    {
+        return array_map(static fn ($t) => ['topic_id' => (int) $t['topic_id'], 'role' => $t['role']], db_connect()->table('study_plan_day_topics')
+            ->where('day_id', $dayId)->orderBy('position')->get()->getResultArray());
+    }
+
+    private function saveDayTopics(int $dayId, array $topics): void
+    {
+        $db = db_connect();
+        $db->table('study_plan_day_topics')->where('day_id', $dayId)->delete();
+        $seen = [];
+        $rows = [];
+        foreach ($topics as $t) {
+            if (isset($seen[$t['topic_id']])) {
+                continue;
+            }
+            $seen[$t['topic_id']] = true;
+            $rows[] = ['day_id' => $dayId, 'topic_id' => $t['topic_id'], 'role' => $t['role'], 'position' => count($rows)];
+        }
+        if ($rows !== []) {
+            $db->table('study_plan_day_topics')->insertBatch($rows);
+        }
+    }
+
+    private function updatePlan(int $planId, array $fields): void
+    {
+        db_connect()->table('study_plans')->where('id', $planId)->update([...$fields, 'updated_at' => date('Y-m-d H:i:s')]);
+    }
+
+    // ── Formato ───────────────────────────────────────────────────────────────
+
+    private function formatPlan(int $userId, array $plan): array
+    {
+        $settings = Generator::settings(json_decode((string) $plan['settings'], true) ?: []);
+        $ctx      = $this->context($userId, $plan, $settings);
+        $days     = $this->loadDays((int) $plan['id']);
+        $today    = $this->today();
+        $target   = $this->targetExam($userId);
+
+        $expected   = [];
+        $studyTotal = 0;
+        $studyPast  = 0;
+        $temarioEnd = null;
+        foreach ($days as $date => $d) {
+            if ($d['type'] === 'nuevo' && $d['topics'] !== []) {
+                $temarioEnd = $date;
+                if ($date < $today) {
+                    foreach ($d['topics'] as $t) {
+                        $expected[$t['topic_id']] = true;
+                    }
+                }
+            }
+            if (! in_array($d['type'], self::REST_TYPES, true)) {
+                $studyTotal++;
+                $studyPast += $date < $today ? 1 : 0;
+            }
+        }
+        $statuses = $this->statuses($userId, $plan, $days, $ctx, $plan['start_date'], Generator::addDays($today, -1));
+        $studyDone = count(array_filter($statuses, static fn ($s) => $s['status'] === 'done'));
+
+        $coveredInScope = count($ctx['covered']);
+        $unscheduled    = json_decode((string) $plan['unscheduled'], true) ?: [];
+        $warnings       = [];
+        if ($target === null) {
+            $warnings[] = 'Pon la fecha de la prueba en Mi proceso para generar el calendario.';
+        }
+        if ($unscheduled !== []) {
+            $warnings[] = sprintf('%d tema(s) no caben antes del examen: añade días de estudio o sube el ritmo de algún bloque.', count($unscheduled));
+        }
+        $coveredSincePlan = count(array_filter($ctx['covered'], static fn ($d) => $d !== 'antes' && $d < $today));
+
+        return [
+            'id'                  => (int) $plan['id'],
+            'start_date'          => $plan['start_date'],
+            'exam_date'           => $plan['exam_date'],
+            'exam'                => $target,
+            'settings'            => $settings,
+            'last_regenerated_at' => $plan['last_regenerated_at'],
+            'last_reason'         => $plan['last_reason'],
+            'paces'               => json_decode((string) $plan['paces'], true) ?: [],
+            'exceptions'          => $this->exceptions($userId),
+            'summary'             => [
+                'topics_total'        => count($ctx['topics']),
+                'topics_covered'      => $coveredInScope,
+                'topics_pending'      => count($ctx['uncovered']),
+                'topics_unscheduled'  => count($unscheduled),
+                // Temas que el plan esperaba vistos antes de hoy y los que se han visto (positivo = adelantado)
+                'expected_by_today'   => count($expected),
+                'covered_by_today'    => $coveredSincePlan,
+                'delta'               => $coveredSincePlan - count($expected),
+                'study_days_total'    => $studyTotal,
+                'study_days_past'     => $studyPast,
+                'study_days_done'     => $studyDone,
+                'temario_end_date'    => $temarioEnd,
+                'days_to_exam'        => $plan['exam_date'] !== null ? (int) (new \DateTimeImmutable($today))->diff(new \DateTimeImmutable($plan['exam_date']))->format('%r%a') : null,
+            ],
+            'warnings'            => $warnings,
+        ];
+    }
+
+    // Días de un rango listos para la API y el MCP
+    private function formatDays(int $userId, array $plan, string $from, string $to): array
+    {
+        $settings = Generator::settings(json_decode((string) $plan['settings'], true) ?: []);
+        $ctx      = $this->context($userId, $plan, $settings);
+        $days     = $this->loadDays((int) $plan['id'], $from, $to);
+        $statuses = $this->statuses($userId, $plan, $days, $ctx, $from, $to);
+        $holidays = [];
+        foreach (range((int) substr($from, 0, 4), (int) substr($to, 0, 4)) as $year) {
+            $holidays += Generator::nationalHolidays($year);
+        }
+        $exceptions = [];
+        foreach (db_connect()->table('study_plan_exceptions')->where('user_id', $userId)->where('date >=', $from)->where('date <=', $to)->get()->getResultArray() as $e) {
+            $exceptions[$e['date']] = $e['reason'] ?: ($e['type'] === 'festivo' ? 'Festivo personal' : 'Descanso');
+        }
+        $examQuestions = $this->targetExam($userId)['test_question_count'] ?? null;
+        $frontend      = service('oauth')->frontendUrl();
+        $weekdays      = ['', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+        $blockNames    = $this->scopeBlocks($userId);
+
+        $result = [];
+        foreach ($days as $date => $d) {
+            $topics = [];
+            foreach ($d['topics'] as $t) {
+                $info = $ctx['topics'][$t['topic_id']] ?? null;
+                if ($info === null) {
+                    continue;
+                }
+                $topics[] = [
+                    'topic_id' => $t['topic_id'],
+                    'number'   => $info['number'],
+                    'title'    => $info['title'],
+                    'block_id' => $info['block_id'],
+                    'block'    => $info['block'],
+                    'role'     => $t['role'],
+                    'studied'  => isset($ctx['covered'][$t['topic_id']]),
+                ];
+            }
+            $blockIds = $d['block_ids'];
+            if ($blockIds === [] && $d['type'] === 'nuevo') {
+                $blockIds = array_values(array_unique(array_filter(array_map(static fn ($t) => $t['block_id'], $topics))));
+            }
+            $test     = $this->testFor($d, $topics, $examQuestions);
+            $checked  = $d['checklist'];
+            $status   = $statuses[$date] ?? ['status' => 'upcoming', 'source' => 'auto'];
+
+            $result[] = [
+                'date'           => $date,
+                'weekday'        => $weekdays[(int) (new \DateTimeImmutable($date))->format('N')],
+                'type'           => $d['type'],
+                'label'          => $d['phase'] === 'taper' && $d['type'] === 'repaso' ? 'Repaso ligero' : self::TYPE_LABELS[$d['type']],
+                'phase'          => $d['phase'],
+                'is_today'       => $date === $this->today(),
+                'is_locked'      => $d['is_locked'],
+                'status'         => $status['status'],
+                'status_source'  => $status['source'],
+                'holiday'        => $exceptions[$date] ?? (in_array($d['type'], ['festivo', 'descanso'], true) ? ($holidays[$date] ?? null) : null),
+                'topics'         => $topics,
+                'blocks'         => array_map(static fn ($id) => ['block_id' => $id, 'name' => $blockNames[$id] ?? null], $blockIds),
+                'question_count' => $d['question_count'] ?? ($test['params']['question_count'] ?? null),
+                'checklist'      => array_map(static fn ($item) => [...$item, 'done' => (bool) ($checked[$item['key']] ?? false)], $this->checklist($d, $topics)),
+                'test'           => $test === null ? null : [
+                    ...$test,
+                    'test_attempt_id' => $d['test_attempt_id'],
+                    'test_url'        => $d['test_attempt_id'] !== null ? $frontend . '/tests?open=' . $d['test_attempt_id'] : null,
+                ],
+                'note'           => $d['note'],
+                'app_url'        => $frontend . '/calendario?date=' . $date,
+            ];
+        }
+
+        return $result;
+    }
+
+    // Estado de cada día: el marcado a mano o el que se deduce de lo que se ha hecho de verdad ese día
+    private function statuses(int $userId, array $plan, array $days, array $ctx, string $from, string $to): array
+    {
+        if ($days === []) {
+            return [];
+        }
+        $db    = db_connect();
+        $today = $this->today();
+
+        // Tests corregidos en el rango, con los temas de sus preguntas
+        $tests = [];
+        $rows  = $db->query(
+            "SELECT ta.id, ta.mode, DATE(ta.completed_at) AS d, GROUP_CONCAT(DISTINCT q.topic_id) AS topic_ids
+             FROM test_attempts ta
+             JOIN test_attempt_answers taa ON taa.test_attempt_id = ta.id
+             JOIN questions q ON q.id = taa.question_id
+             WHERE ta.user_id = ? AND ta.status = 'completed' AND ta.completed_at >= ? AND ta.completed_at <= ?
+             GROUP BY ta.id, ta.mode, DATE(ta.completed_at)",
+            [$userId, $from . ' 00:00:00', $to . ' 23:59:59'],
+        )->getResultArray();
+        foreach ($rows as $r) {
+            $tests[$r['d']][] = ['id' => (int) $r['id'], 'mode' => $r['mode'], 'topic_ids' => array_map('intval', array_filter(explode(',', (string) $r['topic_ids'])))];
+        }
+        $linked = array_filter(array_map(static fn ($d) => $d['test_attempt_id'], $days));
+        $linkedDone = $linked === [] ? [] : array_flip(array_map('intval', array_column(
+            $db->table('test_attempts')->select('id')->whereIn('id', $linked)->where('status', 'completed')->get()->getResultArray(),
+            'id',
+        )));
+        $practice = array_flip(array_column($db->query(
+            "SELECT DISTINCT DATE(practiced_at) AS d FROM practice_sessions WHERE user_id = ? AND kind = 'caso_practico' AND practiced_at >= ? AND practiced_at <= ?",
+            [$userId, $from . ' 00:00:00', $to . ' 23:59:59'],
+        )->getResultArray(), 'd'));
+
+        $result = [];
+        foreach ($days as $date => $d) {
+            if (in_array($d['type'], self::REST_TYPES, true)) {
+                $result[$date] = ['status' => $d['type'] === 'examen' ? 'exam' : 'rest', 'source' => 'auto'];
+                continue;
+            }
+            if ($d['manual_status'] !== null) {
+                $result[$date] = ['status' => $d['manual_status'], 'source' => 'manual'];
+                continue;
+            }
+            $topicIds = array_map(static fn ($t) => $t['topic_id'], $d['topics']);
+            $done     = match ($d['type']) {
+                'nuevo'         => $topicIds !== [] && array_diff($topicIds, array_keys($ctx['covered'])) === [],
+                'caso_practico' => isset($practice[$date]),
+                default         => isset($linkedDone[$d['test_attempt_id'] ?? 0]) || $this->testMatches($d, $topicIds, $tests[$date] ?? []),
+            };
+            $result[$date] = [
+                'status' => $done ? 'done' : ($date < $today ? 'missed' : ($date === $today ? 'pending' : 'upcoming')),
+                'source' => 'auto',
+            ];
+        }
+
+        return $result;
+    }
+
+    private function testMatches(array $day, array $topicIds, array $tests): bool
+    {
+        foreach ($tests as $t) {
+            $ok = match ($day['type']) {
+                'simulacro_parcial' => in_array($t['mode'], ['full', 'exam'], true),
+                'repaso_fallos'     => in_array($t['mode'], ['failed', 'review'], true),
+                default             => $topicIds === [] || array_intersect($topicIds, $t['topic_ids']) !== [],
+            };
+            if ($ok) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Test que toca ese día: parámetros para TestService::createPractice y para create_practice_test del MCP
+    private function testFor(array $day, array $topics, ?int $examQuestions): ?array
+    {
+        $topicIds = array_map(static fn ($t) => $t['topic_id'], $topics);
+        $count    = $day['question_count'];
+        $params   = match ($day['type']) {
+            'nuevo'             => $topicIds === [] ? null : ['mode' => 'topics', 'topic_ids' => $topicIds, 'question_count' => max(10, min(30, 10 * count($topicIds)))],
+            'repaso'            => $topicIds === []
+                ? ['mode' => 'review', 'question_count' => $count ?? 20]
+                : ['mode' => 'topics', 'topic_ids' => $topicIds, 'question_count' => $count ?? 20],
+            'simulacro_bloque', 'repaso_bloque' => $day['block_ids'] !== []
+                ? ['mode' => 'topics', 'block_ids' => $day['block_ids'], 'question_count' => $count ?? 30]
+                : ($topicIds === [] ? null : ['mode' => 'topics', 'topic_ids' => $topicIds, 'question_count' => $count ?? 30]),
+            'simulacro_parcial' => ['mode' => 'full', 'question_count' => $count ?? ($examQuestions ?: 60)],
+            'repaso_fallos'     => ['mode' => 'failed', 'question_count' => $count ?? 30],
+            default             => null,
+        };
+        if ($params === null) {
+            return null;
+        }
+        $params += ['topic_ids' => [], 'block_ids' => []];
+
+        return [
+            'params'                    => $params,
+            // Argumentos equivalentes para la herramienta create_practice_test del MCP
+            'create_practice_test_args' => array_filter([
+                'topic_ids'      => $params['topic_ids'] ?: null,
+                'block_ids'      => $params['block_ids'] ?: null,
+                'question_count' => $params['question_count'],
+                'only_failed'    => in_array($params['mode'], ['failed', 'review'], true) ? true : null,
+            ], static fn ($v) => $v !== null),
+        ];
+    }
+
+    // Sub-tareas del día
+    private function checklist(array $day, array $topics): array
+    {
+        $n     = count($topics);
+        $temas = $n === 1 ? 'del tema' : 'de los temas';
+
+        return match ($day['type']) {
+            'nuevo' => [
+                ['key' => 'lectura', 'label' => "Lectura del resumen {$temas}"],
+                ['key' => 'esquema', 'label' => 'Esquema propio'],
+                ['key' => 'datos', 'label' => 'Memorizar los datos duros (artículos, plazos, cifras, fechas)'],
+                ['key' => 'estudiado', 'label' => 'Marcar el tema como estudiado en "Hoy"'],
+                ['key' => 'test', 'label' => "Test {$temas} en OpoTime"],
+            ],
+            'repaso' => $day['phase'] === 'taper'
+                ? [
+                    ['key' => 'esquemas', 'label' => 'Repaso ligero de esquemas y datos clave'],
+                    ['key' => 'test', 'label' => 'Test corto de repaso (sin agobios)'],
+                    ['key' => 'logistica', 'label' => 'Preparar documentación y logística del examen'],
+                ]
+                : [
+                    ['key' => 'esquemas', 'label' => 'Releer los esquemas de los temas de la semana'],
+                    ['key' => 'test', 'label' => 'Test de repaso de la semana'],
+                    ['key' => 'fallos', 'label' => 'Revisar los fallos y pasarlos a los apuntes'],
+                ],
+            'simulacro_bloque' => [
+                ['key' => 'simulacro', 'label' => 'Simulacro del bloque en condiciones de examen'],
+                ['key' => 'correccion', 'label' => 'Revisar cada fallo y su explicación'],
+                ['key' => 'apuntes', 'label' => 'Llevar los fallos a los apuntes y anotar los temas flojos'],
+            ],
+            'repaso_bloque' => [
+                ['key' => 'esquemas', 'label' => 'Releer los esquemas del bloque'],
+                ['key' => 'test', 'label' => 'Test del bloque'],
+                ['key' => 'fallos', 'label' => 'Repasar los fallos del bloque'],
+            ],
+            'simulacro_parcial' => [
+                ['key' => 'simulacro', 'label' => 'Simulacro mixto con el tiempo del examen'],
+                ['key' => 'correccion', 'label' => 'Corregir y revisar cada fallo'],
+                ['key' => 'flojos', 'label' => 'Anotar los temas flojos para los próximos repasos'],
+            ],
+            'repaso_fallos' => [
+                ['key' => 'test', 'label' => 'Test de las preguntas falladas'],
+                ['key' => 'explicaciones', 'label' => 'Leer la explicación de cada fallo'],
+                ['key' => 'apuntes', 'label' => 'Pasar a los apuntes lo que se sigue fallando'],
+            ],
+            'caso_practico' => [
+                ['key' => 'resolver', 'label' => 'Resolver un supuesto práctico con tiempo'],
+                ['key' => 'comparar', 'label' => 'Comparar con la solución o los criterios de corrección'],
+                ['key' => 'registrar', 'label' => 'Registrar la práctica en OpoTime'],
+            ],
+            'examen' => [
+                ['key' => 'documentacion', 'label' => 'DNI, citación y material permitido'],
+                ['key' => 'llegada', 'label' => 'Llegar con tiempo'],
+            ],
+            default => [],
+        };
+    }
+
+    private function noPlanMessage(int $userId): string
+    {
+        return service('process')->activeProcess($userId) === null
+            ? 'No tienes un proceso de oposición activo.'
+            : 'Todavía no hay calendario de estudio. Créalo desde la página Calendario de la app.';
+    }
+
+    private static function validDate(string $date): bool
+    {
+        $d = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+
+        return $d !== false && $d->format('Y-m-d') === $date;
+    }
+}
