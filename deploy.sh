@@ -2,7 +2,8 @@
 #
 # Despliegue de OpoTime (Plesk → Git → "Acciones de despliegue adicionales").
 #
-#   1. Instala las dependencias PHP de producción (composer).
+#   1. Instala las dependencias PHP de producción (composer) y aplica las
+#      migraciones pendientes de la base de datos (php spark deploy:migrate).
 #   2. Compila el frontend (Vite) y lo publica en public/app/ (https://opotime.com/app/).
 #
 # Requisitos en el servidor:
@@ -13,7 +14,8 @@
 # Variables opcionales:
 #   PHP_BIN    directorio con php (si no se indica se busca en /opt/plesk/php)
 #   NODE_BIN   directorio con node y npm (si no se indica se busca en /opt/plesk/node)
-#   SKIP_PHP=1 saltarse composer
+#   SKIP_PHP=1 saltarse composer y las migraciones
+#   SKIP_MIGRATE=1 saltarse solo las migraciones
 #
 set -euo pipefail
 
@@ -43,6 +45,13 @@ if [ "${SKIP_PHP:-0}" != "1" ]; then
     composer install --no-dev --optimize-autoloader --no-interaction
   else
     echo "AVISO: composer no está en el PATH, se omite (usa SKIP_PHP=1 para silenciar)."
+  fi
+
+  # Migraciones: antes del frontend, para que la app nueva encuentre ya sus tablas.
+  # Usa la base de datos del .env del servidor. Si falla, el despliegue se detiene.
+  if [ "${SKIP_MIGRATE:-0}" != "1" ]; then
+    log "Base de datos: aplicando migraciones pendientes"
+    php spark deploy:migrate || die "Las migraciones han fallado. Revisa el error de arriba; el frontend no se ha publicado."
   fi
 fi
 
