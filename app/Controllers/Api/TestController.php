@@ -69,7 +69,7 @@ class TestController extends BaseController
     }
 
     // POST /api/tests — genera un simulacro con preguntas aleatorias
-    // { mode: full|topics|failed|exam, question_count, duration_minutes?, proportional_duration?, topic_ids?, category_ids?, include_untagged?, exam_id? }
+    // { mode: full|topics|failed|exam, question_count, duration_minutes?, proportional_duration?, topic_ids?, category_ids?, include_untagged?, exam_id?, prioritize_failed? }
     // 'failed' y 'review' admiten el mismo filtro por temas que 'topics'. exam_id es la prueba tipo test (por defecto,
     // la primera del proceso): da la penalización y el reparto, y en 'full' limita las preguntas a su temario.
     public function create(): ResponseInterface
