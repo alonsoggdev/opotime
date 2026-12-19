@@ -12,6 +12,8 @@ export interface CreateTestPayload {
   topic_ids?: number[]
   category_ids?: number[]
   include_untagged?: boolean
+  // Solo con mode 'topics': las preguntas más falladas o en blanco van primero, mezcladas con el resto del tema
+  prioritize_failed?: boolean
 }
 
 export interface CompleteTestPayload {
@@ -49,7 +51,7 @@ export async function deleteTest(id: number): Promise<void> {
   await apiFetch(`/tests/${id}`, { method: 'DELETE' })
 }
 
-export type AvailableTestsPayload = Omit<CreateTestPayload, 'question_count' | 'duration_minutes' | 'proportional_duration'>
+export type AvailableTestsPayload = Omit<CreateTestPayload, 'question_count' | 'duration_minutes' | 'proportional_duration' | 'prioritize_failed'>
 
 export async function fetchAvailableQuestions(payload: AvailableTestsPayload): Promise<number> {
   const res = await apiFetch<{ available: number }>('/tests/available', { method: 'POST', body: JSON.stringify(payload) })

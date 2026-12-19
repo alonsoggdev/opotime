@@ -13,7 +13,8 @@ use CodeIgniter\Database\BaseBuilder;
 class TestService
 {
     // Genera un simulacro con preguntas aleatorias. $data ya validado:
-    // { mode: full|topics|failed|exam, question_count, duration_minutes?, topic_ids?, category_ids?, include_untagged?, exam_id? }
+    // { mode: full|topics|failed|exam, question_count, duration_minutes?, topic_ids?, category_ids?, include_untagged?, exam_id?, prioritize_failed? }
+    // 'prioritize_failed' (solo en 'topics') da prioridad a las preguntas más falladas o en blanco, mezcladas con el resto.
     // 'failed' admite el mismo filtro por temas que 'topics'. exam_id es la prueba tipo test (por defecto,
     // la primera del proceso): da la penalización y el reparto, y en 'full' limita las preguntas a su temario.
     // Devuelve el detalle del test (con 'shortfall') o un mensaje de error.
@@ -38,10 +39,13 @@ class TestService
                 return $builder;
             }
 
-            $questionIds = array_map(
-                'intval',
-                array_column($builder->orderBy('RAND()', '', false)->limit($count)->get()->getResultArray(), 'id'),
-            );
+            // Repaso de un tema: primero las que más veces se han fallado o dejado en blanco, mezcladas con el resto
+            $questionIds = $mode === 'topics' && ! empty($data['prioritize_failed'])
+                ? $this->pickPrioritizingFailed($builder, $count)
+                : array_map(
+                    'intval',
+                    array_column($builder->orderBy('RAND()', '', false)->limit($count)->get()->getResultArray(), 'id'),
+                );
         }
 
         if ($questionIds === []) {
@@ -92,6 +96,46 @@ class TestService
             ...$this->detail($attemptModel->find($attemptId)),
             'shortfall' => $shortfall,
         ];
+    }
+
+    // Parte del test de repaso que sale de las preguntas más falladas; el resto es del tema en general
+    public const REVIEW_FAILED_SHARE = 0.6;
+
+    // Elige $count preguntas del builder dando prioridad a las que más veces se han fallado o dejado en blanco
+    // (en tests completados). Ver choosePrioritizingFailed para el reparto.
+    private function pickPrioritizingFailed(BaseBuilder $builder, int $count): array
+    {
+        $failCount = "(SELECT COUNT(*) FROM test_attempt_answers taa
+                JOIN test_attempts ta ON ta.id = taa.test_attempt_id
+                WHERE taa.question_id = q.id AND ta.status = 'completed' AND taa.result IN ('wrong', 'blank'))";
+
+        return $this->choosePrioritizingFailed($builder->select("{$failCount} AS fail_count", false)->get()->getResultArray(), $count);
+    }
+
+    // $rows: [{ id, fail_count }]. Hasta REVIEW_FAILED_SHARE del test son las más falladas (a igualdad de fallos,
+    // al azar); el resto, preguntas del tema que no se han fallado, al azar. Si faltan de un tipo se completa con
+    // el otro. Devuelve los ids mezclados.
+    public function choosePrioritizingFailed(array $rows, int $count): array
+    {
+        // Mezclar antes de ordenar desempata al azar (el orden de PHP 8 es estable)
+        shuffle($rows);
+
+        $failed  = array_values(array_filter($rows, static fn ($r) => (int) $r['fail_count'] > 0));
+        $general = array_values(array_filter($rows, static fn ($r) => (int) $r['fail_count'] === 0));
+        usort($failed, static fn ($a, $b) => (int) $b['fail_count'] <=> (int) $a['fail_count']);
+
+        $fromFailed  = array_slice($failed, 0, min(count($failed), (int) ceil($count * self::REVIEW_FAILED_SHARE)));
+        $fromGeneral = array_slice($general, 0, $count - count($fromFailed));
+        $picked      = [...$fromFailed, ...$fromGeneral];
+
+        // Sin preguntas generales suficientes, se completa con más falladas
+        if (count($picked) < $count) {
+            $picked = [...$picked, ...array_slice($failed, count($fromFailed), $count - count($picked))];
+        }
+
+        shuffle($picked);
+
+        return array_map(static fn ($r) => (int) $r['id'], $picked);
     }
 
     // Test "rápido" de unos temas o bloques, con el tiempo proporcional al del examen real si no se indica.
