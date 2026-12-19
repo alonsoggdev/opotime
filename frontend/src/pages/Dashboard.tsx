@@ -14,6 +14,7 @@ import { calcSuccessProb } from './MockExams'
 import { useAppStore } from '../store/appStore'
 import { useAuth } from '../context/AuthContext'
 import { StudyModal } from '../components/StudyModal'
+import { ReviewTestModal } from '../components/ReviewTestModal'
 import { StudyHeatmap } from '../components/StudyHeatmap'
 import { ForgettingCurve } from '../components/ForgettingCurve'
 import { requestNotificationPermission } from '../utils/notifications'
@@ -1205,6 +1206,7 @@ function TopicPlanCard({ topic, onStudy, showBlocks, examNames, studyingTopicId 
   examNames?: string
 }) {
   const label = blockLabel(topic, showBlocks)
+  const [reviewOpen, setReviewOpen] = useState(false)
   return (
     <div className="bg-surface-container-lowest rounded-xl flex items-stretch overflow-hidden group transition-all hover:shadow-lg hover:shadow-primary/5 hover:-translate-y-0.5">
       <div className="w-1.5 bg-tertiary shrink-0" />
@@ -1231,19 +1233,31 @@ function TopicPlanCard({ topic, onStudy, showBlocks, examNames, studyingTopicId 
             Tema {topic.topic_number}: {topic.title}
           </h4>
         </div>
-        <button
-          type="button"
-          onClick={() => onStudy(topic)}
-          disabled={studyingTopicId !== null}
-          className="signature-gradient text-on-primary font-bold px-8 py-3 rounded-xl active:scale-95 transition-all hover:scale-[1.03] disabled:opacity-60 disabled:cursor-not-allowed disabled:transform-none self-start sm:self-center shrink-0"
-        >
-          {studyingTopicId === topic.topic_id ? 'Estudiando' : 'Estudiar'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-center shrink-0">
+          <button
+            type="button"
+            onClick={() => setReviewOpen(true)}
+            disabled={studyingTopicId !== null}
+            className="flex items-center gap-1.5 border border-primary/40 text-primary font-bold px-5 py-3 rounded-xl hover:bg-primary/5 active:scale-95 transition-all disabled:opacity-60 disabled:cursor-not-allowed disabled:transform-none"
+          >
+            <span className="material-symbols-outlined text-lg">quiz</span>
+            Test de repaso
+          </button>
+          <button
+            type="button"
+            onClick={() => onStudy(topic)}
+            disabled={studyingTopicId !== null}
+            className="signature-gradient text-on-primary font-bold px-8 py-3 rounded-xl active:scale-95 transition-all hover:scale-[1.03] disabled:opacity-60 disabled:cursor-not-allowed disabled:transform-none"
+          >
+            {studyingTopicId === topic.topic_id ? 'Estudiando' : 'Estudiar'}
+          </button>
+        </div>
       </div>
       <div className="px-6 pb-5">
         <ForgettingCurve topicId={topic.topic_id} collapsible compact />
       </div>
       </div>
+      {reviewOpen && <ReviewTestModal topic={topic} onClose={() => setReviewOpen(false)} />}
     </div>
   )
 }
