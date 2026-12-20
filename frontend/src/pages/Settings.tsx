@@ -1,6 +1,6 @@
 import { withBase } from '../basePath'
 import { useState } from 'react'
-import { useAuth } from '../context/AuthContext'
+import { useAuth } from '../context/auth'
 import { changePassword, resetAllData } from '../services/profile'
 import { usePreferences, useUpdatePreference } from '../hooks/usePreferences'
 import { useTopics } from '../hooks/useTopics'

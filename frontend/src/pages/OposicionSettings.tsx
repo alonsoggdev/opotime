@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { useAuth } from '../context/AuthContext'
+import { useAuth } from '../context/auth'
 import { useExams, useStartNewProcess, useUpdateProcess } from '../hooks/useExams'
 import {
   fetchOposiciones,

@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { useDeleteOppyNote, useMarkOppyNotesRead, useOppy, useTestInsights } from '../hooks/useOppy'
 import { chatWithOppy } from '../services/oppy'
 import type { ChatMessage, OppyNote } from '../services/oppy'
-import { navigate, usePathname } from '../router'
+import { navigate, usePathname } from '../navigation'
 import { openTestInApp, practiceTopics } from '../utils/practice'
 
 // Oppy: la mascota de OpoTime que guía el estudio.

@@ -21,7 +21,9 @@ declare global {
 export function GoogleSignInButton({ onCredential, text = 'continue_with' }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const callbackRef = useRef(onCredential)
-  callbackRef.current = onCredential
+  useEffect(() => {
+    callbackRef.current = onCredential
+  }, [onCredential])
 
   useEffect(() => {
     function init() {

@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { GoogleSignInButton } from '../components/GoogleSignInButton'
-import { useAuth } from '../context/AuthContext'
-import { navigate } from '../router'
+import { useAuth } from '../context/auth'
+import { navigate } from '../navigation'
 import { assetUrl } from '../basePath'
 
 export function Register() {

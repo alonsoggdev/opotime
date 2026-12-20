@@ -1,5 +1,5 @@
-import { useAuth } from '../context/AuthContext'
-import { navigate } from '../router'
+import { useAuth } from '../context/auth'
+import { navigate } from '../navigation'
 
 const features = [
   'Algoritmo de repaso inteligente',

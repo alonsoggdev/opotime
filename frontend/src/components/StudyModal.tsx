@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { usePreferences, useUpdatePreference } from '../hooks/usePreferences'
 import type { UserTopic } from '../types'
 
@@ -12,13 +12,9 @@ interface Props {
 export function StudyModal({ topic, onStart, onClose, isStarting }: Props) {
   const { data: prefs } = usePreferences()
   const { mutate: updatePref } = useUpdatePreference()
-  const [pomodoro, setPomodoro] = useState(false)
-
-  useEffect(() => {
-    if (prefs !== undefined) {
-      setPomodoro(prefs.pomodoro_enabled === '1')
-    }
-  }, [prefs])
+  // Lo que diga la preferencia guardada, salvo que lo cambie aquí
+  const [pomodoroChoice, setPomodoro] = useState<boolean | null>(null)
+  const pomodoro = pomodoroChoice ?? prefs?.pomodoro_enabled === '1'
 
   function handleTogglePomodoro(value: boolean) {
     setPomodoro(value)

@@ -11,7 +11,7 @@ import { Countdown } from './MockExams'
 import { ExamSelector } from '../components/ExamSelector'
 import { OppyTestCard } from '../components/Oppy'
 import { blocksFromTopics, hasTest, parseDistribution, penaltyLabel, toNumber } from '../utils/examFormat'
-import { navigate } from '../router'
+import { navigate } from '../navigation'
 import { PASS_SCORE } from '../utils/scoreScale'
 import type { AccuracyStat, TestAttempt, TestBlockGroup, TestDetail, TestMode, TestQuestion, TestStats, UserTopic } from '../types'
 
