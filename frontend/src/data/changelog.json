@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.6",
+    "date": "Diciembre 2026",
+    "description": "Tu Claude o ChatGPT conectado ya puede leer tus apuntes de cada tema y de los anexos: pídele que te haga preguntas tipo test sobre ellos (y las añada a tu banco), resúmenes o esquemas, o que los corrija y complete; lo que no toque se queda exactamente igual. En «Apuntes», el índice lateral marca ahora el título que estás leyendo mientras haces scroll. Y en «Hoy», la ventana del test de repaso de cada tema ya no parpadea."
+  },
+  {
     "version": "2.5",
     "date": "Diciembre 2026",
     "description": "Nuevo «Calendario»: un plan de estudio día a día desde mañana hasta la fecha de tu examen en «Mi proceso», con temas nuevos, repasos, simulacros por bloque y parciales, repaso de fallos, casos prácticos y descansos. Se reajusta solo si vas adelantado o te retrasas, respeta los días que edites a mano y los temas del día aparecen también en «Hoy». Tu Claude o ChatGPT conectado también puede consultarlo y modificarlo."
