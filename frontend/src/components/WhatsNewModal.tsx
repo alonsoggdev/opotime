@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import changelog from '../data/changelog.json'
 import { usePreferences, useUpdatePreference } from '../hooks/usePreferences'
 
@@ -7,18 +7,11 @@ const LATEST = changelog[0]
 export function WhatsNewModal() {
   const { data: preferences, isLoading } = usePreferences()
   const { mutate: updatePref } = useUpdatePreference()
-  const [open, setOpen] = useState(false)
-
-  useEffect(() => {
-    if (isLoading || !preferences) return
-    const seen = preferences.last_seen_version
-    if (seen !== LATEST.version) {
-      setOpen(true)
-    }
-  }, [isLoading, preferences])
+  const [dismissed, setDismissed] = useState(false)
+  const open = !dismissed && !isLoading && preferences !== undefined && preferences.last_seen_version !== LATEST.version
 
   function dismiss() {
-    setOpen(false)
+    setDismissed(true)
     updatePref({ key: 'last_seen_version', value: LATEST.version })
   }
 

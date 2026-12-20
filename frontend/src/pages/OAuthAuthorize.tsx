@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { fetchOAuthConsent, submitOAuthConsent } from '../services/oppy'
 import { OppyAvatar } from '../components/Oppy'
-import { useAuth } from '../context/AuthContext'
+import { useAuth } from '../context/auth'
 
 // Pantalla de consentimiento: el asistente de IA del usuario (Claude, ChatGPT…) pide conectarse
 // al MCP de OpoTime. Llega aquí desde /oauth/authorize del backend, ya con la sesión iniciada.

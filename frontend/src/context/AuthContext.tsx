@@ -1,29 +1,38 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { clearStoredToken, getStoredToken, storeToken } from '../services/api'
 import { googleAuth as googleAuthRequest, login as loginRequest, logout as logoutRequest, me as meRequest, register as registerRequest } from '../services/auth'
 import type { LoginCredentials } from '../services/auth'
 import type { AccessState, User } from '../types'
-
-interface AuthContextValue {
-  token: string | null
-  user: User | null
-  access: AccessState | null
-  loading: boolean
-  login: (credentials: LoginCredentials) => Promise<AccessState>
-  loginWithGoogle: (credential: string, remember?: boolean) => Promise<AccessState>
-  register: (credentials: { email: string; password: string }) => Promise<void>
-  logout: () => Promise<void>
-  refreshSession: () => Promise<void>
-}
-
-const AuthContext = createContext<AuthContextValue | null>(null)
+import { AuthContext } from './auth'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(() => getStoredToken())
   const [user, setUser] = useState<User | null>(null)
   const [access, setAccess] = useState<AccessState | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => getStoredToken() !== null)
+
+  // Comprueba el token guardado con /me. Sin token no hay nada que comprobar: el estado inicial ya es
+  // "sin sesión" (y loading arranca en false).
+  function loadSession(storedToken: string, isCurrent: () => boolean = () => true): Promise<void> {
+    return meRequest()
+      .then((response) => {
+        if (!isCurrent()) return
+        setToken(storedToken)
+        setUser(response.user)
+        setAccess(response.access)
+      })
+      .catch(() => {
+        if (!isCurrent()) return
+        clearStoredToken()
+        setToken(null)
+        setUser(null)
+        setAccess(null)
+      })
+      .finally(() => {
+        if (isCurrent()) setLoading(false)
+      })
+  }
 
   async function refreshSession() {
     const storedToken = getStoredToken()
@@ -36,23 +45,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return
     }
 
-    try {
-      const response = await meRequest()
-      setToken(storedToken)
-      setUser(response.user)
-      setAccess(response.access)
-    } catch {
-      clearStoredToken()
-      setToken(null)
-      setUser(null)
-      setAccess(null)
-    } finally {
-      setLoading(false)
-    }
+    await loadSession(storedToken)
   }
 
   useEffect(() => {
-    void refreshSession()
+    const storedToken = getStoredToken()
+    if (!storedToken) return
+    let current = true
+    void loadSession(storedToken, () => current)
+    return () => { current = false }
   }, [])
 
   async function login(credentials: LoginCredentials) {
@@ -105,14 +106,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       {children}
     </AuthContext.Provider>
   )
-}
-
-export function useAuth() {
-  const context = useContext(AuthContext)
-
-  if (!context) {
-    throw new Error('useAuth must be used within AuthProvider')
-  }
-
-  return context
 }

@@ -11,7 +11,7 @@ export type ParseResult =
 
 // Inicio de tema numerado, con o sin viñeta/espacios delante.
 // Cubre: "- Tema 1. ", "Tema 3. ", "1. ", "- - Tema 91. ", "1) ", "1: ", etc.
-const TOPIC_START_RE = /^[-•*·▪▸\s]*(?:tema\s+)?(\d+)[\s.):—–\-]+\s*/i
+const TOPIC_START_RE = /^[-•*·▪▸\s]*(?:tema\s+)?(\d+)[\s.):—–-]+\s*/i
 
 // Viñeta pura sin numeración: "- Título", "• Título"
 const PURE_BULLET_RE = /^[-•*·▪▸]\s+/

@@ -27,12 +27,16 @@ export function BlockSelect({ value, onChange, placeholder = 'Bloque (opcional)'
   const shownName = selected?.name ?? (fallbackName || null)
   const displayValue = open ? query : (selected?.name ?? '')
 
+  // Al abrir, la búsqueda empieza con el bloque elegido (seleccionado para escribir encima)
+  function openMenu() {
+    if (open) return
+    setQuery(shownName ?? '')
+    setOpen(true)
+  }
+
   useEffect(() => {
-    if (open) {
-      setQuery(shownName ?? '')
-      setTimeout(() => inputRef.current?.select(), 0)
-    }
-  }, [open, shownName])
+    if (open) setTimeout(() => inputRef.current?.select(), 0)
+  }, [open])
 
   // Close on outside click
   useEffect(() => {
@@ -84,7 +88,7 @@ export function BlockSelect({ value, onChange, placeholder = 'Bloque (opcional)'
     <div ref={containerRef} className={`relative ${className}`}>
       <div
         className={`${inputCls} flex items-center gap-2 cursor-text`}
-        onClick={() => { if (!open) setOpen(true) }}
+        onClick={openMenu}
       >
         {shownName && !open && (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold shrink-0">
@@ -97,7 +101,7 @@ export function BlockSelect({ value, onChange, placeholder = 'Bloque (opcional)'
           type="text"
           value={displayValue}
           onChange={(e) => { setQuery(e.target.value); if (!open) setOpen(true) }}
-          onFocus={() => setOpen(true)}
+          onFocus={openMenu}
           onKeyDown={(e) => {
             if (e.key === 'Escape') { setOpen(false); setQuery('') }
             if (e.key === 'Enter' && showCreate) { e.preventDefault(); handleCreate() }

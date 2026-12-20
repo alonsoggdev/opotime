@@ -10,9 +10,9 @@ import {
 import type { ExamFormatValue } from '../utils/examFormat'
 import { useStartSession, useCreateReview } from '../hooks/useStudySession'
 import { usePreferences, useUpdatePreference } from '../hooks/usePreferences'
-import { calcSuccessProb } from './MockExams'
+import { calcSuccessProb } from '../utils/successProb'
 import { useAppStore } from '../store/appStore'
-import { useAuth } from '../context/AuthContext'
+import { useAuth } from '../context/auth'
 import { StudyModal } from '../components/StudyModal'
 import { ReviewTestModal } from '../components/ReviewTestModal'
 import { StudyHeatmap } from '../components/StudyHeatmap'
@@ -22,7 +22,7 @@ import { formatScoreValue, scoreLevel } from '../utils/scoreScale'
 import { parseTopicList } from '../utils/parseTopicList'
 import type { ParsedTopic } from '../utils/parseTopicList'
 import type { Exam, UserTopic } from '../types'
-import { navigate } from '../router'
+import { navigate } from '../navigation'
 import { startSession as startSessionApi } from '../services/studySessions'
 import { createReview as createReviewApi } from '../services/topicReviews'
 import { buildDemoTopics } from '../data/demoTopics'
@@ -1809,6 +1809,9 @@ export function Dashboard() {
     return merged
   }, [calendarDay, prefsData, topicsData, updatePref])
 
+  // Paso inicial (y plan del día guardado), una sola vez, cuando han llegado del servidor los temas, las pruebas,
+  // las preferencias y el calendario. Es un efecto a propósito: withCalendarTopics guarda preferencias.
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (step !== null) return
     if (topicsData === undefined || examsData === undefined || prefsData === undefined || !calendarFetched) {
@@ -1844,6 +1847,9 @@ export function Dashboard() {
     }
   }, [topicsData, examsData, prefsData, topicsError, examsError, step, calendarFetched, withCalendarTopics])
 
+  // Al llegar a "done" sin plan para hoy, se calcula y se guarda. Va en un efecto (y no en goToDone) para usar
+  // las preferencias ya actualizadas: al elegir "estudiar por bloques", goToDone se llama desde el onSuccess
+  // del guardado con las preferencias de antes.
   useEffect(() => {
     if (step === 'done' && topicsData && frozenPlanIds === null) {
       const today = new Date().toISOString().slice(0, 10)
@@ -1853,6 +1859,7 @@ export function Dashboard() {
       setFrozenPlanIds(withCalendarTopics(sorted, today))
     }
   }, [step, topicsData, examsData, dailyGoal, frozenPlanIds, updatePref, studyByBlocks, withCalendarTopics])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   function handleProgressDone() {
     updatePref({ key: 'initial_progress_done', value: '1' })

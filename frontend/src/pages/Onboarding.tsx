@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useAuth } from '../context/AuthContext'
-import { navigate } from '../router'
+import { useAuth } from '../context/auth'
+import { navigate } from '../navigation'
 import {
   fetchOposiciones,
   searchOposiciones,

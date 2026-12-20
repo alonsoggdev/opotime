@@ -1,6 +1,6 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
-import { useAuth } from './context/AuthContext'
-import { stripBase, withBase } from './basePath'
+import { Suspense, lazy, useEffect } from 'react'
+import { useAuth } from './context/auth'
+import { navigate, usePathname } from './navigation'
 import { AppShell } from './components/AppShell'
 import { Dashboard } from './pages/Dashboard'
 import { Topics } from './pages/Topics'
@@ -19,30 +19,6 @@ import { OAuthAuthorize } from './pages/OAuthAuthorize'
 
 // El editor de apuntes pesa bastante: solo se descarga al abrir la pestaña
 const Notes = lazy(() => import('./pages/Notes').then((m) => ({ default: m.Notes })))
-
-export function navigate(path: string) {
-  const target = withBase(path)
-
-  if (window.location.pathname === target) {
-    return
-  }
-
-  window.history.pushState({}, '', target)
-  window.dispatchEvent(new PopStateEvent('popstate'))
-}
-
-export function usePathname() {
-  const [pathname, setPathname] = useState(stripBase(window.location.pathname))
-
-  useEffect(() => {
-    const handler = () => setPathname(stripBase(window.location.pathname))
-
-    window.addEventListener('popstate', handler)
-    return () => window.removeEventListener('popstate', handler)
-  }, [])
-
-  return pathname
-}
 
 // Página a la que volver tras iniciar sesión (p. ej. la aprobación de un asistente de IA)
 const AFTER_LOGIN_KEY = 'after_login_path'

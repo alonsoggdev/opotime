@@ -6,7 +6,7 @@ import { ExamSelector } from '../components/ExamSelector'
 import { useExams } from '../hooks/useExams'
 import type { Exam, NoteSummary, TopicImportance, UserTopic } from '../types'
 import { useNotesSummary } from '../hooks/useNotes'
-import { navigate } from '../router'
+import { navigate } from '../navigation'
 import { IMPORTANCE_NOTE, IMPORTANCE_OPTIONS, importanceOf, importanceRank } from '../utils/importance'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -765,7 +765,7 @@ export function Topics() {
   const { data: examsData } = useExams()
   const exams = useMemo(() => examsData?.exams ?? [], [examsData])
 
-  const topics = data?.topics ?? []
+  const topics = useMemo(() => data?.topics ?? [], [data])
   const { data: notesSummary } = useNotesSummary()
   const noteByTopic = useMemo(() => new Map((notesSummary ?? []).map((n) => [n.topic_id, n])), [notesSummary])
 
