@@ -160,7 +160,7 @@ function McpSection() {
   )
 }
 
-// Qué puede hacer el asistente conectado: importar preguntas de otra web y preparar tests
+// Qué puede hacer el asistente conectado: importar preguntas de otra web, preparar tests y trabajar con los apuntes
 function AssistantUsesSection() {
   const [client, setClient] = useState<'claude' | 'chatgpt'>('claude')
 
@@ -168,7 +168,7 @@ function AssistantUsesSection() {
     <div className="space-y-3 pt-2 border-t border-outline-variant/30">
       <div className="pt-4">
         <h3 className="font-semibold text-on-surface">Qué puedes pedirle a tu asistente</h3>
-        <p className="text-sm text-on-surface-variant">Con OpoTime conectado, tu Claude o ChatGPT puede añadir preguntas a tu banco y prepararte tests.</p>
+        <p className="text-sm text-on-surface-variant">Con OpoTime conectado, tu Claude o ChatGPT puede añadir preguntas a tu banco, prepararte tests y trabajar con tus apuntes.</p>
       </div>
 
       <div className="space-y-2">
@@ -219,6 +219,16 @@ function AssistantUsesSection() {
           El test te aparece en Tests y Oppy te avisa con un botón para empezarlo.
         </p>
         <CopyField value="Prepárame en OpoTime un test de 40 preguntas de los temas 3 y 5 y del bloque II, con 35 minutos." label="Copiar ejemplo" wrap />
+      </div>
+
+      <div className="space-y-2">
+        <p className="text-sm font-semibold text-on-surface">Trabajar con tus apuntes</p>
+        <p className="text-sm text-on-surface-variant">
+          Puede leer los apuntes de cualquier tema (y sus anexos) para hacerte preguntas, resúmenes o esquemas, y también
+          corregirlos o completarlos. Los cambios aparecen en Apuntes y lo que no toque se queda exactamente igual.
+        </p>
+        <CopyField value="Lee mis apuntes del tema 3 de OpoTime y genera 20 preguntas tipo test sobre ellos; añádelas a mi banco en ese tema." label="Copiar ejemplo" wrap />
+        <CopyField value="Repasa mis apuntes del tema 5 de OpoTime, corrige los errores que veas y añade al final un esquema de la sección «Competencias»." label="Copiar ejemplo" wrap />
       </div>
     </div>
   )

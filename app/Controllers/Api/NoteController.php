@@ -40,13 +40,14 @@ class NoteController extends BaseController
         }
 
         $term    = mb_substr($term, 0, 100);
+        $service = new NoteService();
         $results = [];
         foreach ((new TopicNoteModel())->search($userId, $term) as $row) {
             $results[] = [
                 'kind'       => 'topic',
                 'id'         => (int) $row['topic_id'],
                 'topic_id'   => (int) $row['topic_id'],
-                'snippet'    => $this->snippet((string) $row['content_text'], $term),
+                'snippet'    => $service->snippet((string) $row['content_text'], $term),
                 'updated_at' => $row['updated_at'],
             ];
         }
@@ -55,7 +56,7 @@ class NoteController extends BaseController
                 'kind'       => 'annex',
                 'id'         => (int) $row['id'],
                 'topic_id'   => null,
-                'snippet'    => $this->snippet((string) $row['content_text'], $term) ?: (string) $row['title'],
+                'snippet'    => $service->snippet((string) $row['content_text'], $term) ?: (string) $row['title'],
                 'updated_at' => $row['updated_at'],
             ];
         }
@@ -131,22 +132,6 @@ class NoteController extends BaseController
         $result = (new NoteService())->addFailures($userId, $data['question_ids'], $testId);
 
         return is_string($result) ? $this->fail($result) : $this->respond($result);
-    }
-
-    // Fragmento de texto alrededor de la primera aparición del término
-    private function snippet(string $text, string $term): string
-    {
-        $text = trim((string) preg_replace('/\s+/u', ' ', $text));
-        $pos  = mb_stripos($text, $term);
-
-        if ($pos === false) {
-            return mb_substr($text, 0, 120);
-        }
-
-        $start   = max(0, $pos - 50);
-        $snippet = mb_substr($text, $start, 140);
-
-        return ($start > 0 ? '…' : '') . $snippet . (mb_strlen($text) > $start + 140 ? '…' : '');
     }
 
     private function payload(): array

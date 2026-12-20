@@ -14,8 +14,8 @@ use App\Services\StudyPlanService;
 // Servidor MCP (Model Context Protocol) de OpoTime, transporte "Streamable HTTP" sin SSE:
 // cada POST lleva un mensaje JSON-RPC 2.0 (o un lote) y se responde con JSON.
 //
-// Herramientas: solo leen los datos de estudio del usuario autenticado, salvo send_oppy_message,
-// que deja un mensaje para que Oppy lo muestre en la app.
+// Herramientas: leen los datos de estudio del usuario autenticado; las de escritura dejan mensajes de
+// Oppy, preparan tests, añaden preguntas, ajustan el calendario o modifican los apuntes (NoteTools).
 class McpServer
 {
     public const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -85,7 +85,9 @@ class McpServer
                 . 'Oppy, la mascota de la app, se la muestre. Puedes prepararle simulacros con create_practice_test '
                 . 'y añadir a su banco preguntas que leas de otras webs con add_questions. Su calendario de estudio '
                 . '(qué toca cada día hasta el examen) está en get_calendar_plan y get_calendar_day; ajústalo con '
-                . 'update_calendar_day, set_block_pace y add_calendar_exception. Responde en español.',
+                . 'update_calendar_day, set_block_pace y add_calendar_exception. Sus apuntes de cada tema se listan con '
+                . 'list_notes, se leen en Markdown con get_notes (por ejemplo, para generar preguntas sobre ellos y '
+                . 'añadirlas con add_questions) y se modifican con update_notes. Responde en español.',
         ];
     }
 
@@ -247,6 +249,7 @@ class McpServer
                 'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => true, 'openWorldHint' => false],
             ],
             ...$this->calendarTools(),
+            ...NoteTools::definitions(),
         ];
     }
 
@@ -408,6 +411,7 @@ class McpServer
                 array_key_exists('topics_per_day', $args),
             ),
             'add_calendar_exception'    => $this->calendarException($args),
+            'list_notes', 'get_notes', 'search_notes', 'update_notes' => (new NoteTools($this->userId))->call($name, $args),
             default                     => throw new \InvalidArgumentException("Unknown tool: {$name}"),
         };
 

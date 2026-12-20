@@ -219,6 +219,22 @@ class NoteService
         }
     }
 
+    // Fragmento de texto alrededor de la primera aparición del término
+    public function snippet(string $text, string $term): string
+    {
+        $text = trim((string) preg_replace('/\s+/u', ' ', $text));
+        $pos  = mb_stripos($text, $term);
+
+        if ($pos === false) {
+            return mb_substr($text, 0, 120);
+        }
+
+        $start   = max(0, $pos - 50);
+        $snippet = mb_substr($text, $start, 140);
+
+        return ($start > 0 ? '…' : '') . $snippet . (mb_strlen($text) > $start + 140 ? '…' : '');
+    }
+
     public function wordCount(string $text): int
     {
         return (int) preg_match_all('/[\p{L}\p{N}]+/u', $text);

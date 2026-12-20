@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useExams } from '../hooks/useExams'
 import { useAvailableQuestions, useCreateTest } from '../hooks/useTests'
 import { hasTest, toNumber } from '../utils/examFormat'
@@ -72,7 +73,10 @@ export function ReviewTestModal({ topic, onClose }: { topic: UserTopic; onClose:
     )
   }
 
-  return (
+  // En un portal sobre <body>: la tarjeta del tema que lo abre se desplaza con transform al pasar el ratón,
+  // y un transform en un antepasado convierte "fixed" en relativo a la tarjeta (el modal se encogía y
+  // parpadeaba sin dejar pulsar nada). Así, además, los clics y teclas no suben por la tarjeta.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Test de repaso">
       <div className="absolute inset-0 bg-on-surface/30 backdrop-blur-sm" onClick={() => { if (!isPending) onClose() }} />
 
@@ -189,6 +193,7 @@ export function ReviewTestModal({ topic, onClose }: { topic: UserTopic; onClose:
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
