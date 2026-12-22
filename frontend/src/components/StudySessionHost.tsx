@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useAppStore } from '../store/appStore'
-import { useCreateReview } from '../hooks/useStudySession'
+import { useCreateReview, useEndSession } from '../hooks/useStudySession'
+import { useCreateSessionTest, useDailySession } from '../hooks/useDailySession'
+import { openTestInApp } from '../utils/practice'
 import { StudyTimer } from './StudyTimer'
 import { RatingModal } from './RatingModal'
 import { FocusTimer } from './FocusTimer'
@@ -12,6 +14,9 @@ export function StudySessionHost() {
   const { activeSession, clearActiveSession } = useAppStore()
   const [rating, setRating] = useState(false)
   const { mutate: createReview, isPending } = useCreateReview()
+  const { data: today } = useDailySession(activeSession !== null)
+  const createTest = useCreateSessionTest()
+  const endSession = useEndSession()
   // Minutos de la última sesión de hoy guardada, para confirmarlo
   const [savedMinutes, setSavedMinutes] = useState<number | null>(null)
 
@@ -32,7 +37,26 @@ export function StudySessionHost() {
   if (activeSession.daily) {
     return <FocusTimer key={activeSession.sessionId} session={activeSession} onEnd={(minutes) => { clearActiveSession(); setSavedMinutes(minutes) }} />
   }
-  const topicId = activeSession.topicId
+  const { topicId, sessionId: currentId } = activeSession
+  // Con preguntas, la nota sale de su test; solo se pone a mano si no las tiene
+  const hasTest = today !== undefined
+    && [...today.new_topics, ...today.extra_topics].some((t) => t.topic_id === Number(topicId) && !t.self_rated)
+
+  function handleFinish() {
+    if (!hasTest) {
+      setRating(true)
+      return
+    }
+    createTest.mutate({ topicId: Number(topicId) }, {
+      onSuccess: (test) => endSession.mutate(currentId, {
+        onSuccess: ({ session: saved }) => {
+          clearActiveSession()
+          setSavedMinutes(Number(saved.duration_minutes ?? 0))
+          openTestInApp(test.test_id)
+        },
+      }),
+    })
+  }
 
   function handleSubmit(score: number, sessionId: number) {
     createReview(
@@ -52,7 +76,10 @@ export function StudySessionHost() {
       <StudyTimer
         session={activeSession}
         isPaused={rating}
-        onFinish={() => setRating(true)}
+        hasTest={hasTest}
+        isFinishing={createTest.isPending || endSession.isPending}
+        error={createTest.error ?? endSession.error}
+        onFinish={handleFinish}
         onDiscard={() => { clearActiveSession(); setSavedMinutes(null); setRating(false) }}
       />
       {rating && (

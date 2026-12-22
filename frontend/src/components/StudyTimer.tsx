@@ -5,11 +5,15 @@ import { SessionClock } from './SessionClock'
 interface Props {
   session: TopicStudySession
   isPaused: boolean
+  // Al terminar se hace el test del tema, que le pone la nota
+  hasTest: boolean
+  isFinishing: boolean
+  error: Error | null
   onFinish: () => void
   onDiscard: () => void
 }
 
-export function StudyTimer({ session, isPaused, onFinish, onDiscard }: Props) {
+export function StudyTimer({ session, isPaused, hasTest, isFinishing, error, onFinish, onDiscard }: Props) {
   const clock = useSessionClock(session, isPaused)
   const { isBreak, isLongBreak, banner, skipBreak } = clock
 
@@ -70,11 +74,13 @@ export function StudyTimer({ session, isPaused, onFinish, onDiscard }: Props) {
             <button
               type="button"
               onClick={onFinish}
-              className="w-full py-2.5 rounded-xl font-bold text-sm border-2 border-primary text-primary hover:bg-primary/5 transition-all active:scale-95 flex items-center justify-center gap-1.5"
+              disabled={isFinishing}
+              className="w-full py-2.5 rounded-xl font-bold text-sm border-2 border-primary text-primary hover:bg-primary/5 transition-all active:scale-95 disabled:opacity-60 flex items-center justify-center gap-1.5"
             >
               <span className="material-symbols-outlined text-base">stop_circle</span>
-              Terminar estudio
+              {isFinishing ? 'Preparando…' : hasTest ? 'Terminar y hacer el test' : 'Terminar estudio'}
             </button>
+            {error && <p role="alert" className="text-xs text-error">{error.message}</p>}
           </div>
         </div>
       </div>

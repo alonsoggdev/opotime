@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { DailyStudySession } from '../store/appStore'
 import { useAppStore } from '../store/appStore'
 import { useCreateSessionTest, useDailySession } from '../hooks/useDailySession'
@@ -7,7 +7,7 @@ import { useCreateReview, useEndSession } from '../hooks/useStudySession'
 import { formatCountdown, formatElapsed, useSessionClock } from '../hooks/useSessionClock'
 import { navigate, usePathname } from '../navigation'
 import { formatMinutes } from '../utils/examFormat'
-import { focusStages } from '../utils/focusStages'
+import { focusBlock, focusStages, isBlockDone } from '../utils/focusStages'
 import type { FocusStage } from '../utils/focusStages'
 import { openTestInApp } from '../utils/practice'
 import { SessionClock } from './SessionClock'
@@ -35,13 +35,25 @@ export function FocusTimer({ session, onEnd }: { session: DailyStudySession; onE
   const compact = folding?.path === pathname ? folding.compact : WORK_PATHS.includes(pathname)
 
   const clock = useSessionClock(session, rating)
-  const { elapsed, pomodoro, isBreak, banner, skipBreak } = clock
+  const { elapsed, pomodoro, isBreak, banner, skipBreak, startBreak } = clock
 
   // Se quedó abierta de otro día: ya no hay tareas que seguir, solo guardar el tiempo o descartarla
   const stale = today !== undefined && today.date !== session.daily.date
   const stages = today && !stale ? focusStages(today, session.daily.done) : []
   const stage: FocusStage | undefined = stages[0]
   const complete = today !== undefined && !stale && stage === undefined
+
+  // Al terminar un bloque (el repaso, un tema con su test…) antes de que acabe el periodo de trabajo, toca descansar
+  const previous = useRef<{ key: string; block: string } | null>(null)
+  const skippedKey = useRef<string | null>(null)
+  useEffect(() => {
+    if (!today) return
+    const last = previous.current
+    previous.current = stage ? { key: stage.key, block: focusBlock(today, stage) } : null
+    if (last && previous.current && last.block !== previous.current.block
+      && last.key !== skippedKey.current && isBlockDone(today, last.block, session.daily.done)) startBreak()
+  }, [stage?.key]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const starting = createTest.isPending || createDayTest.isPending
   const error = createTest.error ?? createDayTest.error ?? createReview.error ?? endSession.error ?? loadError
 
@@ -79,15 +91,17 @@ export function FocusTimer({ session, onEnd }: { session: DailyStudySession; onE
     switch (stage.kind) {
       case 'review':
       case 'closing':
+      case 'topic_test':
       case 'day_test': {
         const { kind, openTestId } = stage
+        const target = stage.kind === 'topic_test' ? { topicId: stage.topicId } : stage.kind === 'review' ? 'review' : 'closing'
         if (openTestId !== null) {
           return pathname === '/tests' ? null : { label: 'Continuar test', run: () => openTestInApp(openTestId) }
         }
         const onSuccess = (test: { test_id: number }) => openTestInApp(test.test_id)
         return {
           label: kind === 'review' ? 'Empezar repaso' : 'Hacer el test',
-          run: () => kind === 'day_test' ? createDayTest.mutate(session.daily.date, { onSuccess }) : createTest.mutate(kind, { onSuccess }),
+          run: () => kind === 'day_test' ? createDayTest.mutate(session.daily.date, { onSuccess }) : createTest.mutate(target, { onSuccess }),
         }
       }
       case 'practice':
@@ -135,7 +149,9 @@ export function FocusTimer({ session, onEnd }: { session: DailyStudySession; onE
                 <p className="text-[11px] font-bold text-on-surface-variant truncate">{isBreak ? pomodoro?.phase.label : heading}</p>
                 <p className="text-xs font-semibold text-on-surface truncate">{title}</p>
               </div>
-              {actionButton}
+              {isBreak
+                ? <button type="button" onClick={skipBreak} className="shrink-0 px-3 py-2 rounded-xl border-2 border-tertiary text-tertiary text-xs font-bold hover:bg-tertiary/5 active:scale-95 transition-all">Saltar descanso</button>
+                : actionButton}
               <button
                 type="button"
                 onClick={() => setFolding({ path: pathname, compact: false })}
@@ -182,7 +198,7 @@ export function FocusTimer({ session, onEnd }: { session: DailyStudySession; onE
                 {!complete && !stale && (
                   <div className="flex justify-between pt-1 text-xs font-semibold text-on-surface-variant">
                     {stage
-                      ? <button type="button" onClick={() => finishDailyStage(stage.key)} className="hover:text-on-surface hover:underline">Saltar esta tarea</button>
+                      ? <button type="button" onClick={() => { skippedKey.current = stage.key; finishDailyStage(stage.key) }} className="hover:text-on-surface hover:underline">Saltar esta tarea</button>
                       : <span />}
                     <button type="button" onClick={finish} disabled={busy} className="hover:text-on-surface hover:underline disabled:opacity-60">Terminar sesión</button>
                   </div>

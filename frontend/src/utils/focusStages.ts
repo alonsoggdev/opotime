@@ -10,14 +10,22 @@ export type FocusStage = {
   minutes: number | null
 } & (
   | { kind: 'review' | 'closing' | 'day_test'; openTestId: number | null }
+  // Test del tema que se acaba de estudiar, si hoy hay varios
+  | { kind: 'topic_test'; topicId: number; openTestId: number | null }
   | { kind: 'practice' }
   // rate: sin preguntas para un test, así que al terminar hay que ponerse nota
   | { kind: 'topic'; topic: SessionTopic; rate: boolean }
   | { kind: 'mistakes'; testId: number }
 )
 
-function topicStage(step: 1 | 2, topic: SessionTopic, rate: boolean, minutes: number | null): FocusStage {
-  return { key: `topic-${topic.topic_id}`, step, kind: 'topic', title: `Tema ${topic.number}: ${topic.title}`, topic, rate, minutes }
+function topicStage(step: 1 | 2, topic: SessionTopic, minutes: number | null): FocusStage {
+  return { key: `topic-${topic.topic_id}`, step, kind: 'topic', title: `Tema ${topic.number}: ${topic.title}`, topic, rate: topic.self_rated, minutes }
+}
+
+// De qué test son unos fallos, si ayuda a distinguirlo
+export function mistakesOrigin(test: DailySession['mistakes']['tests'][number]): string {
+  if (test.mode === 'daily') return ' del repaso'
+  return test.topic_number === null ? '' : ` del tema ${test.topic_number}`
 }
 
 export function focusStages(session: DailySession, done: string[]): FocusStage[] {
@@ -28,7 +36,7 @@ export function focusStages(session: DailySession, done: string[]): FocusStage[]
     stages.push({ key: 'review', step: 1, kind: 'review', title: 'Repaso mixto', minutes: minutes.review, openTestId: review.open_test_id })
   }
   for (const t of session.manual_reviews) {
-    if (!t.studied) stages.push(topicStage(1, t, true, null))
+    if (!t.studied) stages.push(topicStage(1, t, null))
   }
 
   if (day !== null && !session.rest && day.type !== 'nuevo' && day.status !== 'done' && day.status !== 'skipped') {
@@ -39,13 +47,16 @@ export function focusStages(session: DailySession, done: string[]): FocusStage[]
     }
   }
   const fresh = session.new_topics.filter((t) => !t.studied)
-  for (const t of fresh) {
-    const perTopic = minutes.new_topics === null ? null : Math.round(minutes.new_topics / fresh.length)
-    // Con preguntas, su nota sale del test de cierre
-    stages.push(topicStage(2, t, t.available_questions === 0, perTopic))
-  }
-  for (const t of session.extra_topics) {
-    if (!t.studied) stages.push(topicStage(2, t, true, null))
+  const perTopic = minutes.new_topics === null || fresh.length === 0 ? null : Math.round(minutes.new_topics / fresh.length)
+  for (const t of [...session.new_topics, ...session.extra_topics]) {
+    // Con su test ya empezado, está leído
+    if (!t.studied && t.test?.status !== 'in_progress') stages.push(topicStage(2, t, fresh.includes(t) ? perTopic : null))
+    if (t.test !== null && t.test.status !== 'done') {
+      stages.push({
+        key: `test-${t.topic_id}`, step: 2, kind: 'topic_test', title: `Test del tema ${t.number}: ${t.title}`,
+        topicId: t.topic_id, minutes: t.test.minutes, openTestId: t.test.open_test_id,
+      })
+    }
   }
 
   if (closing !== null && closing.status !== 'done') {
@@ -54,9 +65,37 @@ export function focusStages(session: DailySession, done: string[]): FocusStage[]
   for (const t of session.mistakes.tests) {
     stages.push({
       key: `mistakes-${t.test_id}`, step: 3, kind: 'mistakes', testId: t.test_id, minutes: null,
-      title: `Revisar ${t.count} ${t.count === 1 ? 'fallo' : 'fallos'}${t.mode === 'daily' ? ' del repaso' : ''}`,
+      title: `Revisar ${t.count} ${t.count === 1 ? 'fallo' : 'fallos'}${mistakesOrigin(t)}`,
     })
   }
 
   return stages.filter((s) => !done.includes(s.key))
+}
+
+// Bloque de trabajo al que pertenece una tarea. Entre un tema y su test no se descansa; entre bloques, sí.
+export function focusBlock(session: DailySession, stage: FocusStage): string {
+  switch (stage.kind) {
+    case 'topic_test':
+      return `topic-${stage.topicId}`
+    case 'topic': {
+      // Con un solo tema, su test es el de cierre
+      const { closing } = session
+      const testedInClosing = stage.step === 2 && !stage.rate && closing?.topic_ids.length === 1 && closing.topic_ids[0] === stage.topic.topic_id
+      return testedInClosing ? 'closing' : stage.key
+    }
+    case 'mistakes':
+      return 'closing'
+    default:
+      return stage.key
+  }
+}
+
+// Si el bloque se ha terminado de verdad (no saltado, ni quitado de la sesión)
+export function isBlockDone(session: DailySession, block: string, done: string[]): boolean {
+  if (block === 'review') return session.review.status === 'done'
+  if (block === 'closing') return session.closing?.status === 'done'
+  if (block === 'day') return session.calendar?.status === 'done'
+  const topic = [...session.new_topics, ...session.extra_topics].find((t) => block === `topic-${t.topic_id}`)
+  if (topic) return (topic.studied || done.includes(block)) && (topic.test === null || topic.test.status === 'done')
+  return session.manual_reviews.some((t) => block === `topic-${t.topic_id}`)
 }

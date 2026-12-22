@@ -39,10 +39,16 @@ class DailySessionController extends BaseController
         return $this->created(service('dailySession')->createReviewTest($this->userId()));
     }
 
-    // POST /api/daily-session/closing-test — crea (o reutiliza) el test de los temas nuevos de hoy
+    // POST /api/daily-session/closing-test — crea (o reutiliza) el test de cierre de los temas de hoy
     public function closingTest(): ResponseInterface
     {
         return $this->created(service('dailySession')->createClosingTest($this->userId()));
+    }
+
+    // POST /api/daily-session/topic-test — crea (o reutiliza) el test de un tema de hoy (topic_id)
+    public function topicTest(): ResponseInterface
+    {
+        return $this->created(service('dailySession')->createTopicTest($this->userId(), (int) ($this->request->getJSON(true)['topic_id'] ?? 0)));
     }
 
     private function created(array|string $result): ResponseInterface

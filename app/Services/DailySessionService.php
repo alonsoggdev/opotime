@@ -10,14 +10,18 @@ use App\Models\UserTopicModel;
 
 // Sesión de estudio de hoy: une el repaso espaciado (SM-2), las preguntas falladas y el calendario en un solo plan.
 //   1. Repaso mixto: un test con los temas que tocan, los más atrasados primero.
-//   2. Lo del día: el tema nuevo (o el test que toque en el calendario).
-//   3. Cierre: test del tema nuevo y revisión de los fallos.
+//   2. Lo del día: los temas (o el test que toque en el calendario). Si hay varios, cada uno acaba con su test.
+//   3. Cierre: test de todos los temas de hoy y revisión de los fallos.
+// La nota de cada tema sale de sus tests; solo se la pone el opositor si no hay preguntas suficientes.
 // La usan la pantalla Hoy, el email diario y el servidor MCP.
 class DailySessionService
 {
     private const DEFAULT_TOPICS_GOAL = 3;
 
     private const MAX_TOPICS = 15;
+
+    // Preguntas del test de cada tema cuando hoy hay varios
+    private const TOPIC_TEST_QUESTIONS = 10;
 
     // Días del calendario cuyo test ya repasa los temas del propio día
     private const TOPIC_TEST_TYPES = ['repaso', 'simulacro_bloque', 'repaso_bloque'];
@@ -36,8 +40,10 @@ class DailySessionService
         $open   = array_values(array_filter($daily, static fn ($a) => $a['status'] !== 'completed'))[0] ?? null;
         $done   = array_values(array_filter($daily, static fn ($a) => $a['status'] === 'completed'));
 
-        $newTopics = $this->newTopics($userId, $ctx);
-        $closing   = $this->closing($userId, $ctx, $newTopics);
+        ['new' => $newTopics, 'extra' => $extraTopics, 'closing' => $closing] = $this->topicsOfToday($userId, $ctx);
+
+        // Los hechos también cuentan: el tiempo de estudio no debe crecer al hacerlos
+        $topicTests = array_filter(array_column([...$newTopics, ...$extraTopics], 'test'));
         $questions = $review['question_count'];
         $status    = match (true) {
             $open !== null   => 'in_progress',
@@ -61,7 +67,7 @@ class DailySessionService
                 'review'     => $reviewMinutes,
                 'closing'    => $closingMinutes,
                 'new_topics' => $ctx['minutes'] !== null && ($newTopics !== [] || ($ctx['day']['type'] ?? null) === 'caso_practico')
-                    ? max(0, $ctx['minutes'] - $reviewMinutes - $closingMinutes)
+                    ? max(0, $ctx['minutes'] - $reviewMinutes - $closingMinutes - array_sum(array_column($topicTests, 'minutes')))
                     : null,
             ],
             'review'        => [
@@ -81,13 +87,14 @@ class DailySessionService
             ],
             'manual_reviews' => $manual,
             'new_topics'     => $newTopics,
-            'extra_topics'   => $this->extraTopics($userId, $ctx, $newTopics),
+            'extra_topics'   => $extraTopics,
             'closing'        => $closing,
-            'mistakes'       => $this->mistakes($userId, $today),
+            'mistakes'       => $this->mistakes($userId, $ctx),
             'done'           => ! $ctx['rest']
                 && in_array($status, ['done', 'none'], true)
                 && array_filter($manual, static fn ($t) => ! $t['studied']) === []
                 && array_filter($newTopics, static fn ($t) => ! $t['studied']) === []
+                && array_filter($topicTests, static fn ($t) => $t['status'] !== 'done') === []
                 && ($closing === null || $closing['status'] === 'done')
                 && ($dayStatus === null || in_array($dayStatus, ['done', 'skipped'], true)),
         ];
@@ -118,26 +125,61 @@ class DailySessionService
         return ['test_id' => (int) $test['id'], 'question_count' => (int) $test['question_count'], 'reused' => false];
     }
 
-    // Test de los temas nuevos de hoy: el del calendario o, sin calendario, uno equivalente
+    // Test de cierre de los temas de hoy, o el que está sin terminar
     public function createClosingTest(int $userId): array|string
     {
-        $ctx     = $this->context($userId);
-        $topics  = $this->newTopics($userId, $ctx);
-        $closing = $this->closing($userId, $ctx, $topics);
+        return $this->closingTest($userId, $this->context($userId));
+    }
+
+    // Test de un tema de hoy, para hacerlo al terminar de estudiarlo. Si es el único, es el de cierre.
+    public function createTopicTest(int $userId, int $topicId): array|string
+    {
+        $ctx    = $this->context($userId);
+        $today  = $this->topicsOfToday($userId, $ctx);
+        $topics = array_column([...$today['new'], ...$today['extra']], null, 'topic_id');
+        $topic  = $topics[$topicId] ?? null;
+        if ($topic === null) {
+            return 'Ese tema no está en la sesión de hoy';
+        }
+        if ($topic['self_rated']) {
+            return 'Ese tema no tiene preguntas suficientes para un test';
+        }
+        if ($topic['test'] === null) {
+            return $this->closingTest($userId, $ctx);
+        }
+        if ($topic['test']['open_test_id'] !== null) {
+            return ['test_id' => $topic['test']['open_test_id'], 'question_count' => $topic['test']['question_count'], 'reused' => true];
+        }
+
+        return $this->createTopicsTest($userId, $ctx['today'], [$topicId], $topic['test']['question_count']);
+    }
+
+    private function closingTest(int $userId, array $ctx): array|string
+    {
+        $closing = $this->topicsOfToday($userId, $ctx)['closing'];
         if ($closing === null) {
             return 'Los temas de hoy no tienen preguntas en tu banco';
         }
         if ($closing['open_test_id'] !== null) {
             return ['test_id' => $closing['open_test_id'], 'question_count' => $closing['question_count'], 'reused' => true];
         }
-        // El del calendario es de todos los temas del día: si alguno ya tiene test, solo falta el de los añadidos después
-        if (($ctx['day']['type'] ?? null) === 'nuevo' && ! $closing['partial']) {
-            return service('studyPlan')->createDayTest($userId, $ctx['today'], true);
+        $test = $this->createTopicsTest($userId, $ctx['today'], $closing['topic_ids'], $closing['question_count']);
+        if (($ctx['day']['type'] ?? null) === 'nuevo') {
+            service('studyPlan')->linkTest($userId, $ctx['today'], $test['test_id']);
         }
 
-        return service('tests')->createPractice($userId, [
-            'mode' => 'topics', 'topic_ids' => $closing['topic_ids'], 'question_count' => $closing['question_count'], 'balanced' => true,
-        ]);
+        return $test;
+    }
+
+    // Temas del paso 2, cada uno con su test, y el test de cierre
+    private function topicsOfToday(int $userId, array $ctx): array
+    {
+        $new     = $this->newTopics($userId, $ctx);
+        $extra   = $this->extraTopics($userId, $ctx, $new);
+        $closing = $this->closing($ctx, $new, $extra);
+        $several = count($closing['topic_ids'] ?? []) > 1;
+
+        return ['new' => $this->withTests($ctx, $new, $several), 'extra' => $this->withTests($ctx, $extra, $several), 'closing' => $closing];
     }
 
     /**
@@ -253,6 +295,8 @@ class DailySessionService
             'minutes_source' => $source,
             'question_counts' => $this->questionCounts($userId),
             'reviewed_today' => $this->reviewedToday($userId, $today),
+            // Tests por temas de hoy, sin el repaso mixto
+            'tests'          => $this->attemptsToday($userId, $today, ['topics']),
         ];
     }
 
@@ -341,6 +385,8 @@ class DailySessionService
         $excluded = $day !== null && ($type === 'nuevo' || in_array($type, self::TOPIC_TEST_TYPES, true))
             ? array_column($day['topics'], 'topic_id')
             : [];
+        // Los añadidos a mano tienen su propio test hoy
+        array_push($excluded, ...array_filter($ctx['extra'], fn ($id) => $this->hasEnoughQuestions($ctx, $id)));
 
         $topics = [];
         foreach ($ctx['due'] as $id => $t) {
@@ -470,63 +516,118 @@ class DailySessionService
         $notes  = $this->withNotes($userId, $ids);
         $result = [];
         foreach ($ids as $id) {
-            $result[] = $this->topicInfo($ctx['topics'][$id], $ctx) + ['studied' => isset($ctx['reviewed_today'][$id]), 'has_notes' => isset($notes[$id])];
+            $result[] = $this->topicInfo($ctx['topics'][$id], $ctx) + [
+                // El repaso mixto no cuenta: se ha añadido para estudiarlo
+                'studied'   => in_array('self', $ctx['reviewed_today'][$id]['sources'] ?? [], true) || $this->testedToday($ctx, $id),
+                'has_notes' => isset($notes[$id]),
+            ];
         }
 
         return $result;
     }
 
-    // Test de los temas nuevos, o null si no tienen preguntas
-    private function closing(int $userId, array $ctx, array $newTopics): ?array
+    // Test de cierre: con un solo tema es el de ese tema; con varios, uno que los mezcla todos (además del que tiene
+    // cada uno al terminar de estudiarlo). null si no hay preguntas.
+    private function closing(array $ctx, array $newTopics, array $extraTopics): ?array
     {
-        $ids = array_column(array_filter($newTopics, static fn ($t) => $t['available_questions'] > 0), 'topic_id');
+        $counted = array_filter([...$newTopics, ...$extraTopics], static fn ($t) => $t['available_questions'] > 0);
+        $ids     = array_column($counted, 'topic_id');
         if ($ids === []) {
             return null;
         }
-        $open       = null;
-        $tested     = [];
-        $unfinished = [];
-        foreach ($this->attemptsToday($userId, $ctx['today'], ['topics']) as $a) {
-            $topics = array_map('intval', array_filter(explode(',', (string) $a['topic_ids'])));
+        $open = null;
+        $done = false;
+        foreach ($ctx['tests'] as $a) {
             if ($a['status'] === 'completed') {
-                array_push($tested, ...$topics);
-            } else {
-                $unfinished[] = [$a, $topics];
-            }
-        }
-        // Los temas añadidos después de hacer el cierre tienen su propio test
-        $pending = array_values(array_diff($ids, $tested));
-        $done    = $pending === [];
-        $partial = ! $done && count($pending) < count($ids);
-        foreach ($unfinished as [$a, $topics]) {
-            // Solo vale si es de los temas de ahora: pueden haber cambiado desde que se empezó
-            if ($open === null && array_diff($topics, $pending) === [] && array_diff($pending, $topics) === []) {
+                // Un tema añadido después de hacerlo solo necesita su propio test
+                $done = $done || count(array_intersect($ids, $a['topics'])) >= min(2, count($ids));
+            } elseif ($open === null && array_diff($a['topics'], $ids) === [] && array_diff($ids, $a['topics']) === []) {
+                // Solo vale si es de los temas de ahora: pueden haber cambiado desde que se empezó
                 $open = $a;
             }
         }
-        $counted   = array_filter($newTopics, static fn ($t) => ! $partial || in_array($t['topic_id'], $pending, true));
-        $available = array_sum(array_column($counted, 'available_questions'));
-        $wanted    = $partial ? null : ($ctx['day']['question_count'] ?? null);
+        // Con temas añadidos a mano, el nº de preguntas del día del calendario ya no vale
+        $wanted = $extraTopics === [] && ($ctx['day']['type'] ?? null) === 'nuevo' ? ($ctx['day']['question_count'] ?? null) : null;
 
         return [
             'status'         => $done ? 'done' : ($open !== null ? 'in_progress' : 'pending'),
             'question_count' => $open !== null && ! $done
                 ? (int) $open['question_count']
-                : min($available, $wanted ?? StudyPlanService::newTopicQuestions(count($counted))),
+                : min(array_sum(array_column($counted, 'available_questions')), $wanted ?? StudyPlanService::newTopicQuestions(count($ids))),
             'open_test_id'   => $open !== null && ! $done ? (int) $open['id'] : null,
-            'topic_ids'      => $pending,
-            'partial'        => $partial,
+            'topic_ids'      => $ids,
         ];
     }
 
+    // Añade a cada tema su test, que se hace al terminar de estudiarlo. null si no le toca: no tiene preguntas
+    // suficientes o es el único de hoy, que ya tiene el de cierre.
+    private function withTests(array $ctx, array $topics, bool $several): array
+    {
+        return array_map(function (array $t) use ($ctx, $several): array {
+            if (! $several || $t['self_rated']) {
+                return $t + ['test' => null];
+            }
+            $done = $this->testedToday($ctx, $t['topic_id']);
+            $open = $done ? null : (array_values(array_filter(
+                $ctx['tests'],
+                static fn ($a) => $a['status'] !== 'completed' && $a['topics'] === [$t['topic_id']],
+            ))[0] ?? null);
+            $count = $open !== null ? (int) $open['question_count'] : min(self::TOPIC_TEST_QUESTIONS, $t['available_questions']);
+
+            return $t + ['test' => [
+                'status'         => $done ? 'done' : ($open !== null ? 'in_progress' : 'pending'),
+                'question_count' => $count,
+                'open_test_id'   => $open !== null ? (int) $open['id'] : null,
+                'minutes'        => DailyReview::minutes($count),
+            ]];
+        }, $topics);
+    }
+
+    // Hoy se ha corregido un test que da nota a este tema (sin contar el repaso mixto)
+    private function testedToday(array $ctx, int $topicId): bool
+    {
+        return in_array('test', $ctx['reviewed_today'][$topicId]['sources'] ?? [], true)
+            && array_filter($ctx['tests'], static fn ($a) => $a['status'] === 'completed' && in_array($topicId, $a['topics'], true)) !== [];
+    }
+
+    // Crea un test de esos temas a partes iguales. Primero las falladas que toca repetir y después las que hace más
+    // que no salen, para que el cierre no repita las del test de cada tema mientras haya otras.
+    private function createTopicsTest(int $userId, string $today, array $topicIds, int $count): array
+    {
+        $due    = service('questionSchedule')->due($userId, $today);
+        $groups = $this->questionPool($userId, $topicIds);
+        foreach ($groups as &$group) {
+            shuffle($group);
+            usort($group, static fn ($a, $b) => [! isset($due[$a['id']]), (string) $a['last_seen']] <=> [! isset($due[$b['id']]), (string) $b['last_seen']]);
+        }
+        unset($group);
+
+        $ids = [];
+        for ($i = 0; count($ids) < $count && array_filter($groups, static fn ($g) => isset($g[$i])) !== []; $i++) {
+            foreach ($groups as $group) {
+                if (isset($group[$i]) && count($ids) < $count) {
+                    $ids[] = $group[$i]['id'];
+                }
+            }
+        }
+        shuffle($ids);
+        $test = service('tests')->createFromQuestions($userId, 'topics', $ids)['test'];
+
+        return ['test_id' => (int) $test['id'], 'question_count' => (int) $test['question_count'], 'reused' => false];
+    }
+
     // Fallos y blancos de los tests de hoy
-    private function mistakes(int $userId, string $today): array
+    private function mistakes(int $userId, array $ctx): array
     {
         $tests = [];
-        foreach ($this->attemptsToday($userId, $today, null) as $a) {
+        foreach ($this->attemptsToday($userId, $ctx['today'], null) as $a) {
             $count = (int) $a['wrong_count'] + (int) $a['blank_count'];
             if ($a['status'] === 'completed' && $count > 0) {
-                $tests[] = ['test_id' => (int) $a['id'], 'mode' => $a['mode'], 'count' => $count];
+                $tests[] = [
+                    'test_id' => (int) $a['id'], 'mode' => $a['mode'], 'count' => $count,
+                    // Si es de un solo tema, cuál
+                    'topic_number' => count($a['topics']) === 1 && isset($ctx['topics'][$a['topics'][0]]) ? (int) $ctx['topics'][$a['topics'][0]]['topic_number'] : null,
+                ];
             }
         }
 
@@ -546,7 +647,10 @@ class DailySessionService
             $query->whereIn('ta.mode', $modes);
         }
 
-        return $query->get()->getResultArray();
+        return array_map(
+            static fn ($a) => ['topics' => array_map('intval', array_filter(explode(',', (string) $a['topic_ids'])))] + $a,
+            $query->get()->getResultArray(),
+        );
     }
 
     private function hasEnoughQuestions(array $ctx, int $topicId): bool
@@ -574,6 +678,8 @@ class DailySessionService
             'block'               => $topic['category'],
             'days_overdue'        => $due === null ? 0 : (int) (new \DateTimeImmutable($due))->diff(new \DateTimeImmutable($ctx['today']))->days,
             'available_questions' => $ctx['question_counts'][$id] ?? 0,
+            // Sin preguntas suficientes para un test: la nota se la pone el opositor
+            'self_rated'          => ! $this->hasEnoughQuestions($ctx, $id),
         ];
     }
 }

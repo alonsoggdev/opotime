@@ -39,6 +39,8 @@ export function RatingModal({ topicTitle, topicNumber, sessionId, onSubmit, isSu
             <ScoreSlider value={selected} onChange={setSelected} context="review" />
           </div>
 
+          <p className="text-xs text-on-surface-variant mb-6">Con 3 o más preguntas de este tema en tu banco, la nota saldrá de su test.</p>
+
           {/* SM-2 hint */}
           {selected !== null && (
             <div className="flex items-center gap-2 bg-surface-container-low rounded-lg px-3 py-2 mb-6">

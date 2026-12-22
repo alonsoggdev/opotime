@@ -9,11 +9,15 @@ export interface SessionTopic {
   block: string | null
   days_overdue: number
   available_questions: number
+  // Sin preguntas suficientes para un test: la nota se la pone el opositor
+  self_rated: boolean
 }
 
 export interface StudyTopic extends SessionTopic {
   studied: boolean
   has_notes: boolean
+  // Test que se hace al terminar de estudiarlo; null si no tiene preguntas o es el único de hoy (vale el de cierre)
+  test: { status: 'pending' | 'in_progress' | 'done'; question_count: number; open_test_id: number | null; minutes: number } | null
 }
 
 // Sesión de estudio de hoy, tal como la calcula el servidor (DailySessionService)
@@ -43,8 +47,8 @@ export interface DailySession {
   manual_reviews: (SessionTopic & { studied: boolean })[]
   new_topics: StudyTopic[]
   extra_topics: StudyTopic[]
-  closing: { status: 'pending' | 'in_progress' | 'done'; question_count: number; open_test_id: number | null } | null
-  mistakes: { count: number; tests: { test_id: number; mode: TestMode; count: number }[] }
+  closing: { status: 'pending' | 'in_progress' | 'done'; question_count: number; open_test_id: number | null; topic_ids: number[] } | null
+  mistakes: { count: number; tests: { test_id: number; mode: TestMode; count: number; topic_number: number | null }[] }
   done: boolean
 }
 
@@ -52,8 +56,13 @@ export function fetchDailySession(): Promise<DailySession> {
   return apiFetch<DailySession>('/daily-session')
 }
 
-export function createSessionTest(kind: 'review' | 'closing'): Promise<{ test_id: number }> {
-  return apiFetch<{ test_id: number }>(`/daily-session/${kind}-test`, { method: 'POST' })
+// Repaso mixto, cierre o test de un tema de hoy
+export type SessionTestTarget = 'review' | 'closing' | { topicId: number }
+
+export function createSessionTest(target: SessionTestTarget): Promise<{ test_id: number }> {
+  return typeof target === 'string'
+    ? apiFetch<{ test_id: number }>(`/daily-session/${target}-test`, { method: 'POST' })
+    : apiFetch<{ test_id: number }>('/daily-session/topic-test', { method: 'POST', body: JSON.stringify({ topic_id: target.topicId }) })
 }
 
 // topicIds: la lista completa de temas de hoy, en orden. Devuelve la sesión ya cambiada.

@@ -21,6 +21,9 @@ const PHASES: PomodoroPhase[] = [
   { type: 'long_break',  label: 'Descanso largo', duration: 30 * 60 },
 ]
 
+// Trabajo mínimo de un periodo para adelantar su descanso: evita encadenar descansos con tareas muy cortas
+const MIN_WORK_FOR_BREAK = 5 * 60
+
 const CYCLE_TOTAL = PHASES.reduce((s, p) => s + p.duration, 0)
 
 function getPomodoroPhase(elapsedSeconds: number) {
@@ -104,7 +107,14 @@ export function useSessionClock(session: ActiveSession, isPaused: boolean) {
     if (pomodoro) advancePomodoroOffset(pomodoro.secondsLeft)
   }
 
-  return { elapsed, pomodoro, isBreak, isLongBreak, workCount, banner, skipBreak }
+  // Empieza ya el descanso, sin esperar a que acabe el periodo de trabajo
+  function startBreak() {
+    if (pomodoro && !isBreak && pomodoro.phase.duration - pomodoro.secondsLeft >= MIN_WORK_FOR_BREAK) {
+      advancePomodoroOffset(pomodoro.secondsLeft)
+    }
+  }
+
+  return { elapsed, pomodoro, isBreak, isLongBreak, workCount, banner, skipBreak, startBreak }
 }
 
 export type SessionClock = ReturnType<typeof useSessionClock>

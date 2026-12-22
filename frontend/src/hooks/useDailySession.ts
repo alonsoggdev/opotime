@@ -35,7 +35,7 @@ export function useSetSessionTopics() {
       const known = before ? sessionTopicIds(before) : []
       const added = ids.filter((id) => !known.includes(id))
       // Un tema que vuelve a la lista no cuenta como leído, y el cierre vuelve a tener sentido aunque se saltara
-      if (added.length > 0) reopenDailyStages([...added.map((id) => `topic-${id}`), 'closing'])
+      if (added.length > 0) reopenDailyStages([...added.flatMap((id) => [`topic-${id}`, `test-${id}`]), 'closing'])
       queryClient.setQueryData(DAILY_SESSION_KEY, session)
       void queryClient.invalidateQueries({ queryKey: ['study-plan'] })
     },
