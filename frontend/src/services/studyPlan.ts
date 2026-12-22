@@ -78,6 +78,15 @@ export interface StudyPlan {
     temario_end_date: string | null
     days_to_exam: number | null
   }
+  // Ritmo real de las últimas 4 semanas frente al previsto
+  pace: {
+    status: 'unknown' | 'ok' | 'tight' | 'behind'
+    planned: number
+    studied: number
+    compliance: number | null
+    projected_end_date: string | null
+    topics_left_at_exam: number | null
+  }
   warnings: string[]
 }
 
@@ -152,10 +161,6 @@ export function fetchPlanState(): Promise<PlanState> {
 
 export function fetchCalendar(from: string, to: string): Promise<CalendarResponse> {
   return apiFetch<CalendarResponse>(`/study-plan/calendar?from=${from}&to=${to}`)
-}
-
-export function fetchPlanDay(date: string | 'today'): Promise<PlanDay | null> {
-  return apiFetch<PlanDay | null>(`/study-plan/days/${date}`)
 }
 
 export function createPlan(payload: CreatePlanPayload): Promise<PlanState> {

@@ -325,7 +325,7 @@ function DayPanel({ day, today, examDate, onClose }: { day: PlanDay; today: stri
           </ul>
           {day.type === 'nuevo' && day.is_today && (
             <button type="button" onClick={() => navigate('/dashboard')} className="mt-2 text-xs font-semibold text-primary hover:underline">
-              Estudiarlos desde Hoy →
+              Ir a la sesión de hoy →
             </button>
           )}
         </div>
@@ -739,6 +739,12 @@ export function StudyCalendar() {
             <StatTile value={`${summary.study_days_done}/${summary.study_days_past}`} label="días de estudio cumplidos" />
             <StatTile value={summary.temario_end_date ? shortDate(summary.temario_end_date) : '—'} label="fin del temario" />
           </div>
+          {plan.pace.compliance !== null && (
+            <p className="text-xs text-on-surface-variant mb-4">
+              Tu ritmo real: {plan.pace.studied} de {plan.pace.planned} temas nuevos previstos en las últimas 4 semanas ({plan.pace.compliance} %)
+              {plan.pace.projected_end_date && `. Así acabarías el temario el ${shortDate(plan.pace.projected_end_date)}`}.
+            </p>
+          )}
 
           {[...plan.warnings, ...(regenerate.error ? [regenerate.error.message] : []), ...(calendarError ? [calendarError.message] : [])].map((w) => (
             <div key={w} className="text-sm text-tertiary bg-tertiary/10 border border-tertiary/20 rounded-xl px-4 py-3 mb-3 flex gap-2">

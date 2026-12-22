@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.7",
+    "date": "Diciembre 2026",
+    "description": "«Hoy» es ahora una sola sesión en 3 pasos: un repaso mixto con los temas más atrasados, el tema nuevo de tu calendario y un test de cierre que marca el día como hecho. Las preguntas que falles vuelven al día siguiente y, si las aciertas, a los 3, 7 y 21 días. Si un día haces test y también te pones nota, manda la del test. Dinos cuántos minutos tienes (en «Hoy» o en Ajustes) y la sesión se ajusta. En el Calendario, los repasos de bloques grandes se reparten en varios días y te avisamos si a tu ritmo real no llegas al examen."
+  },
+  {
     "version": "2.6",
     "date": "Diciembre 2026",
     "description": "Tu Claude o ChatGPT conectado ya puede leer tus apuntes de cada tema y de los anexos: pídele que te haga preguntas tipo test sobre ellos (y las añada a tu banco), resúmenes o esquemas, o que los corrija y complete; lo que no toque se queda exactamente igual. En «Apuntes», el índice lateral marca ahora el título que estás leyendo mientras haces scroll. Y en «Hoy», la ventana del test de repaso de cada tema ya no parpadea."

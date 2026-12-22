@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
-import type { FormEvent, KeyboardEvent } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
+import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTopics, useCreateTopic, useCreateTopicsBatch } from '../hooks/useTopics'
 import { useExams, useCreateExam } from '../hooks/useExams'
@@ -14,11 +14,9 @@ import { calcSuccessProb } from '../utils/successProb'
 import { useAppStore } from '../store/appStore'
 import { useAuth } from '../context/auth'
 import { StudyModal } from '../components/StudyModal'
-import { ReviewTestModal } from '../components/ReviewTestModal'
+import { DailySession } from '../components/DailySession'
 import { StudyHeatmap } from '../components/StudyHeatmap'
-import { ForgettingCurve } from '../components/ForgettingCurve'
 import { requestNotificationPermission } from '../utils/notifications'
-import { formatScoreValue, scoreLevel } from '../utils/scoreScale'
 import { parseTopicList } from '../utils/parseTopicList'
 import type { ParsedTopic } from '../utils/parseTopicList'
 import type { Exam, UserTopic } from '../types'
@@ -26,10 +24,7 @@ import { navigate } from '../navigation'
 import { startSession as startSessionApi } from '../services/studySessions'
 import { createReview as createReviewApi } from '../services/topicReviews'
 import { buildDemoTopics } from '../data/demoTopics'
-import { sortedPlanTopics } from '../utils/planUtils'
-import { useTodayPlanDay } from '../hooks/useStudyPlan'
-import { DAY_TYPE_STYLE } from '../utils/calendarStyles'
-import type { PlanDay } from '../services/studyPlan'
+import { useDailySession, useUpdateSessionPreference } from '../hooks/useDailySession'
 
 // ─── Formulario de un tema a la vez ──────────────────────────────────────────
 
@@ -763,22 +758,16 @@ function formatExamDate(examDateStr: string): string {
   }).format(new Date(y, m - 1, d))
 }
 
-// sortedPlanTopics importado de src/utils/planUtils.ts
-
 // ─── Modal para elegir temas del día ─────────────────────────────────────────
 
 function ChooseTopicsModal({
   topics,
   currentIds,
-  completedIds,
-  studyByBlocks,
   onConfirm,
   onClose,
 }: {
   topics: UserTopic[]
   currentIds: number[]
-  completedIds: Set<number>
-  studyByBlocks: boolean
   onConfirm: (ids: number[]) => void
   onClose: () => void
 }) {
@@ -818,7 +807,6 @@ function ChooseTopicsModal({
   }, [topics, search, filterBlock])
 
   function toggle(id: number) {
-    if (completedIds.has(id)) return // can't remove completed topics
     setSelected((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id); else next.add(id)
@@ -848,28 +836,18 @@ function ChooseTopicsModal({
 
   function TopicItem({ t }: { t: UserTopic }) {
     const isSelected = selected.has(t.topic_id)
-    const isCompleted = completedIds.has(t.topic_id)
     const due = isDue(t)
 
     return (
       <button
         type="button"
         onClick={() => toggle(t.topic_id)}
-        disabled={isCompleted}
-        className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-all ${
-          isCompleted
-            ? 'opacity-60 cursor-default'
-            : 'hover:bg-surface-container-low active:bg-surface-container cursor-pointer'
-        } ${isSelected && !isCompleted ? 'bg-primary/5' : ''}`}
+        className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-all hover:bg-surface-container-low active:bg-surface-container cursor-pointer ${isSelected ? 'bg-primary/5' : ''}`}
       >
         <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all ${
-          isCompleted
-            ? 'bg-primary border-primary'
-            : isSelected
-              ? 'bg-primary border-primary'
-              : 'border-outline-variant'
+          isSelected ? 'bg-primary border-primary' : 'border-outline-variant'
         }`}>
-          {(isSelected || isCompleted) && (
+          {isSelected && (
             <span className="material-symbols-outlined text-[14px] text-on-primary">check</span>
           )}
         </div>
@@ -883,14 +861,8 @@ function ChooseTopicsModal({
           )}
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          {isCompleted && (
-            <span className="text-[10px] font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-full">Completado</span>
-          )}
-          {!isCompleted && due && t.status !== 'not_started' && (
+          {due && t.status !== 'not_started' && (
             <span className="text-[10px] font-bold text-error bg-error/10 px-2 py-0.5 rounded-full">Pendiente</span>
-          )}
-          {!isCompleted && studyByBlocks && currentIds.includes(t.topic_id) && (
-            <span className="text-[10px] font-bold text-tertiary bg-tertiary/10 px-2 py-0.5 rounded-full">Recomendado</span>
           )}
         </div>
       </button>
@@ -906,7 +878,7 @@ function ChooseTopicsModal({
         {/* Header */}
         <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-outline-variant/20 shrink-0">
           <div>
-            <h3 className="text-lg font-headline font-bold text-on-surface">Elige los temas de hoy</h3>
+            <h3 className="text-lg font-headline font-bold text-on-surface">Añadir temas a hoy</h3>
             <p className="text-xs text-on-surface-variant mt-0.5">{selected.size} temas seleccionados</p>
           </div>
           <div className="flex items-center gap-2">
@@ -1012,7 +984,7 @@ function ChooseTopicsModal({
           <button
             type="button"
             onClick={() => onConfirm([...selected])}
-            disabled={selected.size === 0}
+            disabled={selected.size === 0 && currentIds.length === 0}
             className="flex-1 signature-gradient py-2.5 px-6 rounded-xl text-on-primary font-bold text-sm tracking-wide transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:transform-none flex items-center justify-center gap-2"
           >
             <span className="material-symbols-outlined text-base">check_circle</span>
@@ -1146,122 +1118,6 @@ function AcademiaModal({
   )
 }
 
-// ─── Tarjeta de tema en el plan del día ───────────────────────────────────────
-
-function blockLabel(topic: UserTopic, showBlocks: boolean): string | null {
-  if (!showBlocks) return null
-  return topic.category ?? 'Bloque por defecto'
-}
-
-function CompletedTopicCard({ topic, score, showBlocks, isAcademia }: { topic: UserTopic; score: number; showBlocks: boolean; isAcademia?: boolean }) {
-  const meta = scoreLevel(score, 'review')
-  const label = blockLabel(topic, showBlocks)
-  return (
-    <div className="bg-surface-container-lowest rounded-xl flex items-stretch overflow-hidden opacity-80">
-      <div className={`w-1.5 shrink-0 ${isAcademia ? 'bg-secondary' : 'bg-primary'}`} />
-      <div className="w-full min-w-0">
-        <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between w-full gap-4">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 mb-2">
-            <span
-              className={`material-symbols-outlined text-xl ${isAcademia ? 'text-secondary' : 'text-primary'}`}
-              style={{ fontVariationSettings: "'FILL' 1" }}
-            >
-              {isAcademia ? 'school' : 'check_circle'}
-            </span>
-            <span className={`text-xs font-black uppercase tracking-widest ${isAcademia ? 'text-secondary' : 'text-primary'}`}>
-              {isAcademia ? 'Visto en la academia' : 'Completado hoy'}
-            </span>
-          </div>
-          <h4 className="text-lg font-bold font-headline text-on-surface">
-            Tema {topic.topic_number}: {topic.title}
-          </h4>
-          {label && (
-            <p className="text-sm text-on-surface-variant mt-0.5">{label}</p>
-          )}
-        </div>
-        {!isAcademia && (
-          <div className="shrink-0 flex items-center gap-2 bg-surface-container rounded-xl px-4 py-2.5">
-            <span className="text-xl leading-none">{meta.emoji}</span>
-            <span className={`text-sm font-bold ${meta.textClass}`}>{meta.label}</span>
-            <span className="text-xs font-semibold text-on-surface-variant tabular-nums">{formatScoreValue(score)}/10</span>
-          </div>
-        )}
-        </div>
-        <div className="px-6 pb-5">
-          <ForgettingCurve topicId={topic.topic_id} collapsible compact />
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function TopicPlanCard({ topic, onStudy, showBlocks, examNames, studyingTopicId }: {
-  topic: UserTopic
-  onStudy: (t: UserTopic) => void
-  // Tema que se está estudiando ahora (null si ninguno): bloquea el resto de botones
-  studyingTopicId: number | null
-  showBlocks: boolean
-  // Pruebas pendientes para las que cuenta el tema (solo con varias pruebas)
-  examNames?: string
-}) {
-  const label = blockLabel(topic, showBlocks)
-  const [reviewOpen, setReviewOpen] = useState(false)
-  return (
-    <div className="bg-surface-container-lowest rounded-xl flex items-stretch overflow-hidden group transition-all hover:shadow-lg hover:shadow-primary/5 hover:-translate-y-0.5">
-      <div className="w-1.5 bg-tertiary shrink-0" />
-      <div className="w-full min-w-0">
-      <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between w-full gap-4">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 mb-2">
-            <span className="material-symbols-outlined text-tertiary text-xl">recommend</span>
-            <span className="text-xs font-black uppercase tracking-widest text-tertiary">Recomendado</span>
-            {label && (
-              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant text-[10px] font-semibold">
-                <span className="material-symbols-outlined text-[10px]" style={{ fontVariationSettings: "'FILL' 1" }}>layers</span>
-                {label}
-              </span>
-            )}
-            {examNames && (
-              <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[10px] font-semibold">
-                <span className="material-symbols-outlined text-[10px]">event</span>
-                {examNames}
-              </span>
-            )}
-          </div>
-          <h4 className="text-lg font-bold font-headline text-on-surface">
-            Tema {topic.topic_number}: {topic.title}
-          </h4>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-center shrink-0">
-          <button
-            type="button"
-            onClick={() => setReviewOpen(true)}
-            disabled={studyingTopicId !== null}
-            className="flex items-center gap-1.5 border border-primary/40 text-primary font-bold px-5 py-3 rounded-xl hover:bg-primary/5 active:scale-95 transition-all disabled:opacity-60 disabled:cursor-not-allowed disabled:transform-none"
-          >
-            <span className="material-symbols-outlined text-lg">quiz</span>
-            Test de repaso
-          </button>
-          <button
-            type="button"
-            onClick={() => onStudy(topic)}
-            disabled={studyingTopicId !== null}
-            className="signature-gradient text-on-primary font-bold px-8 py-3 rounded-xl active:scale-95 transition-all hover:scale-[1.03] disabled:opacity-60 disabled:cursor-not-allowed disabled:transform-none"
-          >
-            {studyingTopicId === topic.topic_id ? 'Estudiando' : 'Estudiar'}
-          </button>
-        </div>
-      </div>
-      <div className="px-6 pb-5">
-        <ForgettingCurve topicId={topic.topic_id} collapsible compact />
-      </div>
-      </div>
-      {reviewOpen && <ReviewTestModal topic={topic} onClose={() => setReviewOpen(false)} />}
-    </div>
-  )
-}
-
 // ─── Pruebas del proceso ──────────────────────────────────────────────────────
 
 // % del temario consolidado: dominados + peso de los que están en progreso según su intervalo
@@ -1338,74 +1194,11 @@ function ExamProgressCard({ exam, topics, highlighted }: { exam: Exam; topics: U
 
 // ─── Vista principal del dashboard ────────────────────────────────────────────
 
-// Lo que toca hoy en el calendario de estudio, enlazado con el calendario
-function CalendarTodayStrip({ day }: { day: PlanDay }) {
-  const style = DAY_TYPE_STYLE[day.type]
-  const topics = day.topics.filter((t) => t.role === 'nuevo')
-
-  return (
-    <button
-      type="button"
-      onClick={() => navigate(`/calendario?date=${day.date}`)}
-      className={`w-full mb-4 flex items-center gap-3 rounded-xl border px-4 py-3 text-left hover:brightness-95 active:scale-[0.995] transition-all ${style.cell}`}
-    >
-      <span className="material-symbols-outlined text-xl">{style.icon}</span>
-      <span className="flex-1 min-w-0">
-        <span className="block text-xs font-semibold uppercase tracking-wider opacity-70">Hoy en tu calendario</span>
-        <span className="block text-sm font-bold truncate">
-          {day.label}
-          {topics.length > 0 && `: ${topics.map((t) => `T${t.number}${t.studied ? ' ✓' : ''}`).join(', ')}`}
-          {topics.length === 0 && day.blocks.length > 0 && `: ${day.blocks.map((b) => b.name).join(', ')}`}
-          {day.status === 'done' && ' · hecho'}
-        </span>
-      </span>
-      <span className="text-xs font-semibold shrink-0 flex items-center gap-0.5">
-        Ver calendario
-        <span className="material-symbols-outlined text-base">chevron_right</span>
-      </span>
-    </button>
-  )
-}
-
-function MainDashboard({
-  topics,
-  exams,
-  planTopics,
-  completedToday,
-  academiaToday,
-  studyByBlocks,
-  isAdmin,
-  canAddMore,
-  onStudy,
-  studyingTopicId,
-  onSimulate,
-  isSimulating,
-  onCustomizePlan,
-  onAddTopic,
-  onRemoveTopic,
-  canRemove,
-  onOpenAcademia,
-  calendarDay,
-}: {
+function MainDashboard({ topics, exams, children }: {
   topics: UserTopic[]
   exams: Exam[]
-  planTopics: UserTopic[]
-  completedToday: Map<number, number>
-  academiaToday: Set<number>
-  studyByBlocks: boolean
-  isAdmin: boolean
-  canAddMore: boolean
-  onStudy: (topic: UserTopic) => void
-  studyingTopicId: number | null
-  onSimulate: () => void
-  isSimulating: boolean
-  onCustomizePlan: () => void
-  onAddTopic: () => void
-  onRemoveTopic: () => void
-  canRemove: boolean
-  onOpenAcademia: () => void
-  // Lo que toca hoy en el calendario de estudio (null si no hay calendario)
-  calendarDay: PlanDay | null
+  // Sesión de hoy
+  children: ReactNode
 }) {
   const { mastered, inProgress, percentage } = consolidation(topics)
 
@@ -1423,25 +1216,6 @@ function MainDashboard({
   const topicsPerDraw   = toNumber(drawExam?.topics_per_draw)
   const topicsToDevelop = toNumber(drawExam?.topics_to_develop)
 
-  // Pruebas pendientes para las que cuenta cada tema del plan
-  const examNamesByTopic = new Map<number, string>()
-  if (multiExam) {
-    for (const exam of exams.filter((e) => e.status === 'pending')) {
-      for (const id of exam.effective_topic_ids) {
-        const current = examNamesByTopic.get(id)
-        examNamesByTopic.set(id, current ? `${current} · ${exam.name}` : exam.name)
-      }
-    }
-  }
-
-  const pendingCount   = planTopics.filter((t) => !completedToday.has(t.topic_id)).length
-  const allCompleted   = planTopics.length > 0 && pendingCount === 0
-  const planIds        = new Set(planTopics.map((t) => t.topic_id))
-  const academiaExtra  = topics.filter((t) => academiaToday.has(t.topic_id) && !planIds.has(t.topic_id))
-  // Mostrar etiquetas de bloque en tarjetas solo si hay bloques Y el modo está activo
-  const hasBlocks      = topics.some((t) => t.category !== null)
-  const showBlocks     = studyByBlocks && hasBlocks
-
   const successProb = (topicsPerDraw && topicsToDevelop)
     ? calcSuccessProb(drawTopics.length, Math.round(drawStats.effectiveMastered), topicsPerDraw, topicsToDevelop)
     : null
@@ -1455,6 +1229,8 @@ function MainDashboard({
           {formatToday()}
         </h2>
       </section>
+
+      {children}
 
       {/* Beta notice */}
       <div className="mb-8 flex items-start gap-4 bg-tertiary-fixed/20 border border-tertiary/30 rounded-xl px-5 py-4 transition-colors hover:bg-tertiary-fixed/30">
@@ -1594,121 +1370,6 @@ function MainDashboard({
         </section>
       )}
 
-      {/* Plan del día */}
-      {planTopics.length > 0 && (
-        <section>
-          <div className="flex items-center gap-3 mb-6 flex-wrap">
-            <div className="flex items-center gap-2">
-              <h3 className="text-2xl font-bold font-headline text-on-surface">Plan del día</h3>
-              {studyByBlocks && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-bold uppercase tracking-wider">
-                  <span className="material-symbols-outlined text-[10px]" style={{ fontVariationSettings: "'FILL' 1" }}>layers</span>
-                  Modo bloques
-                </span>
-              )}
-            </div>
-            <span className="text-sm text-on-surface-variant">
-              {allCompleted ? '¡Todo completado!' : `${pendingCount} de ${planTopics.length} pendientes`}
-            </span>
-
-            <div className="ml-auto flex items-center gap-2">
-              {/* Añadir / quitar el tema más óptimo según el SM-2 */}
-              <button
-                type="button"
-                onClick={onAddTopic}
-                disabled={!canAddMore}
-                title="Añade al plan el tema más urgente según el SM-2"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <span className="material-symbols-outlined text-sm">add</span>
-                Añadir tema
-              </button>
-              <button
-                type="button"
-                onClick={onRemoveTopic}
-                disabled={!canRemove}
-                title="Quita del plan el tema pendiente menos urgente según el SM-2"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-red-600 text-white hover:bg-red-700 active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <span className="material-symbols-outlined text-sm">remove</span>
-                Quitar tema
-              </button>
-
-              {/* Botón personalizar plan */}
-              <button
-                type="button"
-                onClick={onCustomizePlan}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest active:scale-[0.97] transition-all"
-              >
-                <span className="material-symbols-outlined text-sm">edit_calendar</span>
-                Cambiar plan
-              </button>
-
-              {/* Botón vistos en la academia */}
-              <button
-                type="button"
-                onClick={onOpenAcademia}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-secondary-container text-on-secondary-container hover:bg-secondary/20 active:scale-[0.97] transition-all"
-              >
-                <span className="material-symbols-outlined text-sm">school</span>
-                Vistos en la academia
-              </button>
-
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={onSimulate}
-                  disabled={isSimulating || allCompleted}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-secondary-container text-on-secondary-container hover:bg-secondary/20 active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  <span className="material-symbols-outlined text-sm">
-                    {isSimulating ? 'hourglass_top' : 'auto_fix_high'}
-                  </span>
-                  {isSimulating ? 'Simulando...' : 'Simular resultados'}
-                </button>
-              )}
-            </div>
-          </div>
-          {calendarDay && <CalendarTodayStrip day={calendarDay} />}
-          <div className="space-y-4">
-            {planTopics.map((topic) => {
-              const score = completedToday.get(topic.topic_id)
-              return score !== undefined
-                ? <CompletedTopicCard key={topic.id} topic={topic} score={score} showBlocks={showBlocks} isAcademia={academiaToday.has(topic.topic_id)} />
-                : <TopicPlanCard key={topic.id} topic={topic} onStudy={onStudy} studyingTopicId={studyingTopicId} showBlocks={showBlocks} examNames={examNamesByTopic.get(Number(topic.topic_id))} />
-            })}
-
-            {allCompleted && canAddMore && (
-              <button
-                type="button"
-                onClick={onCustomizePlan}
-                className="w-full flex items-center justify-center gap-2 py-4 rounded-xl border-2 border-dashed border-outline-variant text-on-surface-variant hover:border-primary hover:text-primary hover:bg-primary/5 active:scale-[0.99] transition-all"
-              >
-                <span className="material-symbols-outlined text-xl">add_circle</span>
-                <span className="text-sm font-semibold">Añadir temas extra</span>
-              </button>
-            )}
-          </div>
-
-          {academiaExtra.length > 0 && (
-            <div className="mt-6 space-y-4">
-              <p className="text-xs font-black uppercase tracking-widest text-on-surface-variant">
-                También marcados hoy como vistos en la academia
-              </p>
-              {academiaExtra.map((topic) => (
-                <CompletedTopicCard
-                  key={topic.id}
-                  topic={topic}
-                  score={completedToday.get(topic.topic_id) ?? 3}
-                  showBlocks={showBlocks}
-                  isAcademia
-                />
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
     </div>
   )
 }
@@ -1738,10 +1399,6 @@ export function Dashboard() {
   const { data: examsData, isLoading: examsLoading, isError: examsError } = useExams()
   const { data: prefsData, isLoading: prefsLoading } = usePreferences()
   const [step, setStep] = useState<OnboardingStep | null>(null)
-  const [dailyGoal, setDailyGoal] = useState(3)
-
-  const [frozenPlanIds, setFrozenPlanIds] = useState<number[] | null>(null)
-  const [optimisticCompleted, setOptimisticCompleted] = useState<Map<number, number>>(new Map())
   const [simulating, setSimulating] = useState(false)
   const [showChooseModal, setShowChooseModal] = useState(false)
   const [showAcademiaModal, setShowAcademiaModal] = useState(false)
@@ -1751,22 +1408,9 @@ export function Dashboard() {
   const queryClient = useQueryClient()
 
   const { mutate: updatePref } = useUpdatePreference()
-  const { data: calendarDay, isFetched: calendarFetched } = useTodayPlanDay()
+  const updateSession = useUpdateSessionPreference()
+  const { data: session, error: sessionError } = useDailySession(step === 'done')
 
-  const studyByBlocks = prefsData?.study_by_blocks === '1'
-
-  const completedToday = useMemo(() => {
-    const map = new Map<number, number>()
-    if (topicsData) {
-      for (const t of topicsData.topics) {
-        if (t.today_score !== null && t.today_score !== undefined) {
-          map.set(t.topic_id, Number(t.today_score))
-        }
-      }
-    }
-    optimisticCompleted.forEach((v, k) => map.set(k, v))
-    return map
-  }, [topicsData, optimisticCompleted])
 
   const academiaToday = useMemo(() => {
     const set = new Set<number>()
@@ -1778,12 +1422,6 @@ export function Dashboard() {
     return set
   }, [topicsData])
 
-  const frozenPlan: UserTopic[] | null = (frozenPlanIds && topicsData)
-    ? frozenPlanIds
-        .map((id) => topicsData.topics.find((t) => t.topic_id === id))
-        .filter((t): t is UserTopic => t !== undefined)
-    : null
-
   const { activeSession, setActiveSession } = useAppStore()
   const [studyFlow, setStudyFlow] = useState<StudyFlow>({ state: 'idle' })
 
@@ -1794,27 +1432,11 @@ export function Dashboard() {
 
   const exams = examsData?.exams ?? []
 
-  // Los temas nuevos que tocan hoy en el calendario de estudio entran en el plan del día, una vez al día
-  // (si luego se quitan a mano, no vuelven)
-  const withCalendarTopics = useCallback((ids: number[], today: string): number[] => {
-    if (!calendarDay || calendarDay.date !== today || prefsData?.daily_plan_calendar === today) return ids
-    updatePref({ key: 'daily_plan_calendar', value: today })
-    const known = new Set(topicsData?.topics.map((t) => t.topic_id) ?? [])
-    const missing = calendarDay.topics
-      .filter((t) => t.role === 'nuevo' && known.has(t.topic_id) && !ids.includes(t.topic_id))
-      .map((t) => t.topic_id)
-    if (missing.length === 0) return ids
-    const merged = [...missing, ...ids]
-    updatePref({ key: 'daily_plan_ids', value: JSON.stringify(merged) })
-    return merged
-  }, [calendarDay, prefsData, topicsData, updatePref])
-
-  // Paso inicial (y plan del día guardado), una sola vez, cuando han llegado del servidor los temas, las pruebas,
-  // las preferencias y el calendario. Es un efecto a propósito: withCalendarTopics guarda preferencias.
+  // Paso inicial, una sola vez, cuando han llegado del servidor los temas, las pruebas y las preferencias
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (step !== null) return
-    if (topicsData === undefined || examsData === undefined || prefsData === undefined || !calendarFetched) {
+    if (topicsData === undefined || examsData === undefined || prefsData === undefined) {
       if (topicsError || examsError) setStep('topics')
       return
     }
@@ -1827,38 +1449,11 @@ export function Dashboard() {
     } else if (examsData.total === 0) {
       setStep('exam')
     } else {
-      const today = new Date().toISOString().slice(0, 10)
       const hasBlocksPref = ['0', '1'].includes(prefsData.study_by_blocks ?? '')
-      const userHasBlocks = topicsData?.topics.some((t) => t.category !== null) ?? false
-      if (!hasBlocksPref && userHasBlocks) {
-        setStep('blocks')
-      } else {
-        const saved = parseInt(prefsData.daily_topics_goal ?? '3', 10)
-        setDailyGoal(isNaN(saved) || saved < 1 ? 3 : saved)
-        setStep('done')
-        if (prefsData.daily_plan_date === today && prefsData.daily_plan_ids) {
-          try {
-            setFrozenPlanIds(withCalendarTopics(JSON.parse(prefsData.daily_plan_ids) as number[], today))
-          } catch {
-            // datos corruptos → se recalculará
-          }
-        }
-      }
+      const userHasBlocks = topicsData.topics.some((t) => t.category !== null)
+      setStep(!hasBlocksPref && userHasBlocks ? 'blocks' : 'done')
     }
-  }, [topicsData, examsData, prefsData, topicsError, examsError, step, calendarFetched, withCalendarTopics])
-
-  // Al llegar a "done" sin plan para hoy, se calcula y se guarda. Va en un efecto (y no en goToDone) para usar
-  // las preferencias ya actualizadas: al elegir "estudiar por bloques", goToDone se llama desde el onSuccess
-  // del guardado con las preferencias de antes.
-  useEffect(() => {
-    if (step === 'done' && topicsData && frozenPlanIds === null) {
-      const today = new Date().toISOString().slice(0, 10)
-      const sorted = sortedPlanTopics(topicsData.topics, dailyGoal, studyByBlocks, examsData?.exams).map((t) => t.topic_id)
-      updatePref({ key: 'daily_plan_date', value: today })
-      updatePref({ key: 'daily_plan_ids', value: JSON.stringify(sorted) })
-      setFrozenPlanIds(withCalendarTopics(sorted, today))
-    }
-  }, [step, topicsData, examsData, dailyGoal, frozenPlanIds, updatePref, studyByBlocks, withCalendarTopics])
+  }, [topicsData, examsData, prefsData, topicsError, examsError, step])
   /* eslint-enable react-hooks/set-state-in-effect */
 
   function handleProgressDone() {
@@ -1870,58 +1465,20 @@ export function Dashboard() {
     }
   }
 
-  function goToDone() {
-    const saved = parseInt(prefsData?.daily_topics_goal ?? '3', 10)
-    setDailyGoal(isNaN(saved) || saved < 1 ? 3 : saved)
-    setStep('done')
-  }
-
   function handleExamDone() {
     const hasBlocksPref = ['0', '1'].includes(prefsData?.study_by_blocks ?? '')
     const userHasBlocks = topicsData?.topics.some((t) => t.category !== null) ?? false
     if (!hasBlocksPref && userHasBlocks) {
       setStep('blocks')
     } else {
-      goToDone()
+      setStep('done')
     }
   }
 
-  // Posición de cada tema en el orden óptimo del SM-2 (0 = el más urgente)
-  function planRanking() {
-    const ranked = sortedPlanTopics(topicsData?.topics ?? [], topicsData?.topics.length ?? 0, studyByBlocks, examsData?.exams)
-    return new Map(ranked.map((t, i) => [t.topic_id, i]))
-  }
-
-  function savePlan(ids: number[]) {
-    setFrozenPlanIds(ids)
-    updatePref({ key: 'daily_plan_ids', value: JSON.stringify(ids) })
-  }
-
-  // Añade el tema más óptimo que aún no está en el plan
-  function handleAddTopic() {
-    const ids = frozenPlanIds ?? currentPlan.map((t) => t.topic_id)
-    const rank = planRanking()
-    const next = [...rank.entries()].filter(([id]) => !ids.includes(id)).sort((a, b) => a[1] - b[1])[0]
-    if (next) savePlan([...ids, next[0]])
-  }
-
-  // Quita el tema pendiente menos óptimo (los ya hechos hoy y el que se está estudiando se quedan)
-  function handleRemoveTopic() {
-    const ids = frozenPlanIds ?? currentPlan.map((t) => t.topic_id)
-    const rank = planRanking()
-    const removable = ids
-      .filter((id) => !completedToday.has(id) && id !== activeSession?.topicId)
-      .sort((a, b) => (rank.get(b) ?? 0) - (rank.get(a) ?? 0))
-    if (removable.length > 0 && ids.length > 1) savePlan(ids.filter((id) => id !== removable[0]))
-  }
-
-  function handleCustomizePlan() {
-    setShowChooseModal(true)
-  }
-
-  function handlePlanConfirmed(ids: number[]) {
-    setFrozenPlanIds(ids)
-    updatePref({ key: 'daily_plan_ids', value: JSON.stringify(ids) })
+  // Temas añadidos a mano a la sesión de hoy
+  function handleTopicsAdded(ids: number[]) {
+    if (!session) return
+    updateSession.mutate({ key: 'daily_extra_topics', value: JSON.stringify({ date: session.date, ids }) })
     setShowChooseModal(false)
   }
 
@@ -1932,25 +1489,28 @@ export function Dashboard() {
     setShowAcademiaModal(false)
   }
 
+  // Temas de la sesión que se estudian a mano y siguen pendientes (para simular resultados, solo admin)
+  const pendingTopics = session
+    ? [...session.manual_reviews, ...session.new_topics, ...session.extra_topics].filter((t) => !t.studied)
+    : []
+
   async function handleSimulateResults() {
-    if (!frozenPlan) return
-    const pending = frozenPlan.filter((t) => !completedToday.has(t.topic_id))
-    if (pending.length === 0) return
+    if (pendingTopics.length === 0) return
 
     setSimulating(true)
-    for (const topic of pending) {
+    for (const topic of pendingTopics) {
       const rand = Math.random()
       const score = rand < 0.15 ? 6 : rand < 0.55 ? 8 : 10
       try {
         const { session } = await startSessionApi({ topic_id: topic.topic_id, pomodoro_enabled: false })
         await createReviewApi({ topic_id: topic.topic_id, session_id: session.id, performance_score: score })
-        setOptimisticCompleted((prev) => new Map(prev).set(topic.topic_id, score))
       } catch {
         // topic skipped
       }
     }
     setSimulating(false)
     void queryClient.invalidateQueries({ queryKey: ['topics'] })
+    void queryClient.invalidateQueries({ queryKey: ['study-plan'] })
   }
 
   function handleStudy(topic: UserTopic) {
@@ -1984,8 +1544,6 @@ export function Dashboard() {
     )
   }
 
-  const currentPlan = frozenPlan ?? (topicsData ? sortedPlanTopics(topicsData.topics, dailyGoal, studyByBlocks, examsData?.exams) : [])
-
   return (
     <>
       {(isLoading || step === null) && <LoadingSkeleton />}
@@ -2003,39 +1561,46 @@ export function Dashboard() {
         <ExamInfoForm onDone={handleExamDone} />
       )}
       {step === 'blocks' && (
-        <BlockPreferenceScreen onDone={goToDone} />
+        <BlockPreferenceScreen onDone={() => setStep('done')} />
       )}
       {step === 'done' && topicsData && (
-        <MainDashboard
-          topics={topicsData.topics}
-          exams={exams}
-          planTopics={currentPlan}
-          completedToday={completedToday}
-          academiaToday={academiaToday}
-          studyByBlocks={studyByBlocks}
-          isAdmin={isAdmin}
-          canAddMore={topicsData.topics.some((t) => !frozenPlanIds?.includes(t.topic_id))}
-          onStudy={handleStudy}
-          studyingTopicId={activeSession?.topicId ?? null}
-          onSimulate={handleSimulateResults}
-          isSimulating={simulating}
-          onCustomizePlan={handleCustomizePlan}
-          onAddTopic={handleAddTopic}
-          onRemoveTopic={handleRemoveTopic}
-          canRemove={(frozenPlanIds ?? currentPlan.map((t) => t.topic_id)).length > 1
-            && (frozenPlanIds ?? currentPlan.map((t) => t.topic_id)).some((id) => !completedToday.has(id) && id !== activeSession?.topicId)}
-          onOpenAcademia={() => setShowAcademiaModal(true)}
-          calendarDay={calendarDay ?? null}
-        />
+        <MainDashboard topics={topicsData.topics} exams={exams}>
+          {session ? (
+            <DailySession
+              session={session}
+              topics={topicsData.topics}
+              studyByBlocks={prefsData?.study_by_blocks === '1'}
+              studyingTopicId={activeSession?.topicId ?? null}
+              onStudy={handleStudy}
+              onAddTopics={() => setShowChooseModal(true)}
+              onOpenAcademia={() => setShowAcademiaModal(true)}
+              adminAction={isAdmin && (
+                <button
+                  type="button"
+                  onClick={handleSimulateResults}
+                  disabled={simulating || pendingTopics.length === 0}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-secondary-container text-on-secondary-container hover:bg-secondary/20 active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <span className="material-symbols-outlined text-sm">{simulating ? 'hourglass_top' : 'auto_fix_high'}</span>
+                  {simulating ? 'Simulando...' : 'Simular resultados'}
+                </button>
+              )}
+            />
+          ) : sessionError ? (
+            <p className="mb-12 text-sm text-error bg-error/10 border border-error/20 rounded-xl px-4 py-3">
+              No se ha podido cargar la sesión de hoy: {sessionError.message}
+            </p>
+          ) : (
+            <div className="h-64 mb-12 bg-surface-container rounded-xl animate-pulse" />
+          )}
+        </MainDashboard>
       )}
 
-      {step === 'done' && topicsData && showChooseModal && (
+      {session && topicsData && showChooseModal && (
         <ChooseTopicsModal
-          topics={topicsData.topics}
-          currentIds={frozenPlanIds ?? currentPlan.map((t) => t.topic_id)}
-          completedIds={new Set([...completedToday.keys()])}
-          studyByBlocks={studyByBlocks}
-          onConfirm={handlePlanConfirmed}
+          topics={topicsData.topics.filter((t) => !session.new_topics.some((n) => n.topic_id === Number(t.topic_id)))}
+          currentIds={session.extra_topics.map((t) => t.topic_id)}
+          onConfirm={handleTopicsAdded}
           onClose={() => setShowChooseModal(false)}
         />
       )}

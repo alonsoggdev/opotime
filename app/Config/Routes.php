@@ -113,6 +113,11 @@ $routes->group('api', static function ($routes) {
     $routes->put('study-plan/days/(:segment)', 'Api\StudyPlanController::updateDay/$1', ['filter' => ['auth', 'access']]);
     $routes->post('study-plan/days/(:segment)/test', 'Api\StudyPlanController::dayTest/$1', ['filter' => ['auth', 'access']]);
 
+    // Sesión de hoy
+    $routes->get('daily-session', 'Api\DailySessionController::show', ['filter' => ['auth', 'access']]);
+    $routes->post('daily-session/review-test', 'Api\DailySessionController::reviewTest', ['filter' => ['auth', 'access']]);
+    $routes->post('daily-session/closing-test', 'Api\DailySessionController::closingTest', ['filter' => ['auth', 'access']]);
+
     // Repasos (con cálculo SM-2)
     $routes->get('topic-reviews/history', 'Api\TopicReviewController::history', ['filter' => ['auth', 'access']]);
     $routes->get('topic-reviews/today', 'Api\TopicReviewController::today', ['filter' => ['auth', 'access']]);

@@ -93,6 +93,24 @@ class Services extends BaseService
         return new \App\Services\StudyPlanService();
     }
 
+    public static function questionSchedule(bool $getShared = true)
+    {
+        if ($getShared) {
+            return static::getSharedInstance('questionSchedule');
+        }
+
+        return new \App\Services\QuestionScheduleService();
+    }
+
+    public static function dailySession(bool $getShared = true)
+    {
+        if ($getShared) {
+            return static::getSharedInstance('dailySession');
+        }
+
+        return new \App\Services\DailySessionService();
+    }
+
     public static function aiChat(bool $getShared = true)
     {
         if ($getShared) {

@@ -31,10 +31,15 @@ class StudyPlanService
 
     public const REST_TYPES = ['descanso', 'festivo', 'examen'];
 
-    // Repasos que cuentan como estudio de un tema (los tests actualizan el SM-2, pero no son "estudiar el tema")
+    // Repasos que cuentan como estudio de un tema. Un test solo cuenta si es del tema nuevo de ese día (ver context)
     private const STUDY_SOURCES = ['self', 'academia'];
 
     private const DEFAULT_QUESTIONS = ['repaso' => 20, 'simulacro_bloque' => 50, 'repaso_bloque' => 30, 'simulacro_parcial' => 60, 'repaso_fallos' => 30];
+
+    // Ritmo real: semanas que se miran, temas previstos para poder valorarlo y retraso del fin del temario que se tolera
+    private const PACE_WINDOW_DAYS = 28;
+    private const PACE_MIN_TOPICS  = 5;
+    private const PACE_MARGIN_DAYS = 14;
 
     private ?string $today = null;
 
@@ -686,6 +691,13 @@ class StudyPlanService
         }
         $behind = array_diff($ctx['uncovered'], $scheduled);
 
+        // Calendarios de antes: los repasos de bloque metían todos los temas del bloque en un solo test corto
+        foreach ($days as $date => $d) {
+            if ($date > $today && $d['type'] === 'repaso_bloque' && ! $d['is_locked'] && count($d['topics']) > Generator::MAX_REVIEW_TOPICS) {
+                return 'Repasos de bloque repartidos en varios días';
+            }
+        }
+
         if ($behind !== []) {
             return sprintf('Vas con retraso: %d tema(s) reprogramados', count($behind));
         }
@@ -814,6 +826,23 @@ class StudyPlanService
             foreach ($rows as $r) {
                 $covered[(int) $r['topic_id']] = $r['first_date'];
             }
+            // Hacer el test del tema nuevo el día que toca también es estudiarlo
+            $rows = db_connect()->table('topic_reviews tr')
+                ->select('tr.topic_id, MIN(d.date) AS first_date')
+                ->join('study_plan_day_topics dt', "dt.topic_id = tr.topic_id AND dt.role = 'nuevo'")
+                ->join('study_plan_days d', 'd.id = dt.day_id AND d.date = DATE(tr.reviewed_at)')
+                ->where('d.plan_id', $plan['id'])
+                ->where('d.type', 'nuevo')
+                ->where('tr.user_id', $userId)
+                ->where('tr.source', 'test')
+                ->groupBy('tr.topic_id')
+                ->get()->getResultArray();
+            foreach ($rows as $r) {
+                $id = (int) $r['topic_id'];
+                if (isset($topics[$id])) {
+                    $covered[$id] = min($covered[$id] ?? $r['first_date'], $r['first_date']);
+                }
+            }
         }
         // Sin empezar de cero, lo ya estudiado antes del plan tampoco se repite como nuevo
         if (! $settings['start_from_scratch']) {
@@ -937,6 +966,20 @@ class StudyPlanService
         if ($unscheduled !== []) {
             $warnings[] = sprintf('%d tema(s) no caben antes del examen: añade días de estudio o sube el ritmo de algún bloque.', count($unscheduled));
         }
+        $pace = $this->pace($days, $ctx, $today, $plan['exam_date']);
+        if ($pace['status'] === 'behind') {
+            $warnings[] = sprintf(
+                'A tu ritmo real (completas el %d %% de los temas nuevos previstos) te quedarían %d temas sin ver el día del examen.',
+                $pace['compliance'],
+                $pace['topics_left_at_exam'],
+            );
+        } elseif ($pace['status'] === 'tight') {
+            $warnings[] = sprintf(
+                'A tu ritmo real (completas el %d %% de los temas nuevos previstos) acabarías el temario el %s, con menos tiempo para la fase final.',
+                $pace['compliance'],
+                (new \DateTimeImmutable($pace['projected_end_date']))->format('d/m/Y'),
+            );
+        }
         $coveredSincePlan = count(array_filter($ctx['covered'], static fn ($d) => $d !== 'antes' && $d < $today));
 
         return [
@@ -964,8 +1007,60 @@ class StudyPlanService
                 'temario_end_date'    => $temarioEnd,
                 'days_to_exam'        => $plan['exam_date'] !== null ? (int) (new \DateTimeImmutable($today))->diff(new \DateTimeImmutable($plan['exam_date']))->format('%r%a') : null,
             ],
+            'pace'                => $pace,
             'warnings'            => $warnings,
         ];
+    }
+
+    // Ritmo real frente al previsto: qué parte de los temas nuevos planificados en las últimas semanas se ha visto
+    // de verdad (un tema reprogramado varias veces cuenta cada vez) y cuándo se acabaría el temario siguiendo así.
+    // status: unknown (aún hay pocos datos) | ok | tight (cabe, pero se come la fase final) | behind (no cabe)
+    private function pace(array $days, array $ctx, string $today, ?string $examDate): array
+    {
+        $from    = Generator::addDays($today, -self::PACE_WINDOW_DAYS);
+        $planned = 0;
+        $future  = [];
+        foreach ($days as $date => $d) {
+            $new = $d['type'] === 'nuevo' ? count($d['topics']) : 0;
+            if ($date < $today) {
+                $planned += $date >= $from ? $new : 0;
+            } elseif (! in_array($d['type'], self::REST_TYPES, true) && $d['phase'] !== 'taper') {
+                $future[$date] = $new;
+            }
+        }
+        $studied = count(array_filter($ctx['covered'], static fn ($d) => $d >= $from && $d < $today));
+        $result  = ['status' => 'unknown', 'planned' => $planned, 'studied' => $studied, 'compliance' => null, 'projected_end_date' => null, 'topics_left_at_exam' => null];
+        if ($planned < self::PACE_MIN_TOPICS || $examDate === null) {
+            return $result;
+        }
+
+        $ratio    = min(1.0, $studied / $planned);
+        $pending  = (float) count($ctx['uncovered']);
+        $newDays  = array_filter($future);
+        $planEnd  = array_key_last($newDays);
+        // Al acabarse los días de temas nuevos previstos, los que falten irían ocupando la fase final a ese mismo ritmo
+        $average  = $newDays === [] ? 1.0 : array_sum($newDays) / count($newDays);
+        $end      = $pending > 0 ? null : $today;
+        foreach ($future as $date => $new) {
+            if ($pending <= 0) {
+                break;
+            }
+            $pending -= ($planEnd === null || $date > $planEnd ? $average : $new) * $ratio;
+            if ($pending < 0.5) {
+                $pending = 0.0;
+                $end     = $date;
+            }
+        }
+        $result['compliance']          = (int) round($ratio * 100);
+        $result['projected_end_date']  = $end;
+        $result['topics_left_at_exam'] = (int) ceil($pending);
+        $result['status']              = match (true) {
+            $end === null                                                                     => 'behind',
+            $planEnd !== null && $end > Generator::addDays($planEnd, self::PACE_MARGIN_DAYS) => 'tight',
+            default                                                                           => 'ok',
+        };
+
+        return $result;
     }
 
     // Días de un rango listos para la API y el MCP
@@ -1011,8 +1106,15 @@ class StudyPlanService
                 $blockIds = array_values(array_unique(array_filter(array_map(static fn ($t) => $t['block_id'], $topics))));
             }
             $test     = $this->testFor($d, $topics, $examQuestions);
-            $checked  = $d['checklist'];
-            $status   = $statuses[$date] ?? ['status' => 'upcoming', 'source' => 'auto'];
+            $status   = $statuses[$date] ?? ['status' => 'upcoming', 'source' => 'auto', 'tested' => false];
+            // Lo que se sabe por la actividad se marca solo; lo marcado a mano manda
+            $studied  = $topics !== [] && array_filter($topics, static fn ($t) => ! $t['studied']) === [];
+            $checked  = $d['checklist'] + array_filter([
+                'estudiado' => $studied,
+                'test'      => $status['tested'],
+                'simulacro' => $status['tested'],
+                'registrar' => $status['tested'],
+            ]);
 
             $result[] = [
                 'date'           => $date,
@@ -1078,31 +1180,42 @@ class StudyPlanService
         $result = [];
         foreach ($days as $date => $d) {
             if (in_array($d['type'], self::REST_TYPES, true)) {
-                $result[$date] = ['status' => $d['type'] === 'examen' ? 'exam' : 'rest', 'source' => 'auto'];
-                continue;
-            }
-            if ($d['manual_status'] !== null) {
-                $result[$date] = ['status' => $d['manual_status'], 'source' => 'manual'];
+                $result[$date] = ['status' => $d['type'] === 'examen' ? 'exam' : 'rest', 'source' => 'auto', 'tested' => false];
                 continue;
             }
             $topicIds = array_map(static fn ($t) => $t['topic_id'], $d['topics']);
-            $done     = match ($d['type']) {
-                'nuevo'         => $topicIds !== [] && array_diff($topicIds, array_keys($ctx['covered'])) === [],
-                'caso_practico' => isset($practice[$date]),
-                default         => isset($linkedDone[$d['test_attempt_id'] ?? 0]) || $this->testMatches($d, $topicIds, $tests[$date] ?? []),
-            };
+            // Test (o práctica) del día ya hecho
+            $tested = $d['type'] === 'caso_practico'
+                ? isset($practice[$date])
+                : isset($linkedDone[$d['test_attempt_id'] ?? 0]) || $this->testMatches($d, $topicIds, $tests[$date] ?? []);
+            if ($d['manual_status'] !== null) {
+                $result[$date] = ['status' => $d['manual_status'], 'source' => 'manual', 'tested' => $tested];
+                continue;
+            }
+            $done = $d['type'] === 'nuevo' ? $topicIds !== [] && array_diff($topicIds, array_keys($ctx['covered'])) === [] : $tested;
             $result[$date] = [
                 'status' => $done ? 'done' : ($date < $today ? 'missed' : ($date === $today ? 'pending' : 'upcoming')),
                 'source' => 'auto',
+                'tested' => $tested,
             ];
         }
 
         return $result;
     }
 
+    // Preguntas del test de los temas nuevos de un día
+    public static function newTopicQuestions(int $topics): int
+    {
+        return max(10, min(30, 10 * $topics));
+    }
+
     private function testMatches(array $day, array $topicIds, array $tests): bool
     {
         foreach ($tests as $t) {
+            // El repaso mixto de Hoy es aparte del test del día
+            if ($t['mode'] === 'daily') {
+                continue;
+            }
             $ok = match ($day['type']) {
                 'simulacro_parcial' => in_array($t['mode'], ['full', 'exam'], true),
                 'repaso_fallos'     => in_array($t['mode'], ['failed', 'review'], true),
@@ -1122,15 +1235,16 @@ class StudyPlanService
         $topicIds = array_map(static fn ($t) => $t['topic_id'], $topics);
         $count    = $day['question_count'];
         $params   = match ($day['type']) {
-            'nuevo'             => $topicIds === [] ? null : ['mode' => 'topics', 'topic_ids' => $topicIds, 'question_count' => max(10, min(30, 10 * count($topicIds)))],
+            'nuevo'             => $topicIds === [] ? null : ['mode' => 'topics', 'topic_ids' => $topicIds, 'question_count' => self::newTopicQuestions(count($topicIds)), 'balanced' => true],
             'repaso'            => $topicIds === []
                 ? ['mode' => 'review', 'question_count' => $count ?? 20]
-                : ['mode' => 'topics', 'topic_ids' => $topicIds, 'question_count' => $count ?? 20],
-            'simulacro_bloque', 'repaso_bloque' => $day['block_ids'] !== []
-                ? ['mode' => 'topics', 'block_ids' => $day['block_ids'], 'question_count' => $count ?? 30]
-                : ($topicIds === [] ? null : ['mode' => 'topics', 'topic_ids' => $topicIds, 'question_count' => $count ?? 30]),
+                : ['mode' => 'topics', 'topic_ids' => $topicIds, 'question_count' => $count ?? 20, 'balanced' => true],
+            // El repaso de bloque es de unos temas del bloque; el simulacro, del bloque entero
+            'repaso_bloque', 'simulacro_bloque' => $day['block_ids'] !== [] && ($day['type'] === 'simulacro_bloque' || $topicIds === [])
+                ? ['mode' => 'topics', 'block_ids' => $day['block_ids'], 'question_count' => $count ?? 30, 'balanced' => true]
+                : ($topicIds === [] ? null : ['mode' => 'topics', 'topic_ids' => $topicIds, 'question_count' => $count ?? 30, 'balanced' => true]),
             'simulacro_parcial' => ['mode' => 'full', 'question_count' => $count ?? ($examQuestions ?: 60)],
-            'repaso_fallos'     => ['mode' => 'failed', 'question_count' => $count ?? 30],
+            'repaso_fallos'     => ['mode' => 'failed', 'question_count' => $count ?? 30, 'include_learning' => true],
             default             => null,
         };
         if ($params === null) {
@@ -1161,7 +1275,7 @@ class StudyPlanService
                 ['key' => 'lectura', 'label' => "Lectura del resumen {$temas}"],
                 ['key' => 'esquema', 'label' => 'Esquema propio'],
                 ['key' => 'datos', 'label' => 'Memorizar los datos duros (artículos, plazos, cifras, fechas)'],
-                ['key' => 'estudiado', 'label' => 'Marcar el tema como estudiado en "Hoy"'],
+                ['key' => 'estudiado', 'label' => 'Tema estudiado (se marca solo al puntuarlo o hacer su test)'],
                 ['key' => 'test', 'label' => "Test {$temas} en OpoTime"],
             ],
             'repaso' => $day['phase'] === 'taper'

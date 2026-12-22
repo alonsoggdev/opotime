@@ -1,0 +1,383 @@
+import { useState } from 'react'
+import type { ReactNode } from 'react'
+import type { UserTopic } from '../types'
+import type { DailySession as Session, SessionTopic, StudyTopic } from '../services/dailySession'
+import { useCreateSessionTest, useUpdateSessionPreference } from '../hooks/useDailySession'
+import { useCreateDayTest } from '../hooks/useStudyPlan'
+import { DAY_TYPE_STYLE } from '../utils/calendarStyles'
+import { formatMinutes } from '../utils/examFormat'
+import { openTestInApp } from '../utils/practice'
+import { navigate } from '../navigation'
+import { ForgettingCurve } from './ForgettingCurve'
+import { ReviewTestModal } from './ReviewTestModal'
+
+const MINUTE_OPTIONS = [30, 60, 90, 120, 180, 240]
+
+const primaryButton = 'signature-gradient text-on-primary font-bold px-6 py-3 rounded-xl text-sm active:scale-95 transition-all hover:scale-[1.02] disabled:opacity-60 disabled:cursor-not-allowed disabled:transform-none'
+const secondaryButton = 'border border-primary/40 text-primary font-bold px-4 py-2.5 rounded-xl text-sm hover:bg-primary/5 active:scale-95 transition-all disabled:opacity-60 disabled:cursor-not-allowed disabled:transform-none'
+const chipButton = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed'
+
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`
+}
+
+// ── Paso de la sesión ────────────────────────────────────────────────────────
+
+function Step({ number, title, meta, done, children }: { number: number; title: string; meta?: string; done: boolean; children: ReactNode }) {
+  return (
+    <li className="bg-surface-container-lowest rounded-xl p-5 sm:p-6">
+      <div className="flex items-center gap-3 mb-3">
+        <span className={`w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-sm font-black ${done ? 'bg-emerald-600 text-white' : 'bg-primary/10 text-primary'}`}>
+          {done ? <span className="material-symbols-outlined text-lg" aria-label="Hecho">check</span> : number}
+        </span>
+        <h4 className="text-lg font-bold font-headline text-on-surface flex-1 min-w-0">{title}</h4>
+        {meta && !done && <span className="text-xs font-semibold text-on-surface-variant shrink-0">{meta}</span>}
+      </div>
+      <div className="sm:pl-11 space-y-4">{children}</div>
+    </li>
+  )
+}
+
+function TopicRow({ topic, userTopic, studied, showBlock, isNew, hasNotes, studyingTopicId, onStudy, children }: {
+  topic: SessionTopic
+  userTopic: UserTopic | undefined
+  studied: boolean
+  showBlock: boolean
+  isNew: boolean
+  hasNotes?: boolean
+  // Tema que se está estudiando ahora (null si ninguno): bloquea el resto de botones
+  studyingTopicId: number | null
+  onStudy: (topic: UserTopic) => void
+  children?: ReactNode
+}) {
+  const studying = studyingTopicId !== null
+  return (
+    <div className="border-l-4 border-primary/30 pl-4 py-1">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-bold text-on-surface">
+            {studied && <span className="material-symbols-outlined text-base text-emerald-600 align-text-bottom mr-1" title="Estudiado hoy">check_circle</span>}
+            Tema {topic.number}: {topic.title}
+          </p>
+          <p className="text-xs text-on-surface-variant mt-0.5">
+            {[
+              showBlock ? topic.block : null,
+              topic.days_overdue > 0 ? plural(topic.days_overdue, 'día de retraso', 'días de retraso') : null,
+              topic.available_questions === 0 ? 'sin preguntas en tu banco' : null,
+            ].filter(Boolean).join(' · ')}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {hasNotes !== undefined && (
+            <button type="button" onClick={() => navigate(`/notes?topic=${topic.topic_id}`)} className={secondaryButton}>
+              {hasNotes ? 'Abrir apuntes' : 'Escribir apuntes'}
+            </button>
+          )}
+          {children}
+          {!studied && userTopic && (
+            <button type="button" onClick={() => onStudy(userTopic)} disabled={studying} className={primaryButton}>
+              {studyingTopicId === topic.topic_id ? 'Estudiando' : 'Estudiar'}
+            </button>
+          )}
+        </div>
+      </div>
+      {!isNew && <div className="mt-2"><ForgettingCurve topicId={topic.topic_id} collapsible compact /></div>}
+    </div>
+  )
+}
+
+// ── Minutos disponibles hoy ──────────────────────────────────────────────────
+
+function MinutesPicker({ session }: { session: Session }) {
+  const update = useUpdateSessionPreference()
+  const { available, source } = session.minutes
+  const options = available !== null && !MINUTE_OPTIONS.includes(available)
+    ? [...MINUTE_OPTIONS, available].sort((a, b) => a - b)
+    : MINUTE_OPTIONS
+
+  return (
+    <label className="inline-flex items-center gap-2 text-xs font-semibold text-on-surface-variant">
+      <span className="material-symbols-outlined text-base">schedule</span>
+      Hoy tengo
+      <select
+        value={available ?? ''}
+        disabled={update.isPending}
+        onChange={(e) => update.mutate({
+          key: 'study_minutes_today',
+          // Sin minutos: vuelve al tiempo habitual de Ajustes
+          value: JSON.stringify({ date: session.date, minutes: e.target.value === '' ? 0 : Number(e.target.value) }),
+        })}
+        className="bg-surface border border-outline-variant rounded-lg px-2 py-1.5 text-xs font-bold text-on-surface"
+      >
+        <option value="">{source === 'today' ? 'el tiempo habitual' : 'sin indicar'}</option>
+        {options.map((m) => <option key={m} value={m}>{formatMinutes(m)}</option>)}
+      </select>
+    </label>
+  )
+}
+
+// ── Paso 1: repaso ───────────────────────────────────────────────────────────
+
+function ReviewStep({ session, onStart, isStarting, row }: {
+  session: Session
+  onStart: () => void
+  isStarting: boolean
+  row: (topic: SessionTopic & { studied: boolean }) => ReactNode
+}) {
+  const { review, manual_reviews: manual, minutes } = session
+  const finished = review.status === 'done' || review.status === 'none'
+  const last = review.completed[0]
+
+  return (
+    <Step
+      number={1}
+      title="Repaso mixto"
+      meta={finished ? undefined : `~${formatMinutes(minutes.review)}`}
+      done={finished && manual.every((t) => t.studied) && (review.status === 'done' || manual.length > 0)}
+    >
+      {review.status === 'none' && manual.length === 0 && (
+        <p className="text-sm text-on-surface-variant">Hoy no te toca repasar nada: ningún tema vence y no hay fallos que repetir.</p>
+      )}
+      {last && (
+        <p className="text-sm text-on-surface">
+          Repaso hecho: <strong>{last.correct} de {last.question_count}</strong> bien.{' '}
+          <button type="button" onClick={() => openTestInApp(last.test_id)} className="font-semibold text-primary hover:underline">Ver corrección</button>
+        </p>
+      )}
+      {!finished && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-sm text-on-surface">
+              <strong>{plural(review.question_count, 'pregunta', 'preguntas')}</strong> en un solo test
+              {review.status === 'pending' && review.topics.length > 0 && ` de ${plural(review.topics.length, 'tema', 'temas')}, los más atrasados primero`}
+              {review.status === 'pending' && review.failed_questions > 0 && `. ${plural(review.failed_questions, 'es un fallo que toca repetir', 'son fallos que toca repetir')}`}.
+            </p>
+            {review.status === 'pending' && review.topics.length > 0 && (
+              <ul className="flex flex-wrap gap-1.5 mt-2">
+                {review.topics.map((t) => (
+                  <li key={t.topic_id} title={t.title} className="px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container text-xs font-semibold">
+                    T{t.number}{t.days_overdue > 0 ? ` · ${t.days_overdue} d` : ''}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <button type="button" onClick={onStart} disabled={isStarting} className={`${primaryButton} shrink-0 self-start sm:self-center`}>
+            {isStarting ? 'Preparando…' : review.status === 'in_progress' ? 'Continuar repaso' : 'Empezar repaso'}
+          </button>
+        </div>
+      )}
+      {review.status === 'pending' && review.deferred > 0 && (
+        <p className="text-xs text-on-surface-variant">
+          {plural(review.deferred, 'tema más espera', 'temas más esperan')} repaso: {review.deferred === 1 ? 'saldrá' : 'saldrán'} en los próximos días.
+        </p>
+      )}
+      {review.status === 'done' && review.question_count > 0 && (
+        <button type="button" onClick={onStart} disabled={isStarting} className={secondaryButton}>
+          {isStarting ? 'Preparando…' : `¿Tienes más tiempo? Otro repaso (${review.question_count})`}
+        </button>
+      )}
+      {manual.length > 0 && (
+        <div className="space-y-3">
+          <p className="text-xs text-on-surface-variant">Sin preguntas para un test: repásalos con tus apuntes y ponte nota.</p>
+          {manual.map(row)}
+        </div>
+      )}
+    </Step>
+  )
+}
+
+// ── Paso 2: lo del día ───────────────────────────────────────────────────────
+
+function CalendarTask({ session }: { session: Session }) {
+  const createTest = useCreateDayTest()
+  const day = session.calendar
+  if (day === null) return null
+  const done = day.status === 'done'
+  const openId = day.test?.test_attempt_id
+
+  function start() {
+    if (day === null) return
+    if (openId && !done) openTestInApp(openId)
+    else createTest.mutate(day.date, { onSuccess: (test) => openTestInApp(test.test_id) })
+  }
+
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="min-w-0 text-sm text-on-surface">
+        <p>
+          {day.blocks.length > 0 && <strong>{day.blocks.map((b) => b.name).join(', ')}. </strong>}
+          {day.topics.length > 0 && `Temas ${day.topics.map((t) => t.number).join(', ')}. `}
+          {day.question_count && plural(day.question_count, 'pregunta', 'preguntas') + '.'}
+        </p>
+        {createTest.error && <p className="text-error mt-1">{createTest.error.message}</p>}
+      </div>
+      {!done && day.test && (
+        <button type="button" onClick={start} disabled={createTest.isPending} className={`${primaryButton} shrink-0`}>
+          {createTest.isPending ? 'Preparando…' : openId ? 'Continuar test' : 'Hacer el test'}
+        </button>
+      )}
+      {!done && day.type === 'caso_practico' && (
+        <button type="button" onClick={() => navigate('/practica')} className={`${primaryButton} shrink-0`}>Ir a Práctica</button>
+      )}
+    </div>
+  )
+}
+
+// ── Paso 3: cierre ───────────────────────────────────────────────────────────
+
+function ClosingStep({ session, onStart, isStarting }: { session: Session; onStart: () => void; isStarting: boolean }) {
+  const { closing, mistakes, minutes } = session
+  const pending = closing !== null && closing.status !== 'done'
+
+  return (
+    <Step number={3} title="Cierre" meta={pending ? `~${formatMinutes(minutes.closing)}` : undefined} done={closing?.status === 'done'}>
+      {pending && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <p className="text-sm text-on-surface">
+            Test de {plural(closing.question_count, 'pregunta', 'preguntas')} de lo que has estudiado hoy. Su nota decide cuándo vuelves a verlo y marca el día como hecho.
+          </p>
+          <button type="button" onClick={onStart} disabled={isStarting} className={`${primaryButton} shrink-0 self-start sm:self-center`}>
+            {isStarting ? 'Preparando…' : closing.status === 'in_progress' ? 'Continuar test' : 'Hacer el test'}
+          </button>
+        </div>
+      )}
+      {closing?.status === 'done' && <p className="text-sm text-on-surface">Test del tema nuevo hecho.</p>}
+      {mistakes.count > 0 ? (
+        <div className="text-sm text-on-surface">
+          <p>Hoy has fallado o dejado en blanco {plural(mistakes.count, 'pregunta', 'preguntas')}. Mira por qué: volverán a salir mañana y, si las aciertas, a los 3, 7 y 21 días.</p>
+          <div className="flex flex-wrap gap-2 mt-2">
+            {mistakes.tests.map((t) => (
+              <button key={t.test_id} type="button" onClick={() => openTestInApp(t.test_id)} className={secondaryButton}>
+                Revisar {plural(t.count, 'fallo', 'fallos')}{t.mode === 'daily' ? ' del repaso' : ''}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : !pending && <p className="text-sm text-on-surface-variant">Cuando hagas un test, aquí verás los fallos que revisar.</p>}
+    </Step>
+  )
+}
+
+// ── Sesión ───────────────────────────────────────────────────────────────────
+
+export function DailySession({ session, topics, studyByBlocks, studyingTopicId, onStudy, onAddTopics, onOpenAcademia, adminAction }: {
+  session: Session
+  topics: UserTopic[]
+  studyByBlocks: boolean
+  studyingTopicId: number | null
+  onStudy: (topic: UserTopic) => void
+  onAddTopics: () => void
+  onOpenAcademia: () => void
+  adminAction?: ReactNode
+}) {
+  const createTest = useCreateSessionTest()
+  const [reviewing, setReviewing] = useState<UserTopic | null>(null)
+  const byId = new Map(topics.map((t) => [Number(t.topic_id), t]))
+  const day = session.calendar
+  const task = day !== null && !session.rest && day.type !== 'nuevo'
+  const starting = createTest.isPending ? createTest.variables : null
+
+  const start = (kind: 'review' | 'closing', openId: number | null) => {
+    if (openId !== null) openTestInApp(openId)
+    else createTest.mutate(kind, { onSuccess: (test) => openTestInApp(test.test_id) })
+  }
+
+  const row = (topic: (SessionTopic & { studied: boolean }) | StudyTopic, isNew = false, extra = false) => {
+    const userTopic = byId.get(topic.topic_id)
+    return (
+      <TopicRow
+        key={topic.topic_id}
+        topic={topic}
+        userTopic={userTopic}
+        studied={topic.studied}
+        showBlock={studyByBlocks}
+        isNew={isNew}
+        hasNotes={'has_notes' in topic ? topic.has_notes : undefined}
+        studyingTopicId={studyingTopicId}
+        onStudy={onStudy}
+      >
+        {extra && userTopic && topic.available_questions > 0 && (
+          <button type="button" onClick={() => setReviewing(userTopic)} className={secondaryButton}>Test</button>
+        )}
+      </TopicRow>
+    )
+  }
+
+  return (
+    <section className="mb-12" aria-label="Sesión de hoy">
+      <div className="flex items-center gap-x-4 gap-y-3 mb-4 flex-wrap">
+        <h3 className="text-2xl font-bold font-headline text-on-surface">Sesión de hoy</h3>
+        {day && (
+          <button
+            type="button"
+            onClick={() => navigate(`/calendario?date=${day.date}`)}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold hover:brightness-95 ${DAY_TYPE_STYLE[day.type].cell}`}
+          >
+            <span className="material-symbols-outlined text-sm">{DAY_TYPE_STYLE[day.type].icon}</span>
+            {day.label}
+          </button>
+        )}
+        <div className="sm:ml-auto"><MinutesPicker session={session} /></div>
+      </div>
+
+      {session.done && (
+        <div className="mb-4 flex items-center gap-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 px-5 py-4">
+          <span className="material-symbols-outlined text-2xl">task_alt</span>
+          <p className="text-sm font-semibold">Sesión completa. Lo de hoy está hecho.</p>
+        </div>
+      )}
+      {session.rest && day && (
+        <p className="mb-4 rounded-xl bg-surface-container-low px-5 py-4 text-sm text-on-surface">
+          {day.type === 'examen' ? 'Hoy es el examen. Mucha suerte.' : 'Hoy toca descansar. Si te apetece, puedes adelantar el repaso.'}
+        </p>
+      )}
+      {createTest.error && (
+        <p className="mb-4 text-sm text-error bg-error/10 border border-error/20 rounded-xl px-4 py-3">{createTest.error.message}</p>
+      )}
+
+      <ol className="space-y-3">
+        <ReviewStep session={session} onStart={() => start('review', session.review.open_test_id)} isStarting={starting === 'review'} row={(t) => row(t)} />
+
+        {(!session.rest || session.extra_topics.length > 0) && (
+          <Step
+            number={2}
+            title={task ? day.label : 'Tema nuevo'}
+            meta={session.minutes.new_topics ? `~${formatMinutes(session.minutes.new_topics)}` : undefined}
+            done={task ? day.status === 'done' : session.new_topics.length > 0 && session.new_topics.every((t) => t.studied)}
+          >
+            {task && <CalendarTask session={session} />}
+            {session.new_topics.map((t) => row(t, true))}
+            {!task && !session.rest && session.new_topics.length === 0 && (
+              <p className="text-sm text-on-surface-variant">Ya has visto todo tu temario. Hoy, con el repaso basta.</p>
+            )}
+            {session.extra_topics.length > 0 && (
+              <>
+                <p className="text-xs font-semibold text-on-surface-variant">Añadidos por ti</p>
+                {session.extra_topics.map((t) => row(t, false, true))}
+              </>
+            )}
+          </Step>
+        )}
+
+        {(!session.rest || session.mistakes.count > 0) && (
+          <ClosingStep session={session} onStart={() => start('closing', session.closing?.open_test_id ?? null)} isStarting={starting === 'closing'} />
+        )}
+      </ol>
+
+      <div className="flex flex-wrap gap-2 mt-4">
+        <button type="button" onClick={onAddTopics} className={`${chipButton} bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest`}>
+          <span className="material-symbols-outlined text-sm">add</span>
+          Añadir temas a hoy
+        </button>
+        <button type="button" onClick={onOpenAcademia} className={`${chipButton} bg-secondary-container text-on-secondary-container hover:bg-secondary/20`}>
+          <span className="material-symbols-outlined text-sm">school</span>
+          Vistos en la academia
+        </button>
+        {adminAction}
+      </div>
+
+      {reviewing && <ReviewTestModal topic={reviewing} onClose={() => setReviewing(null)} />}
+    </section>
+  )
+}

@@ -108,6 +108,23 @@ final class StudyPlanGeneratorTest extends CIUnitTestCase
         $this->assertSame([1], array_values(array_unique($weeks)));
     }
 
+    public function testBlockReviewsCoverEveryTopicWithEnoughQuestions(): void
+    {
+        // Un bloque de 25 temas se reparte en 3 repasos; el de 8 cabe en uno
+        $days    = $this->generate([1 => 25, 2 => 8], '2027-10-14')['days'];
+        $reviews = array_values(array_filter($days, static fn ($d) => $d['type'] === 'repaso_bloque'));
+        $this->assertGreaterThanOrEqual(4, count($reviews));
+
+        foreach ($reviews as $d) {
+            $this->assertLessThanOrEqual(StudyPlanGenerator::MAX_REVIEW_TOPICS, count($d['topic_ids']));
+            $this->assertGreaterThanOrEqual(3 * count($d['topic_ids']), $d['question_count']);
+        }
+        // La primera vuelta pasa por todos los temas
+        $seen = array_merge(...array_column(array_slice($reviews, 0, 4), 'topic_ids'));
+        sort($seen);
+        $this->assertSame(range(1, 33), $seen);
+    }
+
     public function testTightPlanSpeedsUpBlocksButNeverDifficultOnes(): void
     {
         // 60 temas en ~7 semanas: a 1 por día no cabe con la reserva final

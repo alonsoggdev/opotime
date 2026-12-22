@@ -84,7 +84,7 @@ class McpServer
                 . 'repasar y, cuando tengas una recomendación concreta, déjasela con send_oppy_message para que '
                 . 'Oppy, la mascota de la app, se la muestre. Puedes prepararle simulacros con create_practice_test '
                 . 'y añadir a su banco preguntas que leas de otras webs con add_questions. Su calendario de estudio '
-                . '(qué toca cada día hasta el examen) está en get_calendar_plan y get_calendar_day; ajústalo con '
+                . '(qué toca cada día hasta el examen) está en get_calendar_plan y get_calendar_day, y su sesión de hoy en get_daily_session; ajústalo con '
                 . 'update_calendar_day, set_block_pace y add_calendar_exception. Sus apuntes de cada tema se listan con '
                 . 'list_notes, se leen en Markdown con get_notes (por ejemplo, para generar preguntas sobre ellos y '
                 . 'añadirlas con add_questions) y se modifican con update_notes. Responde en español.',
@@ -279,6 +279,15 @@ class McpServer
                 'annotations' => ['readOnlyHint' => true, 'openWorldHint' => false],
             ],
             [
+                'name'        => 'get_daily_session',
+                'title'       => 'Sesión de hoy',
+                'description' => 'Sesión de estudio de hoy tal como la ve el opositor en la app: repaso mixto (temas que tocan, los más '
+                    . 'atrasados primero, y preguntas falladas que vuelven a los 1, 3, 7 y 21 días), temas nuevos, test de cierre, '
+                    . 'fallos de hoy, minutos disponibles y si ya está completa.',
+                'inputSchema' => ['type' => 'object', 'properties' => new \stdClass(), 'additionalProperties' => false],
+                'annotations' => ['readOnlyHint' => true, 'openWorldHint' => false],
+            ],
+            [
                 'name'        => 'get_calendar_day',
                 'title'       => 'Día del calendario',
                 'description' => 'Qué toca un día concreto del calendario: tipo, temas con su bloque, checklist, estado y los '
@@ -401,6 +410,7 @@ class McpServer
             'add_questions'             => $this->addQuestions($args),
             'get_calendar_plan'         => $this->calendarPlan($args),
             'get_calendar_day'          => $this->plans()->day($this->userId, $this->dateArg($args, 'date') ?? $this->plans()->today()),
+            'get_daily_session'         => service('dailySession')->state($this->userId),
             'regenerate_calendar_plan'  => $this->regenerateCalendar($args),
             'update_calendar_day'       => $this->plans()->updateDay($this->userId, (string) ($args['date'] ?? ''), array_diff_key($args, ['date' => true])),
             'set_block_pace'            => $this->plans()->setBlockPace(

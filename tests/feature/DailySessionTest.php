@@ -1,0 +1,243 @@
+<?php
+
+use App\Services\QuestionScheduleService;
+use CodeIgniter\Test\CIUnitTestCase;
+use CodeIgniter\Test\DatabaseTestTrait;
+use CodeIgniter\Test\FeatureTestTrait;
+
+/**
+ * Sesión de hoy: repaso mixto, temas nuevos y test de cierre.
+ *
+ * @internal
+ */
+final class DailySessionTest extends CIUnitTestCase
+{
+    use DatabaseTestTrait;
+    use FeatureTestTrait;
+
+    protected $migrate   = true;
+    protected $refresh   = true;
+    protected $namespace = 'App';
+
+    private int $userId;
+    private string $token;
+    /** @var array<int, int> número de tema => topic_id */
+    private array $topicIds = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('users')->insert([
+            'email' => 'sesion@example.com', 'password' => '',
+            'role_id' => (int) $this->db->table('roles')->where('name', 'user')->get()->getRow()?->id ?: (int) $this->db->table('roles')->get()->getRow()->id,
+            'created_at' => $now,
+        ]);
+        $this->userId = (int) $this->db->insertID();
+        $this->token  = bin2hex(random_bytes(16));
+        $this->db->table('user_tokens')->insert([
+            'user_id' => $this->userId, 'token' => $this->token, 'expires_at' => date('Y-m-d H:i:s', time() + 3600), 'created_at' => $now,
+        ]);
+        $this->db->table('processes')->insert(['user_id' => $this->userId, 'name' => 'Proceso', 'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
+        $this->db->table('exams')->insert([
+            'process_id' => (int) $this->db->insertID(), 'name' => 'Test', 'type' => 'test', 'position' => 1, 'is_eliminatory' => 1,
+            'exam_date' => date('Y-m-d', strtotime('+200 days')), 'test_question_count' => 100, 'test_duration_minutes' => 100,
+            'status' => 'pending', 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $this->db->table('topic_categories')->insert(['name' => 'Bloque', 'created_at' => $now, 'updated_at' => $now]);
+        $block = (int) $this->db->insertID();
+
+        // 12 temas con 8 preguntas cada uno, menos el 9, que no tiene
+        for ($n = 1; $n <= 12; $n++) {
+            $this->db->table('topics')->insert(['title' => "Tema {$n}", 'topic_number' => $n, 'category_id' => $block, 'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
+            $this->topicIds[$n] = (int) $this->db->insertID();
+            $this->db->table('user_topics')->insert(['user_id' => $this->userId, 'topic_id' => $this->topicIds[$n], 'created_at' => $now, 'updated_at' => $now]);
+            for ($q = 0; $n !== 9 && $q < 8; $q++) {
+                $this->db->table('questions')->insert(['user_id' => $this->userId, 'statement' => "P{$q} T{$n}", 'topic_id' => $this->topicIds[$n], 'created_at' => $now, 'updated_at' => $now]);
+                $question = (int) $this->db->insertID();
+                foreach ([1, 0, 0] as $o => $correct) {
+                    $this->db->table('question_options')->insert(['question_id' => $question, 'text' => "O{$o}", 'is_correct' => $correct, 'position' => $o + 1]);
+                }
+            }
+        }
+    }
+
+    // Tema estudiado hace $daysAgo días cuyo repaso tocaba hace $overdue
+    private function study(int $number, int $overdue, int $daysAgo = 40): void
+    {
+        $date = date('Y-m-d', strtotime("-{$daysAgo} days")) . ' 10:00:00';
+        $due  = date('Y-m-d', strtotime("-{$overdue} days")) . ' 00:00:00';
+        $this->db->table('user_topics')->where('topic_id', $this->topicIds[$number])->update([
+            'status' => 'in_progress', 'study_count' => 1, 'interval_days' => 5, 'last_studied_at' => $date, 'next_review_at' => $due,
+        ]);
+        $this->db->table('topic_reviews')->insert([
+            'user_id' => $this->userId, 'topic_id' => $this->topicIds[$number], 'performance_score' => 7, 'source' => 'self', 'reviewed_at' => $date, 'created_at' => $date,
+            'new_interval_days' => 5, 'new_ease_factor' => 2.5,
+        ]);
+    }
+
+    private function call_(string $method, string $path, array $body = []): array
+    {
+        $response = $this->withHeaders(['Authorization' => 'Bearer ' . $this->token])->withBodyFormat('json')->{$method}('api/' . $path, $body);
+
+        return json_decode($response->getJSON(), true) ?? [];
+    }
+
+    private function preference(string $key, string $value): void
+    {
+        $this->call_('put', "preferences/{$key}", ['value' => $value]);
+    }
+
+    // Responde un test: bien todo salvo las preguntas de $wrong temas
+    private function solve(int $testId, array $wrongTopics = []): array
+    {
+        $rows = $this->db->table('test_attempt_answers taa')->select('taa.question_id, q.topic_id')
+            ->join('questions q', 'q.id = taa.question_id')->where('taa.test_attempt_id', $testId)->get()->getResultArray();
+        $answers = [];
+        foreach ($rows as $r) {
+            $right     = in_array((int) $r['topic_id'], $wrongTopics, true) ? 0 : 1;
+            $answers[] = [
+                'question_id' => (int) $r['question_id'],
+                'option_ids'  => [(int) $this->db->table('question_options')->where('question_id', $r['question_id'])->where('is_correct', $right)->get()->getRow()->id],
+            ];
+        }
+
+        return $this->call_('post', "tests/{$testId}/complete", ['duration_seconds' => 60, 'answers' => $answers]);
+    }
+
+    public function testMixedReviewTakesTheMostOverdueTopicsFirst(): void
+    {
+        // El tema 8 es el más atrasado aunque sea el último por número
+        foreach ([1 => 1, 2 => 2, 3 => 3, 4 => 4, 5 => 5, 6 => 6, 8 => 20] as $number => $overdue) {
+            $this->study($number, $overdue);
+        }
+        $state = $this->call_('get', 'daily-session');
+
+        $this->assertSame('pending', $state['review']['status']);
+        $this->assertSame(25, $state['review']['question_count']);
+        $this->assertSame([8, 6, 5, 4, 3], array_column($state['review']['topics'], 'number'));
+        $this->assertSame(20, $state['review']['topics'][0]['days_overdue']);
+        $this->assertSame(2, $state['review']['deferred']);
+        $this->assertFalse($state['done']);
+
+        // Se crea una vez y se reutiliza hasta terminarlo
+        $test = $this->call_('post', 'daily-session/review-test');
+        $this->assertSame(25, $test['question_count']);
+        $this->assertSame($test['test_id'], $this->call_('post', 'daily-session/review-test')['test_id']);
+        $this->assertSame('in_progress', $this->call_('get', 'daily-session')['review']['status']);
+
+        $this->solve($test['test_id'], [$this->topicIds[8]]);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame('done', $state['review']['status']);
+        $this->assertSame(5, $state['mistakes']['count']);
+
+        // El test mueve el próximo repaso de sus temas; los que no cabían siguen pendientes y salen en el siguiente
+        $next = fn (int $n) => substr($this->db->table('user_topics')->where('topic_id', $this->topicIds[$n])->get()->getRow()->next_review_at, 0, 10);
+        $this->assertGreaterThan(date('Y-m-d'), $next(6));
+        $this->assertGreaterThan($next(8), $next(6));
+        $this->assertSame([2, 1], array_column($state['review']['topics'], 'number'));
+    }
+
+    public function testFailedQuestionsComeBackInTheMixedReview(): void
+    {
+        $test = $this->call_('post', 'tests', ['mode' => 'topics', 'topic_ids' => [$this->topicIds[1]], 'question_count' => 4]);
+        $this->solve($test['test']['id'], [$this->topicIds[1]]);
+
+        $schedules = $this->db->table('question_schedules')->get()->getResultArray();
+        $this->assertCount(4, $schedules);
+        $this->assertSame(date('Y-m-d', strtotime('+1 day')), $schedules[0]['due_date']);
+        $this->assertSame('none', $this->call_('get', 'daily-session')['review']['status']);
+
+        // Al día siguiente vuelven, con un tope de 2 para no mover el repaso de un tema que no toca
+        $this->db->table('question_schedules')->where('id >', 0)->update(['due_date' => date('Y-m-d')]);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame(2, $state['review']['failed_questions']);
+        $this->assertSame([], $state['review']['topics']);
+
+        $review = $this->call_('post', 'daily-session/review-test');
+        $this->solve($review['test_id']);
+        $steps = array_column($this->db->table('question_schedules')->orderBy('step')->get()->getResultArray(), 'step');
+        $this->assertSame([0, 0, 1, 1], array_map('intval', $steps));
+
+        // Rehacer el calendario desde el historial da lo mismo salvo las fechas tocadas a mano en este test
+        (new QuestionScheduleService())->rebuildAll();
+        $this->assertSame(4, $this->db->table('question_schedules')->countAllResults());
+    }
+
+    public function testNewTopicsAndClosingTestWithoutCalendar(): void
+    {
+        $this->study(9, 3);   // sin preguntas: se repasa a mano
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame('none', $state['review']['status']);
+        $this->assertSame([9], array_column($state['manual_reviews'], 'number'));
+        $this->assertSame([1, 2], array_column($state['new_topics'], 'number'));
+        $this->assertSame(['pending', 16], [$state['closing']['status'], $state['closing']['question_count']]);
+
+        $test = $this->call_('post', 'daily-session/closing-test');
+        $this->assertSame($test['test_id'], $this->call_('post', 'daily-session/closing-test')['test_id']);
+        $this->solve($test['test_id']);
+
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame('done', $state['closing']['status']);
+        $this->assertSame([true, true], array_column($state['new_topics'], 'studied'));
+        $this->assertFalse($state['done']);
+
+        $this->call_('post', 'topic-reviews', ['topic_id' => $this->topicIds[9], 'performance_score' => 8]);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame([true], array_column($state['manual_reviews'], 'studied'));
+        $this->assertTrue($state['done']);
+    }
+
+    public function testCalendarDayIsCompletedByItsClosingTest(): void
+    {
+        $this->call_('post', 'study-plan', ['start_date' => date('Y-m-d'), 'start_from_scratch' => true]);
+        // Sea el día de la semana que sea, hoy toca el tema 3
+        $planned = array_diff(array_column($this->call_('get', 'study-plan/days/today')['topics'], 'topic_id'), [$this->topicIds[3]]);
+        $this->call_('put', 'study-plan/days/' . date('Y-m-d'), [
+            'type' => 'nuevo', 'add_topic_ids' => [$this->topicIds[3]], 'remove_topic_ids' => array_values($planned),
+        ]);
+
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame([3], array_column($state['new_topics'], 'number'));
+        $this->assertSame('pending', $state['calendar']['status']);
+
+        $test = $this->call_('post', 'daily-session/closing-test');
+        $this->assertSame(8, $test['question_count']);
+        $this->solve($test['test_id']);
+
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame('done', $state['calendar']['status']);
+        $this->assertSame('done', $state['closing']['status']);
+        $this->assertTrue($state['done']);
+        $checks = array_column($state['calendar']['checklist'], 'done', 'key');
+        $this->assertTrue($checks['estudiado']);
+        $this->assertTrue($checks['test']);
+    }
+
+    public function testAvailableMinutesResizeTheSession(): void
+    {
+        foreach (range(1, 8) as $n) {
+            $this->study($n, 1);
+        }
+        $this->preference('study_minutes', json_encode(array_fill_keys(range(1, 7), 120)));
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame([120, 'weekday', 30], [$state['minutes']['available'], $state['minutes']['source'], $state['review']['question_count']]);
+
+        $this->preference('study_minutes_today', json_encode(['date' => date('Y-m-d'), 'minutes' => 40]));
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame([40, 'today', 10], [$state['minutes']['available'], $state['minutes']['source'], $state['review']['question_count']]);
+
+        // El ajuste de otro día no cuenta
+        $this->preference('study_minutes_today', json_encode(['date' => '2020-01-01', 'minutes' => 40]));
+        $this->assertSame(120, $this->call_('get', 'daily-session')['minutes']['available']);
+    }
+
+    public function testDigestSummaryMatchesTheSession(): void
+    {
+        $this->study(5, 2);
+        $summary = service('dailySession')->summary($this->userId);
+
+        $this->assertSame('Repaso mixto: 8 preguntas de 1 tema', $summary[0]);
+        $this->assertSame('Tema nuevo: T1. Tema 1', $summary[1]);
+    }
+}

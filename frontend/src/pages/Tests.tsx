@@ -46,6 +46,7 @@ const MODE_LABEL: Record<TestMode, string> = {
   topics: 'Temas elegidos',
   failed: 'Falladas',
   review: 'Falladas + por olvidar',
+  daily: 'Repaso mixto',
 }
 
 // Respuestas y fin del temporizador de un test en curso: se guardan en el navegador

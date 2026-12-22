@@ -116,8 +116,8 @@ export interface TopicReview {
 export interface UserPreferences {
   pomodoro_enabled?: string
   daily_topics_goal?: string
-  daily_plan_date?: string
-  daily_plan_ids?: string
+  // Minutos de estudio por día de la semana: JSON { "1": 120, … "7": 0 } (1 = lunes)
+  study_minutes?: string
   study_by_blocks?: string  // '1' = sí, '0' = no
   email_daily_digest?: string  // '0' = desactivado (activado por defecto si no existe)
   initial_progress_done?: string
@@ -289,7 +289,8 @@ export interface TestBlockGroup {
   count: number
 }
 
-export type TestMode = 'full' | 'topics' | 'failed' | 'review' | 'exam'
+// 'daily' = repaso mixto de la sesión de hoy (solo lo crea el servidor)
+export type TestMode = 'full' | 'topics' | 'failed' | 'review' | 'exam' | 'daily'
 export type AnswerResult = 'correct' | 'wrong' | 'blank'
 
 export interface TestAttempt {

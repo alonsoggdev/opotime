@@ -45,14 +45,14 @@ final class SM2HistoryServiceTest extends CIUnitTestCase
         $this->assertSame('in_progress', $result['final']['status']);
     }
 
-    public function testTestAndSelfReviewsOfTheSameDayCountAsOneWithTheBestScore(): void
+    public function testTestAndSelfReviewsOfTheSameDayCountAsOneWithTheTestScore(): void
     {
-        // Test (nota 6) y autoevaluación (nota 8) el mismo día: un solo avance, con la nota 8
+        // Test (nota 6) y autoevaluación (nota 8) el mismo día: un solo avance, con la nota del test
         $merged = $this->history->replay([
             ['score' => 6, 'source' => 'test', 'date' => '2026-11-21'],
             ['score' => 8, 'source' => 'self', 'date' => '2026-11-21'],
         ], null);
-        $single = $this->history->replay([['score' => 8, 'source' => 'self']], null);
+        $single = $this->history->replay([['score' => 6, 'source' => 'test']], null);
 
         $this->assertSame($single['final'], $merged['final']);
         $this->assertSame(1, $merged['final']['study_count']);
@@ -85,19 +85,24 @@ final class SM2HistoryServiceTest extends CIUnitTestCase
         $this->assertSame([1, 6, 10, 16], array_column($spaced['steps'], 'new_interval_days'));
     }
 
-    public function testBestScoreWinsRegardlessOfOrder(): void
+    public function testSelfAssessmentCannotRescueAFailedTest(): void
     {
-        $lowFirst  = $this->history->replay([
+        $reviews = [
             ['score' => 4, 'source' => 'test', 'date' => '2026-11-21'],
-            ['score' => 8, 'source' => 'self', 'date' => '2026-11-21'],
-        ], null)['final'];
-        $highFirst = $this->history->replay([
-            ['score' => 8, 'source' => 'test', 'date' => '2026-11-21'],
-            ['score' => 4, 'source' => 'self', 'date' => '2026-11-21'],
-        ], null)['final'];
+            ['score' => 9, 'source' => 'self', 'date' => '2026-11-21'],
+        ];
+        $testFirst = $this->history->replay($reviews, null)['final'];
+        $selfFirst = $this->history->replay(array_reverse($reviews), null)['final'];
 
-        $this->assertSame($lowFirst, $highFirst);
-        $this->assertSame(1, $lowFirst['study_count']);
+        $this->assertSame($testFirst, $selfFirst);
+        $this->assertSame(0, $testFirst['study_count']);
+
+        // Con varios tests el mismo día cuenta el mejor; sin test, la autoevaluación
+        $this->assertSame(1, $this->history->replay([
+            ['score' => 4, 'source' => 'test', 'date' => '2026-11-21'],
+            ['score' => 8, 'source' => 'test', 'date' => '2026-11-21'],
+        ], null)['final']['study_count']);
+        $this->assertSame(1, $this->history->replay([['score' => 9, 'source' => 'self', 'date' => '2026-11-21']], null)['final']['study_count']);
     }
 
     public function testReviewsOnDifferentDaysOrSourcesAreNotMerged(): void
