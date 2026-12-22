@@ -15,7 +15,7 @@ function TopicItem({ topic, note, active, onSelect, onAddAnnex }: {
   return (
     <div className={`group flex items-start rounded-lg transition-colors ${active ? 'bg-secondary-container text-on-secondary-container' : 'text-on-surface hover:bg-surface-container'}`}>
       <button type="button" onClick={onSelect} className="flex min-w-0 flex-1 items-start gap-2 px-2 py-1.5 text-left">
-        <span className={`mt-0.5 shrink-0 rounded px-1.5 text-[11px] font-bold ${active ? 'bg-white/60' : 'bg-surface-container-high text-on-surface-variant'}`}>
+        <span className={`mt-0.5 shrink-0 rounded px-1.5 text-[11px] font-bold ${active ? 'bg-white/60 dark:bg-white/10' : 'bg-surface-container-high text-on-surface-variant'}`}>
           T{topic.topic_number}
         </span>
         <span className="min-w-0 flex-1">
@@ -34,7 +34,7 @@ function TopicItem({ topic, note, active, onSelect, onAddAnnex }: {
           onClick={onAddAnnex}
           title="Añadir un anexo a este tema"
           aria-label={`Añadir un anexo al tema ${topic.topic_number}`}
-          className="mr-1 mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-on-surface-variant opacity-0 transition-opacity hover:bg-black/5 focus:opacity-100 group-hover:opacity-100"
+          className="mr-1 mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-on-surface-variant opacity-0 transition-opacity hover:bg-on-surface/10 focus:opacity-100 group-hover:opacity-100"
         >
           <span className="material-symbols-outlined text-[16px]">post_add</span>
         </button>

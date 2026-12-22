@@ -37,7 +37,7 @@ function FailureCardView({ node }: NodeViewProps) {
             type="button"
             onClick={() => setCollapsed((v) => !v)}
             title={collapsed ? 'Mostrar respuestas' : 'Ocultar respuestas'}
-            className="ml-auto flex items-center rounded p-0.5 text-current opacity-70 hover:bg-black/5 hover:opacity-100"
+            className="ml-auto flex items-center rounded p-0.5 text-current opacity-70 hover:bg-on-surface/10 hover:opacity-100"
           >
             <span className="material-symbols-outlined" style={{ fontSize: 18 }}>
               {collapsed ? 'expand_more' : 'expand_less'}
@@ -55,11 +55,11 @@ function FailureCardView({ node }: NodeViewProps) {
                     <strong>{LETTERS[i]})</strong>
                     <span style={{ flex: 1 }}>{o.text}</span>
                     {o.selected && (
-                      <span className="material-symbols-outlined" style={{ fontSize: 18, color: o.correct ? '#1b7a43' : '#ba1a1a' }}>
+                      <span className="material-symbols-outlined" style={{ fontSize: 18, color: o.correct ? 'var(--note-success)' : 'var(--note-danger)' }}>
                         {o.correct ? 'check' : 'close'}
                       </span>
                     )}
-                    {!o.selected && o.correct && <span style={{ fontSize: 12, fontWeight: 700, color: '#1b7a43' }}>correcta</span>}
+                    {!o.selected && o.correct && <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--note-success)' }}>correcta</span>}
                   </li>
                 )
               })}

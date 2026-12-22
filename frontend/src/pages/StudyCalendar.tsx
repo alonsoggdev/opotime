@@ -116,7 +116,7 @@ function ErrorBox({ error }: { error: Error | null }) {
 }
 
 function StatTile({ value, label, tone }: { value: string; label: string; tone?: 'good' | 'bad' }) {
-  const color = tone === 'good' ? 'text-emerald-700' : tone === 'bad' ? 'text-error' : 'text-on-surface'
+  const color = tone === 'good' ? 'text-emerald-700 dark:text-emerald-400' : tone === 'bad' ? 'text-error' : 'text-on-surface'
   return (
     <div className="bg-surface-container-lowest border border-outline-variant/40 rounded-2xl px-4 py-3">
       <p className={`text-xl font-extrabold font-headline ${color}`}>{value}</p>
@@ -213,7 +213,7 @@ function DayCell({ date, day, inMonth, isToday, selected, onSelect }: {
         <span className={`text-xs font-bold ${isToday ? 'bg-primary text-on-primary rounded-full w-6 h-6 flex items-center justify-center' : ''}`}>
           {parseDate(date).getDate()}
         </span>
-        {done && <span className="material-symbols-outlined text-base text-emerald-600" title="Hecho">check_circle</span>}
+        {done && <span className="material-symbols-outlined text-base text-emerald-600 dark:text-emerald-400" title="Hecho">check_circle</span>}
         {missed && <span className="material-symbols-outlined text-base text-error" title="Sin hacer">error</span>}
         {day?.is_locked && !done && !missed && <span className="material-symbols-outlined text-sm opacity-60" title="Editado a mano">push_pin</span>}
       </div>
@@ -313,7 +313,7 @@ function DayPanel({ day, today, examDate, onClose }: { day: PlanDay; today: stri
           <ul className="space-y-1.5">
             {day.topics.map((t) => (
               <li key={t.topic_id} className="flex items-start gap-2 text-sm">
-                <span className={`material-symbols-outlined text-base mt-0.5 ${t.studied ? 'text-emerald-600' : 'text-outline-variant'}`}>
+                <span className={`material-symbols-outlined text-base mt-0.5 ${t.studied ? 'text-emerald-600 dark:text-emerald-400' : 'text-outline-variant'}`}>
                   {t.studied ? 'check_circle' : 'radio_button_unchecked'}
                 </span>
                 <span className="flex-1">
@@ -376,7 +376,7 @@ function DayPanel({ day, today, examDate, onClose }: { day: PlanDay; today: stri
             </button>
           ) : day.status !== 'done' && (
             <button type="button" onClick={() => change({ status: 'done' })} disabled={update.isPending}
-              className="px-4 py-2.5 rounded-xl text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700 flex items-center gap-1.5">
+              className="px-4 py-2.5 rounded-xl text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:text-emerald-950 dark:hover:bg-emerald-400 flex items-center gap-1.5">
               <span className="material-symbols-outlined text-base">check</span>
               Marcar como hecho
             </button>

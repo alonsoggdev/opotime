@@ -97,7 +97,7 @@ export function BlockHandle({ editor }: { editor: Editor }) {
           onMouseDown={(e) => e.preventDefault()}
         >
           {m.panel === 'main' && (
-            <div className="w-56 rounded-xl border border-outline-variant/60 bg-white p-1.5 shadow-xl">
+            <div className="w-56 rounded-xl border border-outline-variant/60 bg-surface-container-lowest p-1.5 shadow-xl">
               {TURNABLE.has(nodeName) && (
                 <button type="button" onClick={() => setMenu({ ...m, panel: 'turn' })} className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm text-on-surface hover:bg-surface-container-high">
                   <span className="material-symbols-outlined text-[18px] text-on-surface-variant">sync_alt</span>
@@ -134,7 +134,7 @@ export function BlockHandle({ editor }: { editor: Editor }) {
           )}
 
           {m.panel === 'turn' && (
-            <div className="w-52 rounded-xl border border-outline-variant/60 bg-white p-1.5 shadow-xl">
+            <div className="w-52 rounded-xl border border-outline-variant/60 bg-surface-container-lowest p-1.5 shadow-xl">
               <button type="button" onClick={() => setMenu({ ...m, panel: 'main' })} className="mb-1 flex items-center gap-1 px-2 py-1 text-xs font-bold uppercase tracking-wide text-on-surface-variant/80 hover:text-on-surface">
                 <span className="material-symbols-outlined text-[16px]">chevron_left</span>Convertir en
               </button>

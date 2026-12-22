@@ -134,7 +134,7 @@ export function NoteLinkPicker({ topics, annexes, notes, current, sourceText, on
 
   return (
     <div className="fixed inset-0 z-[72] flex items-center justify-center bg-black/40 p-3 sm:p-6" onMouseDown={onClose}>
-      <div className="flex h-[min(42rem,88vh)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="flex h-[min(42rem,88vh)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-surface-container-lowest shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
         {dest ? (
           <DestinationReader dest={dest} topics={topics} annexes={annexes} sourceText={sourceText} onBack={() => setDest(null)} onClose={onClose} onPick={onPick} />
         ) : (

@@ -1,6 +1,9 @@
 @import "tailwindcss";
 
-@theme {
+/* Modo oscuro por clase en <html> (la gestiona src/utils/theme.ts) */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme static {
   /* --- Colores primarios --- */
   --color-primary: #4648d4;
   --color-on-primary: #ffffff;
@@ -67,7 +70,76 @@
 }
 
 @utility signature-gradient {
-  background: linear-gradient(135deg, #4648d4 0%, #6063ee 100%);
+  background: linear-gradient(135deg, var(--gradient-from) 0%, var(--gradient-to) 100%);
+}
+
+:root {
+  --gradient-from: #4648d4;
+  --gradient-to: #6063ee;
+}
+
+/* ── Modo oscuro: mismos tokens, otros valores ───────────────────────────────
+   Las tarjetas (surface-container-lowest) quedan un poco más claras que el fondo,
+   igual que en claro son blancas sobre gris, para que no parezcan hundidas. */
+.dark {
+  color-scheme: dark;
+
+  --gradient-from: #8b8dff;
+  --gradient-to: #a9abff;
+
+  --color-primary: #b4b6ff;
+  --color-on-primary: #14127a;
+  --color-primary-container: #3a3bc4;
+  --color-on-primary-container: #e1e0ff;
+  /* Los "fixed" se usan como fondos suaves (chips, elemento activo): en oscuro, tintes oscuros */
+  --color-primary-fixed: #2c2d66;
+  --color-primary-fixed-dim: #3a3b80;
+  --color-on-primary-fixed: #e1e0ff;
+  --color-on-primary-fixed-variant: #c9c9ff;
+  --color-inverse-primary: #4648d4;
+  --color-surface-tint: #c0c1ff;
+
+  --color-secondary: #c3c3fb;
+  --color-on-secondary: #292a60;
+  --color-secondary-container: #3b3c72;
+  --color-on-secondary-container: #e1e0ff;
+  --color-secondary-fixed: #e1e0ff;
+  --color-secondary-fixed-dim: #c0c1ff;
+  --color-on-secondary-fixed: #13144a;
+  --color-on-secondary-fixed-variant: #404178;
+
+  --color-tertiary: #ffb783;
+  --color-on-tertiary: #4f2500;
+  --color-tertiary-container: #6a3500;
+  --color-on-tertiary-container: #ffdcc5;
+  --color-tertiary-fixed: #4a2a0f;
+  --color-tertiary-fixed-dim: #ffb783;
+  --color-on-tertiary-fixed: #ffdcc5;
+  --color-on-tertiary-fixed-variant: #ffc9a3;
+
+  --color-error: #ffb4ab;
+  --color-on-error: #690005;
+  --color-error-container: #5c1a17;
+  --color-on-error-container: #ffdad6;
+
+  --color-background: #111215;
+  --color-on-background: #e4e2e6;
+  --color-surface: #111215;
+  --color-on-surface: #e4e2e6;
+  --color-surface-variant: #45454f;
+  --color-on-surface-variant: #c6c5d2;
+  --color-surface-bright: #37383c;
+  --color-surface-dim: #111215;
+  --color-surface-container-lowest: #1a1b1f;
+  --color-surface-container-low: #16171b;
+  --color-surface-container: #232428;
+  --color-surface-container-high: #2b2c31;
+  --color-surface-container-highest: #35363b;
+  --color-inverse-surface: #e4e2e6;
+  --color-inverse-on-surface: #2f3033;
+
+  --color-outline: #918f9c;
+  --color-outline-variant: #46464f;
 }
 
 @utility editorial-shadow {
@@ -83,9 +155,9 @@ body,
 
 body {
   margin: 0;
-  background-color: #f9f9fa;
+  background-color: var(--color-background);
   font-family: "Inter", sans-serif;
-  color: #1a1c1d;
+  color: var(--color-on-background);
 }
 
 * {

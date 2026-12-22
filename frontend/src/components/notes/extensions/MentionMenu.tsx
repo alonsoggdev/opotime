@@ -44,7 +44,7 @@ export const MentionMenu = forwardRef<SuggestionListHandle, SuggestionProps<Ment
     return (
       <div
         ref={listRef}
-        className="max-h-72 w-80 overflow-y-auto rounded-xl border border-outline-variant/60 bg-white p-1.5 shadow-xl"
+        className="max-h-72 w-80 overflow-y-auto rounded-xl border border-outline-variant/60 bg-surface-container-lowest p-1.5 shadow-xl"
         onMouseDown={(e) => e.preventDefault()}
       >
         <p className="px-2 pb-1 pt-1.5 text-[11px] font-bold uppercase tracking-wide text-on-surface-variant/70">Enlazar un tema o anexo</p>

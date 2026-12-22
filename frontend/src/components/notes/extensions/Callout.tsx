@@ -40,7 +40,7 @@ function CalloutView({ node, updateAttributes, editor }: NodeViewProps) {
           {node.attrs.icon}
         </button>
         {open && (
-          <div className="absolute left-0 top-full z-30 mt-1 w-64 rounded-xl border border-outline-variant/60 bg-white p-3 shadow-xl">
+          <div className="absolute left-0 top-full z-30 mt-1 w-64 rounded-xl border border-outline-variant/60 bg-surface-container-lowest p-3 shadow-xl">
             <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-on-surface-variant">Color</p>
             <div className="mb-3 flex gap-1.5">
               {CALLOUT_TONES.map((t) => (

@@ -38,7 +38,7 @@ export function TableMenu({ editor }: { editor: Editor }) {
       shouldShow={({ editor: e, state }) =>
         e.isEditable && e.isActive('table') && (state.selection.empty || state.selection instanceof CellSelection)}
     >
-      <div className="flex flex-wrap items-center gap-0.5 rounded-xl border border-outline-variant/60 bg-white p-1 shadow-xl" onMouseDown={(e) => e.preventDefault()}>
+      <div className="flex flex-wrap items-center gap-0.5 rounded-xl border border-outline-variant/60 bg-surface-container-lowest p-1 shadow-xl" onMouseDown={(e) => e.preventDefault()}>
         {actions.map((a) => (
           <button
             key={a.label}

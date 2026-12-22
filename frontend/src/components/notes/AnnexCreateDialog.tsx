@@ -32,7 +32,7 @@ export function AnnexCreateDialog({ topics, defaultTopicId, onCreated, onClose }
 
   return (
     <div className="fixed inset-0 z-[72] flex items-center justify-center bg-black/40 p-4" onMouseDown={onClose}>
-      <form onSubmit={submit} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
+      <form onSubmit={submit} className="w-full max-w-md rounded-2xl bg-surface-container-lowest p-5 shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-2">
           <span className="material-symbols-outlined text-primary">menu_book</span>
           <h2 className="font-headline text-lg font-extrabold text-on-surface">Nuevo anexo</h2>
