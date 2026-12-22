@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.10",
+    "date": "Diciembre 2026",
+    "description": "La nota de cada tema sale de sus tests: al terminar de estudiarlo ya no tienes que puntuarte. Si hoy estudias varios temas, después de cada uno haces un test de 10 preguntas y, al final, el de cierre los mezcla todos con preguntas distintas mientras queden en tu banco. Con un solo tema, sigue habiendo un único test. Solo te pones nota tú si el tema tiene menos de 3 preguntas. Además, en el modo concentración con pomodoro, si acabas el repaso o un tema antes de los 25 minutos, el descanso empieza en ese momento."
+  },
+  {
     "version": "2.9",
     "date": "Diciembre 2026",
     "description": "Cambia los temas de hoy cuando quieras, también con la sesión en marcha: en «Hoy», cada tema tiene botones para cambiarlo por otro o quitarlo, y en el temporizador tienes «Añadir o quitar temas». El reloj no se para y el calendario se reajusta solo. Además, tu Claude o ChatGPT conectado puede reforzar tus apuntes con tus fallos: lee las preguntas de «Mis fallos», mejora y destaca la parte de los apuntes donde se explican y retira las que ya ha integrado. Pídeselo con el ejemplo que tienes en Ajustes."

@@ -285,7 +285,7 @@ class McpServer
                 'name'        => 'get_daily_session',
                 'title'       => 'Sesión de hoy',
                 'description' => 'Sesión de estudio de hoy tal como la ve el opositor en la app: repaso mixto (temas que tocan, los más '
-                    . 'atrasados primero, y preguntas falladas que vuelven a los 1, 3, 7 y 21 días), temas nuevos, test de cierre, '
+                    . 'atrasados primero, y preguntas falladas que vuelven a los 1, 3, 7 y 21 días), temas de hoy con su test (si hay varios), test de cierre, '
                     . 'fallos de hoy, minutos disponibles y si ya está completa.',
                 'inputSchema' => ['type' => 'object', 'properties' => new \stdClass(), 'additionalProperties' => false],
                 'annotations' => ['readOnlyHint' => true, 'openWorldHint' => false],

@@ -248,21 +248,93 @@ final class DailySessionTest extends CIUnitTestCase
         $this->assertSame([3], array_column($state['new_topics'], 'number'));
         $this->assertSame([5], array_column($state['extra_topics'], 'number'));
 
-        // Hecho el cierre, un tema añadido después tiene su propio test, sin repetir el anterior
+        // El añadido se repasa con su propio test, no en el mixto, y entra en el cierre
+        $this->assertSame('none', $state['review']['status']);
+        $this->assertSame([$this->topicIds[3], $this->topicIds[5]], $state['closing']['topic_ids']);
+
+        // Hecho el cierre, un tema añadido después solo necesita su propio test
         $this->solve($this->call_('post', 'daily-session/closing-test')['test_id']);
         $state = $this->topics([2]);
         $this->assertSame([3, 2], array_column($state['new_topics'], 'number'));
-        $this->assertSame([], $state['extra_topics']);
-        $this->assertSame(['pending', 8, [$this->topicIds[2]]], [$state['closing']['status'], $state['closing']['question_count'], $state['closing']['topic_ids']]);
-        $test = $this->call_('post', 'daily-session/closing-test');
-        $this->solve($test['test_id']);
-        $state = $this->topics([]);
-        // Solo queda el repaso mixto del 5, que estaba atrasado
-        $this->assertSame(['pending', 'done', false], [$state['review']['status'], $state['closing']['status'], $state['done']]);
+        $this->assertSame([5], array_column($state['extra_topics'], 'number'));
+        $this->assertSame(['done', false], [$state['closing']['status'], $state['done']]);
+        $this->assertSame(['done', 'pending'], array_column(array_column($state['new_topics'], 'test'), 'status'));
+        $this->solve($this->topicTest(2)['test_id']);
+        // Los estudiados hoy no se pueden quitar
+        $this->assertTrue($this->topics([])['done']);
         $this->assertSame([3, 2], array_column($this->topics([])['new_topics'], 'number'));
 
         $this->assertArrayHasKey('messages', $this->call_('put', 'daily-session/topics', ['topic_ids' => [999999]]));
         $this->assertArrayHasKey('messages', $this->call_('put', 'daily-session/topics', ['topic_ids' => 'x']));
+    }
+
+    private function topicTest(int $number): array
+    {
+        return $this->call_('post', 'daily-session/topic-test', ['topic_id' => $this->topicIds[$number]]);
+    }
+
+    private function questionIds(int $testId): array
+    {
+        return array_map('intval', array_column($this->db->table('test_attempt_answers')->where('test_attempt_id', $testId)->get()->getResultArray(), 'question_id'));
+    }
+
+    public function testEachTopicHasItsTestWhenThereAreSeveral(): void
+    {
+        // Más preguntas, para que el cierre no tenga que repetir ninguna
+        foreach ([1, 2] as $n) {
+            for ($q = 0; $q < 17; $q++) {
+                $this->db->table('questions')->insert(['user_id' => $this->userId, 'statement' => "Más {$q}", 'topic_id' => $this->topicIds[$n], 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+                $question = (int) $this->db->insertID();
+                foreach ([1, 0] as $o => $correct) {
+                    $this->db->table('question_options')->insert(['question_id' => $question, 'text' => "O{$o}", 'is_correct' => $correct, 'position' => $o + 1]);
+                }
+            }
+        }
+        $this->call_('post', 'study-plan', ['start_date' => date('Y-m-d')]);
+        $this->call_('put', 'study-plan/days/' . date('Y-m-d'), ['type' => 'nuevo', 'topic_ids' => [$this->topicIds[1], $this->topicIds[2], $this->topicIds[9]]]);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame([false, false, true], array_column($state['new_topics'], 'self_rated'));
+        $this->assertSame([10, 10, null], array_map(static fn ($t) => $t['test']['question_count'] ?? null, $state['new_topics']));
+        $this->assertArrayHasKey('messages', $this->topicTest(9));
+        $this->assertArrayHasKey('messages', $this->topicTest(5));
+
+        // El test del primero le da su nota, sin dar por hecho ni el otro tema ni el cierre
+        $first = $this->topicTest(1);
+        $this->assertSame([10, $first['test_id']], [$first['question_count'], $this->topicTest(1)['test_id']]);
+        $this->assertSame('in_progress', $this->call_('get', 'daily-session')['new_topics'][0]['test']['status']);
+        $this->solve($first['test_id'], [$this->topicIds[1]]);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame([true, false, false], array_column($state['new_topics'], 'studied'));
+        $this->assertSame(['done', 'pending', 'pending'], [$state['new_topics'][0]['test']['status'], $state['new_topics'][1]['test']['status'], $state['closing']['status']]);
+        $this->assertSame(1, $state['mistakes']['tests'][0]['topic_number']);
+        $this->assertFalse(array_column($state['calendar']['checklist'], 'done', 'key')['test']);
+
+        $second = $this->topicTest(2);
+        $this->solve($second['test_id']);
+        $this->call_('post', 'topic-reviews', ['topic_id' => $this->topicIds[9], 'performance_score' => 8]);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame(['pending', false], [$state['closing']['status'], $state['done']]);
+
+        // El cierre mezcla los dos con preguntas que no han salido hoy
+        $closing = $this->call_('post', 'daily-session/closing-test');
+        $this->assertSame(30, $closing['question_count']);
+        $this->assertSame([], array_intersect($this->questionIds($closing['test_id']), $this->questionIds($first['test_id'])));
+        $this->assertSame([], array_intersect($this->questionIds($closing['test_id']), $this->questionIds($second['test_id'])));
+        $this->solve($closing['test_id']);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame(['done', true], [$state['closing']['status'], $state['done']]);
+        $this->assertTrue(array_column($state['calendar']['checklist'], 'done', 'key')['test']);
+    }
+
+    public function testSingleTopicOnlyHasTheClosingTest(): void
+    {
+        $this->topics([4]);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertNull($state['new_topics'][0]['test']);
+        $test = $this->topicTest(4);
+        $this->assertSame($test['test_id'], $this->call_('post', 'daily-session/closing-test')['test_id']);
+        $this->solve($test['test_id']);
+        $this->assertTrue($this->call_('get', 'daily-session')['done']);
     }
 
     public function testChangingTopicsUpdatesTheCalendar(): void

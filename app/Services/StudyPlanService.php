@@ -471,7 +471,7 @@ class StudyPlanService
 
     // Crea en la app el test que toca ese día y lo enlaza al día. $fresh: aunque haya otro sin terminar (sus temas
     // ya no son los del día)
-    public function createDayTest(int $userId, string $date, bool $fresh = false): array|string
+    public function createDayTest(int $userId, string $date): array|string
     {
         $day = $this->day($userId, $date);
         if (is_string($day)) {
@@ -482,7 +482,7 @@ class StudyPlanService
         }
         // Si ya hay un test del día sin terminar, se reutiliza
         $existing = $day['test']['test_attempt_id'] ?? null;
-        if ($existing !== null && ! $fresh) {
+        if ($existing !== null) {
             $attempt = db_connect()->table('test_attempts')->where(['id' => $existing, 'user_id' => $userId])->get()->getRowArray();
             if ($attempt !== null && $attempt['status'] !== 'completed') {
                 return [
@@ -497,11 +497,19 @@ class StudyPlanService
         if (is_string($result)) {
             return $result;
         }
-        $plan = $this->plan($userId);
-        db_connect()->table('study_plan_days')->where(['plan_id' => $plan['id'], 'date' => $date])
-            ->update(['test_attempt_id' => $result['test_id'], 'updated_at' => date('Y-m-d H:i:s')]);
+        $this->linkTest($userId, $date, $result['test_id']);
 
         return $result;
+    }
+
+    // Guarda qué test es el de ese día del calendario
+    public function linkTest(int $userId, string $date, int $testId): void
+    {
+        $plan = $this->plan($userId);
+        if ($plan !== null) {
+            db_connect()->table('study_plan_days')->where(['plan_id' => $plan['id'], 'date' => $date])
+                ->update(['test_attempt_id' => $testId, 'updated_at' => date('Y-m-d H:i:s')]);
+        }
     }
 
     // ── Sincronización y regeneración ─────────────────────────────────────────
@@ -1224,6 +1232,8 @@ class StudyPlanService
             $ok = match ($day['type']) {
                 'simulacro_parcial' => in_array($t['mode'], ['full', 'exam'], true),
                 'repaso_fallos'     => in_array($t['mode'], ['failed', 'review'], true),
+                // El test del día mezcla sus temas: el de uno solo no basta si hay más
+                'nuevo'             => $topicIds !== [] && count(array_intersect($topicIds, $t['topic_ids'])) >= min(2, count($topicIds)),
                 default             => $topicIds === [] || array_intersect($topicIds, $t['topic_ids']) !== [],
             };
             if ($ok) {

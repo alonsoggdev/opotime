@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { UserTopic } from '../types'
-import type { DailySession as Session, SessionTopic, StudyTopic } from '../services/dailySession'
+import type { DailySession as Session, SessionTestTarget, SessionTopic, StudyTopic } from '../services/dailySession'
 import { useCreateSessionTest, useSetSessionTopics, useUpdateSessionPreference } from '../hooks/useDailySession'
 import { useCreateDayTest } from '../hooks/useStudyPlan'
 import { DAY_TYPE_STYLE } from '../utils/calendarStyles'
 import { formatMinutes } from '../utils/examFormat'
 import { openTestInApp } from '../utils/practice'
-import { focusStages } from '../utils/focusStages'
+import { focusStages, mistakesOrigin } from '../utils/focusStages'
 import type { ActiveSession } from '../store/appStore'
 import { navigate } from '../navigation'
 import { ForgettingCurve } from './ForgettingCurve'
@@ -71,7 +71,7 @@ function TopicRow({ topic, userTopic, studied, showBlock, isNew, hasNotes, study
             {[
               showBlock ? topic.block : null,
               topic.days_overdue > 0 ? plural(topic.days_overdue, 'día de retraso', 'días de retraso') : null,
-              topic.available_questions === 0 ? 'sin preguntas en tu banco' : null,
+              topic.available_questions === 0 ? 'sin preguntas en tu banco' : topic.self_rated ? 'pocas preguntas para un test' : null,
             ].filter(Boolean).join(' · ')}
           </p>
         </div>
@@ -255,21 +255,24 @@ function ClosingStep({ session, current, onStart, isStarting }: { session: Sessi
       {pending && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <p className="text-sm text-on-surface">
-            Test de {plural(closing.question_count, 'pregunta', 'preguntas')} de lo que has estudiado hoy. Su nota decide cuándo vuelves a verlo y marca el día como hecho.
+            Test de {plural(closing.question_count, 'pregunta', 'preguntas')}{' '}
+            {closing.topic_ids.length > 1
+              ? `que mezcla los ${closing.topic_ids.length} temas de hoy. La nota de cada uno es la mejor entre este y su propio test.`
+              : 'de lo que has estudiado hoy. Su nota decide cuándo vuelves a verlo y marca el día como hecho.'}
           </p>
           <button type="button" onClick={onStart} disabled={isStarting} className={`${primaryButton} shrink-0 self-start sm:self-center`}>
             {isStarting ? 'Preparando…' : closing.status === 'in_progress' ? 'Continuar test' : 'Hacer el test'}
           </button>
         </div>
       )}
-      {closing?.status === 'done' && <p className="text-sm text-on-surface">Test del tema nuevo hecho.</p>}
+      {closing?.status === 'done' && <p className="text-sm text-on-surface">Test de cierre hecho.</p>}
       {mistakes.count > 0 ? (
         <div className="text-sm text-on-surface">
           <p>Hoy has fallado o dejado en blanco {plural(mistakes.count, 'pregunta', 'preguntas')}. Mira por qué: volverán a salir mañana y, si las aciertas, a los 3, 7 y 21 días.</p>
           <div className="flex flex-wrap gap-2 mt-2">
             {mistakes.tests.map((t) => (
               <button key={t.test_id} type="button" onClick={() => openTestInApp(t.test_id)} className={secondaryButton}>
-                Revisar {plural(t.count, 'fallo', 'fallos')}{t.mode === 'daily' ? ' del repaso' : ''}
+                Revisar {plural(t.count, 'fallo', 'fallos')}{mistakesOrigin(t)}
               </button>
             ))}
           </div>
@@ -309,14 +312,16 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
   const studyingTopicId = activeSession === null ? null
     : activeSession.daily ? (stage?.kind === 'topic' ? stage.topic.topic_id : null) : activeSession.topicId
 
-  const start = (kind: 'review' | 'closing', openId: number | null) => {
+  const start = (target: SessionTestTarget, openId: number | null) => {
     if (openId !== null) openTestInApp(openId)
-    else createTest.mutate(kind, { onSuccess: (test) => openTestInApp(test.test_id) })
+    else createTest.mutate(target, { onSuccess: (test) => openTestInApp(test.test_id) })
   }
 
   const row = (topic: (SessionTopic & { studied: boolean }) | StudyTopic, isNew = false, extra = false) => {
     const editable = (isNew || extra) && !setTopics.isPending
     const userTopic = byId.get(topic.topic_id)
+    const test = 'test' in topic ? topic.test : null
+    const preparing = typeof starting === 'object' && starting?.topicId === topic.topic_id
     return (
       <TopicRow
         key={topic.topic_id}
@@ -332,7 +337,12 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
         onReplace={editable ? () => setEditing({ replaceId: topic.topic_id }) : undefined}
         onRemove={editable ? () => setTopics.mutate(sessionTopicIds(session).filter((id) => id !== topic.topic_id)) : undefined}
       >
-        {extra && userTopic && topic.available_questions > 0 && (
+        {test && test.status !== 'done' && (
+          <button type="button" onClick={() => start({ topicId: topic.topic_id }, test.open_test_id)} disabled={createTest.isPending} className={secondaryButton}>
+            {preparing ? 'Preparando…' : test.status === 'in_progress' ? 'Continuar test' : `Test (${test.question_count})`}
+          </button>
+        )}
+        {extra && !test && userTopic && topic.available_questions > 0 && (
           <button type="button" onClick={() => setReviewing(userTopic)} className={secondaryButton}>Test</button>
         )}
       </TopicRow>
@@ -389,11 +399,14 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
           <Step
             number={2}
             current={stage?.step === 2}
-            title={task ? day.label : 'Tema nuevo'}
+            title={task ? day.label : session.new_topics.length + session.extra_topics.length > 1 ? 'Temas de hoy' : 'Tema nuevo'}
             meta={session.minutes.new_topics ? `~${formatMinutes(session.minutes.new_topics)}` : undefined}
             done={task ? day.status === 'done' : session.new_topics.length > 0 && session.new_topics.every((t) => t.studied)}
           >
             {task && <CalendarTask session={session} />}
+            {[...session.new_topics, ...session.extra_topics].some((t) => t.test !== null) && (
+              <p className="text-sm text-on-surface-variant">Al terminar cada tema, haz su test: de ahí sale su nota. En el cierre los repasas todos juntos.</p>
+            )}
             {session.new_topics.map((t) => row(t, true))}
             {!task && !session.rest && session.new_topics.length === 0 && (
               <p className="text-sm text-on-surface-variant">Hoy no tienes tema nuevo. Si te apetece, añade uno.</p>
@@ -407,7 +420,7 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
           </Step>
         )}
 
-        {(!session.rest || session.mistakes.count > 0) && (
+        {(!session.rest || session.closing !== null || session.mistakes.count > 0) && (
           <ClosingStep session={session} current={stage?.step === 3} onStart={() => start('closing', session.closing?.open_test_id ?? null)} isStarting={starting === 'closing'} />
         )}
       </ol>
