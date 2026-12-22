@@ -151,7 +151,7 @@ function TopicsDialog({
           )}
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          {studied && <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">Hecho hoy</span>}
+          {studied && <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-500/15 px-2 py-0.5 rounded-full">Hecho hoy</span>}
           {!studied && due && t.status !== 'not_started' && (
             <span className="text-[10px] font-bold text-error bg-error/10 px-2 py-0.5 rounded-full">Pendiente</span>
           )}

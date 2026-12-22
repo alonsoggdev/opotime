@@ -1,4 +1,5 @@
 import { Extension, mergeAttributes } from '@tiptap/core'
+import { Plugin } from '@tiptap/pm/state'
 import type { AnyExtension } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import { CharacterCount, Placeholder } from '@tiptap/extensions'
@@ -162,9 +163,33 @@ export function buildExtensions(options: NoteExtensionOptions): AnyExtension[] {
 }
 
 // Extensiones para mostrar un fragmento sin editarlo (previsualización de un enlace, selector de destino)
+// En un editor de solo lectura ProseMirror se queda el mousedown (lo cancela y lleva la selección en su
+// estado), pero al no ser editable no la pinta en el navegador: arrastrar no seleccionaba nada. Así la
+// selección vuelve a ser la nativa, que es la que leen el selector de enlaces y la previsualización.
+const NativeSelectionWhenReadOnly = Extension.create({
+  name: 'nativeSelectionWhenReadOnly',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        props: {
+          handleDOMEvents: {
+            mousedown: (view, event) => {
+              if (view.editable || event.button !== 0) return false
+              // Clics en controles del documento (flechas de desplegables…): que los gestione el editor
+              if ((event.target as HTMLElement).closest?.('button, a, input, label')) return false
+              return true
+            },
+          },
+        },
+      }),
+    ]
+  },
+})
+
 export function buildReadOnlyExtensions(): AnyExtension[] {
   return [
     ...documentExtensions(),
+    NativeSelectionWhenReadOnly,
     Mention.configure({
       HTMLAttributes: { class: 'note-mention' },
       renderText: ({ node }) => `@${node.attrs.label ?? node.attrs.id}`,

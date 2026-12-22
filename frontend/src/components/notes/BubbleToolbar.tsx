@@ -11,7 +11,7 @@ import { MOD } from './noteUtils'
 
 export function TurnIntoList({ editor, onDone }: { editor: Editor; onDone?: () => void }) {
   return (
-    <div className="w-52 rounded-xl border border-outline-variant/60 bg-white p-1.5 shadow-xl" onMouseDown={(e) => e.preventDefault()}>
+    <div className="w-52 rounded-xl border border-outline-variant/60 bg-surface-container-lowest p-1.5 shadow-xl" onMouseDown={(e) => e.preventDefault()}>
       <p className="px-2 pb-1 pt-1 text-[11px] font-bold uppercase tracking-wide text-on-surface-variant/70">Convertir en</p>
       {TURN_INTO.map((o) => (
         <button
@@ -95,7 +95,7 @@ export function BubbleToolbar({ editor, onLink, onNoteLink }: { editor: Editor; 
         && !e.isActive('codeBlock')}
     >
       <div ref={rootRef} className="relative" onMouseDown={(e) => e.preventDefault()}>
-        <div className="flex items-center gap-0.5 rounded-xl border border-outline-variant/60 bg-white p-1 shadow-xl">
+        <div className="flex items-center gap-0.5 rounded-xl border border-outline-variant/60 bg-surface-container-lowest p-1 shadow-xl">
           <button
             type="button"
             onClick={() => toggle('turn')}
@@ -120,8 +120,10 @@ export function BubbleToolbar({ editor, onLink, onNoteLink }: { editor: Editor; 
             className="flex h-8 items-center gap-0.5 rounded-lg px-1.5 hover:bg-surface-container-high"
           >
             <span
-              className="flex h-5 w-5 items-center justify-center rounded text-[13px] font-bold"
-              style={{ color: state.color ?? '#1a1c1d', background: state.highlight ?? 'transparent', boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.12)' }}
+              className="note-color-swatch note-hl-swatch flex h-5 w-5 items-center justify-center rounded text-[13px] font-bold ring-1 ring-inset ring-on-surface/15"
+              data-color={state.color ?? undefined}
+              data-hl={state.highlight ?? undefined}
+              style={{ color: state.color ?? 'var(--color-on-surface)', background: state.highlight ?? 'transparent' }}
             >
               A
             </span>
@@ -142,7 +144,7 @@ export function BubbleToolbar({ editor, onLink, onNoteLink }: { editor: Editor; 
               />
             )}
             {menu === 'more' && (
-              <div className="w-52 rounded-xl border border-outline-variant/60 bg-white p-1.5 shadow-xl">
+              <div className="w-52 rounded-xl border border-outline-variant/60 bg-surface-container-lowest p-1.5 shadow-xl">
                 {[
                   { label: 'Subíndice', icon: 'subscript', active: state.sub, run: () => c().toggleSubscript().run() },
                   { label: 'Superíndice', icon: 'superscript', active: state.sup, run: () => c().toggleSuperscript().run() },

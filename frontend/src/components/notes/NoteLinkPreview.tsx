@@ -111,7 +111,7 @@ export function NoteLinkPreview({ attrs, anchor, topics, annexes, canEdit, onOpe
       ref={panelRef}
       role="dialog"
       aria-label={`Vista previa de ${info.title}`}
-      className="fixed left-0 top-0 z-[68] flex max-h-[min(24rem,70vh)] w-[min(26rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-2xl border border-outline-variant/60 bg-white shadow-2xl"
+      className="fixed left-0 top-0 z-[68] flex max-h-[min(24rem,70vh)] w-[min(26rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-2xl border border-outline-variant/60 bg-surface-container-lowest shadow-2xl"
       onMouseEnter={onEnter}
       onMouseLeave={onLeave}
     >

@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.11",
+    "date": "Diciembre 2026",
+    "description": "Llega el modo oscuro: actívalo o desactívalo con un clic desde el panel lateral, en «Modo oscuro» (en el móvil, con el botón de la luna junto a tu correo). Se recuerda en este navegador y, si nunca lo has tocado, sigue el tema de tu dispositivo. Los apuntes también se adaptan, con sus colores y resaltados. Además, al enlazar un texto con otro apunte, ya puedes seleccionar con el ratón la frase del documento de destino."
+  },
+  {
     "version": "2.10",
     "date": "Diciembre 2026",
     "description": "La nota de cada tema sale de sus tests: al terminar de estudiarlo ya no tienes que puntuarte. Si hoy estudias varios temas, después de cada uno haces un test de 10 preguntas y, al final, el de cierre los mezcla todos con preguntas distintas mientras queden en tu banco. Con un solo tema, sigue habiendo un único test. Solo te pones nota tú si el tema tiene menos de 3 preguntas. Además, en el modo concentración con pomodoro, si acabas el repaso o un tema antes de los 25 minutos, el descanso empieza en ese momento."

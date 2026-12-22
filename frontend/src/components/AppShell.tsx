@@ -8,6 +8,7 @@ import { StudySessionHost } from './StudySessionHost'
 import { useExams } from '../hooks/useExams'
 import { hasDevelopment, hasTest } from '../utils/examFormat'
 import { assetUrl } from '../basePath'
+import { useTheme } from '../utils/theme'
 
 const NAV = [
   { label: 'Hoy',        icon: 'today',           path: '/dashboard'  },
@@ -36,6 +37,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth()
   // Panel lateral plegado (solo iconos): se recuerda entre visitas
   const [collapsed, setCollapsed] = useState(readCollapsed)
+  const { isDark, toggleTheme } = useTheme()
+  const themeLabel = isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'
 
   function toggleCollapsed() {
     setCollapsed((cur) => {
@@ -72,7 +75,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* ── Sidebar desktop ─────────────────────────────────────────── */}
       <aside className={`hidden md:flex flex-col shrink-0 border-r border-outline-variant/50 bg-surface-container-lowest sticky top-0 h-screen transition-[width] duration-200 ${collapsed ? 'w-[4.25rem]' : 'w-56'}`}>
         <div className={`flex items-center h-16 border-b border-outline-variant/50 shrink-0 ${collapsed ? 'justify-center' : 'gap-2.5 px-5'}`}>
-          <img src={assetUrl('assets/img/logo-clean.svg')} alt="" className="h-9 w-auto" />
+          <img src={assetUrl('assets/img/logo-clean.svg')} alt="" className="h-9 w-auto dark:invert dark:hue-rotate-180" />
           {!collapsed && <span className="font-headline font-bold text-primary tracking-tight">OpoTime</span>}
         </div>
 
@@ -108,6 +111,17 @@ export function AppShell({ children }: { children: ReactNode }) {
           {!collapsed && <p className="px-3 py-1.5 text-xs text-on-surface-variant truncate">{user?.email}</p>}
           <button
             type="button"
+            onClick={toggleTheme}
+            title={themeLabel}
+            aria-label={themeLabel}
+            aria-pressed={isDark}
+            className={`w-full flex items-center rounded-xl text-sm font-semibold text-on-surface-variant hover:bg-surface-container hover:text-on-surface active:scale-[0.97] transition-all ${collapsed ? 'justify-center py-2.5' : 'gap-3 px-3 py-2.5'}`}
+          >
+            <span className="material-symbols-outlined text-xl">{isDark ? 'light_mode' : 'dark_mode'}</span>
+            {!collapsed && (isDark ? 'Modo claro' : 'Modo oscuro')}
+          </button>
+          <button
+            type="button"
             onClick={handleLogout}
             title={collapsed ? 'Cerrar sesión' : undefined}
             aria-label="Cerrar sesión"
@@ -137,10 +151,20 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="md:hidden sticky top-0 z-10 bg-surface-container-lowest border-b border-outline-variant/50">
           <div className="flex items-center justify-between px-4 h-14">
             <div className="flex items-center">
-              <img src={assetUrl('assets/img/logo-lettering.svg')} alt="OpoTime" className="h-7 w-auto" />
+              <img src={assetUrl('assets/img/logo-lettering.svg')} alt="OpoTime" className="h-7 w-auto dark:invert dark:hue-rotate-180" />
             </div>
             <div className="flex items-center gap-3">
               <span className="text-xs text-on-surface-variant truncate max-w-[120px]">{user?.email}</span>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                title={themeLabel}
+                aria-label={themeLabel}
+                aria-pressed={isDark}
+                className="flex items-center px-2.5 py-1.5 rounded-lg bg-surface-container text-on-surface-variant hover:bg-surface-container-high active:scale-95 transition-all"
+              >
+                <span className="material-symbols-outlined text-base">{isDark ? 'light_mode' : 'dark_mode'}</span>
+              </button>
               <button
                 type="button"
                 onClick={handleLogout}

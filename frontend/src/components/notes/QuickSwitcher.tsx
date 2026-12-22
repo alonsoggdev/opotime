@@ -81,7 +81,7 @@ export function QuickSwitcher({ topics, annexes, summary, onSelect, onClose }: {
 
   return (
     <div className="fixed inset-0 z-[75] flex items-start justify-center bg-black/35 p-4 pt-[12vh]" onMouseDown={onClose}>
-      <div className="w-full max-w-xl overflow-hidden rounded-2xl bg-white shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-xl overflow-hidden rounded-2xl bg-surface-container-lowest shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-2 border-b border-outline-variant/50 px-4">
           <span className="material-symbols-outlined text-on-surface-variant">search</span>
           <input

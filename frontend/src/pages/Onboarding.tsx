@@ -772,7 +772,7 @@ export function Onboarding() {
           <div className="hidden md:flex md:col-span-5 signature-gradient flex-col justify-between p-10 md:p-16 relative overflow-hidden text-on-primary">
             <div className="relative z-10">
               <div className="flex items-center gap-2.5 mb-12">
-                <img src={assetUrl('assets/img/logo-clean.svg')} alt="" className="h-9 w-auto brightness-0 invert" />
+                <img src={assetUrl('assets/img/logo-clean.svg')} alt="" className="h-9 w-auto brightness-0 invert dark:invert-0" />
                 <span className="text-xl font-extrabold tracking-tight font-headline">OpoTime</span>
               </div>
               <h2 className="font-headline text-4xl md:text-5xl font-extrabold leading-tight mb-6">
@@ -791,7 +791,7 @@ export function Onboarding() {
             <div className="max-w-md w-full mx-auto">
 
               <div className="flex items-center gap-2.5 mb-8 md:hidden">
-                <img src={assetUrl('assets/img/logo-clean.svg')} alt="" className="h-8 w-auto" />
+                <img src={assetUrl('assets/img/logo-clean.svg')} alt="" className="h-8 w-auto dark:invert dark:hue-rotate-180" />
                 <span className="text-lg font-bold tracking-tight text-primary font-headline">OpoTime</span>
               </div>
 

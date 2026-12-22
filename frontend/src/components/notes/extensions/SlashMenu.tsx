@@ -38,7 +38,7 @@ export const SlashMenu = forwardRef<SuggestionListHandle, SuggestionProps<SlashI
       // Con espacios en la búsqueda lo más probable es que fuese texto normal con una "/": no se molesta
       if (query.includes(' ')) return null
       return (
-        <div className="w-72 rounded-xl border border-outline-variant/60 bg-white p-3 text-sm text-on-surface-variant shadow-xl">
+        <div className="w-72 rounded-xl border border-outline-variant/60 bg-surface-container-lowest p-3 text-sm text-on-surface-variant shadow-xl">
           Sin resultados
         </div>
       )
@@ -47,7 +47,7 @@ export const SlashMenu = forwardRef<SuggestionListHandle, SuggestionProps<SlashI
     return (
       <div
         ref={listRef}
-        className="max-h-80 w-72 overflow-y-auto rounded-xl border border-outline-variant/60 bg-white p-1.5 shadow-xl"
+        className="max-h-80 w-72 overflow-y-auto rounded-xl border border-outline-variant/60 bg-surface-container-lowest p-1.5 shadow-xl"
         onMouseDown={(e) => e.preventDefault()}
       >
         {items.map((item, i) => {

@@ -32,7 +32,7 @@ function Step({ number, title, meta, done, current, children }: { number: number
   return (
     <li aria-current={current ? 'step' : undefined} className={`bg-surface-container-lowest rounded-xl p-5 sm:p-6 ${current ? 'ring-2 ring-primary' : ''}`}>
       <div className="flex items-center gap-3 mb-3">
-        <span className={`w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-sm font-black ${done ? 'bg-emerald-600 text-white' : 'bg-primary/10 text-primary'}`}>
+        <span className={`w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-sm font-black ${done ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-emerald-950' : 'bg-primary/10 text-primary'}`}>
           {done ? <span className="material-symbols-outlined text-lg" aria-label="Hecho">check</span> : number}
         </span>
         <h4 className="text-lg font-bold font-headline text-on-surface flex-1 min-w-0">{title}</h4>
@@ -64,7 +64,7 @@ function TopicRow({ topic, userTopic, studied, showBlock, isNew, hasNotes, study
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="font-bold text-on-surface">
-            {studied && <span className="material-symbols-outlined text-base text-emerald-600 align-text-bottom mr-1" title="Estudiado hoy">check_circle</span>}
+            {studied && <span className="material-symbols-outlined text-base text-emerald-600 dark:text-emerald-400 align-text-bottom mr-1" title="Estudiado hoy">check_circle</span>}
             Tema {topic.number}: {topic.title}
           </p>
           <p className="text-xs text-on-surface-variant mt-0.5">
@@ -378,7 +378,7 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
         </div>
       )}
       {session.done && (
-        <div className="mb-4 flex items-center gap-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 px-5 py-4">
+        <div className="mb-4 flex items-center gap-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-200 px-5 py-4">
           <span className="material-symbols-outlined text-2xl">task_alt</span>
           <p className="text-sm font-semibold">Sesión completa. Lo de hoy está hecho.</p>
         </div>

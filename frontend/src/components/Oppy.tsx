@@ -24,28 +24,28 @@ export function OppyAvatar({ size = 56, mood = 'happy', className = '' }: { size
   }[mood]
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" className={`shrink-0 ${className}`} role="img" aria-label="Oppy">
-      {/* cuerpo */}
-      <ellipse cx="32" cy="38" rx="21" ry="22" className="fill-primary" />
-      <ellipse cx="32" cy="44" rx="13" ry="13" className="fill-primary-fixed" />
+      {/* cuerpo (colores de marca fijos: Oppy es igual en modo claro y oscuro) */}
+      <ellipse cx="32" cy="38" rx="21" ry="22" fill="#4648d4" />
+      <ellipse cx="32" cy="44" rx="13" ry="13" fill="#e1e0ff" />
       {/* alas */}
-      <path d="M11 38 Q6 46 13 53 Q15 45 14 38 Z" className="fill-primary-container" />
-      <path d="M53 38 Q58 46 51 53 Q49 45 50 38 Z" className="fill-primary-container" />
+      <path d="M11 38 Q6 46 13 53 Q15 45 14 38 Z" fill="#6063ee" />
+      <path d="M53 38 Q58 46 51 53 Q49 45 50 38 Z" fill="#6063ee" />
       {/* ojos */}
       <circle cx="24" cy="31" r="7.5" fill="#fff" />
       <circle cx="40" cy="31" r="7.5" fill="#fff" />
-      <circle cx="25" cy="32" r="3.4" className="fill-on-primary-fixed" />
-      <circle cx="39" cy="32" r="3.4" className="fill-on-primary-fixed" />
+      <circle cx="25" cy="32" r="3.4" fill="#07006c" />
+      <circle cx="39" cy="32" r="3.4" fill="#07006c" />
       <circle cx="26.2" cy="30.6" r="1.1" fill="#fff" />
       <circle cx="40.2" cy="30.6" r="1.1" fill="#fff" />
       {mood === 'worried' && (
         <>
-          <path d="M18 22 L28 24.5" strokeWidth="2" strokeLinecap="round" className="stroke-on-primary" />
-          <path d="M46 22 L36 24.5" strokeWidth="2" strokeLinecap="round" className="stroke-on-primary" />
+          <path d="M18 22 L28 24.5" strokeWidth="2" strokeLinecap="round" stroke="#fff" />
+          <path d="M46 22 L36 24.5" strokeWidth="2" strokeLinecap="round" stroke="#fff" />
         </>
       )}
       {/* pico y boca */}
       <path d="M30 36 L34 36 L32 39 Z" className="fill-tertiary-fixed-dim" />
-      <path d={mouth} fill="none" strokeWidth="1.8" strokeLinecap="round" className="stroke-on-primary-fixed" />
+      <path d={mouth} fill="none" strokeWidth="1.8" strokeLinecap="round" stroke="#07006c" />
       {/* birrete */}
       <path d="M14 15 L32 8 L50 15 L32 22 Z" className="fill-on-surface" />
       <rect x="25" y="16" width="14" height="5" rx="1" className="fill-on-surface" />

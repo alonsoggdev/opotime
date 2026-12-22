@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { useTheme } from '../utils/theme'
 
 interface Props {
   onCredential: (credential: string) => void
@@ -21,6 +22,7 @@ declare global {
 export function GoogleSignInButton({ onCredential, text = 'continue_with' }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const callbackRef = useRef(onCredential)
+  const { isDark } = useTheme()
   useEffect(() => {
     callbackRef.current = onCredential
   }, [onCredential])
@@ -35,7 +37,7 @@ export function GoogleSignInButton({ onCredential, text = 'continue_with' }: Pro
       })
 
       window.google.accounts.id.renderButton(containerRef.current, {
-        theme: 'outline',
+        theme: isDark ? 'filled_black' : 'outline',
         size: 'large',
         width: containerRef.current.clientWidth || 360,
         text,
@@ -63,7 +65,7 @@ export function GoogleSignInButton({ onCredential, text = 'continue_with' }: Pro
     script.defer = true
     script.onload = init
     document.head.appendChild(script)
-  }, [text])
+  }, [text, isDark])
 
   return <div ref={containerRef} className="w-full" />
 }

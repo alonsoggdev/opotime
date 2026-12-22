@@ -28,7 +28,7 @@ export function LinkDialog({ editor, target, onClose }: { editor: Editor; target
   return (
     <div className="fixed inset-0 z-[70]" onMouseDown={onClose}>
       <div
-        className="absolute w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border border-outline-variant/60 bg-white p-3 shadow-2xl"
+        className="absolute w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border border-outline-variant/60 bg-surface-container-lowest p-3 shadow-2xl"
         style={{ left: Math.max(12, Math.min(coords.left, window.innerWidth - 332)), top: Math.min(coords.bottom + 8, window.innerHeight - 140) }}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -73,7 +73,7 @@ export function LinkMenu({ editor, onEdit }: { editor: Editor; onEdit: () => voi
       options={{ placement: 'bottom-start', offset: 8, flip: true, shift: { padding: 8 } }}
       shouldShow={({ editor: e, state }) => e.isEditable && state.selection.empty && e.isActive('link')}
     >
-      <div className="flex max-w-sm items-center gap-1 rounded-xl border border-outline-variant/60 bg-white p-1 shadow-xl" onMouseDown={(e) => e.preventDefault()}>
+      <div className="flex max-w-sm items-center gap-1 rounded-xl border border-outline-variant/60 bg-surface-container-lowest p-1 shadow-xl" onMouseDown={(e) => e.preventDefault()}>
         <a
           href={safeHref((editor.getAttributes('link').href as string | undefined) ?? '')}
           target="_blank"
@@ -107,7 +107,7 @@ export function ImageDialog({ onSubmit, onClose }: { onSubmit: (url: string) => 
 
   return (
     <div className="fixed inset-0 z-[70] flex items-start justify-center bg-black/30 p-4 pt-[18vh]" onMouseDown={onClose}>
-      <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-md rounded-2xl bg-surface-container-lowest p-5 shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
         <p className="font-headline text-base font-bold text-on-surface">Insertar imagen</p>
         <p className="mt-1 text-sm text-on-surface-variant">Pega la dirección de la imagen. También puedes pegar o arrastrar una captura directamente en el texto.</p>
         <input

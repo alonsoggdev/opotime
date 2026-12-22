@@ -5,6 +5,16 @@
     <link rel="icon" type="image/svg+xml" href="/assets/img/logo-clean.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>OpoTime</title>
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // Aplica el tema antes de pintar para evitar un destello claro (ver src/utils/theme.ts)
+      try {
+        var t = localStorage.getItem('theme')
+        if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+        if (t === 'dark') document.documentElement.classList.add('dark')
+        document.documentElement.style.colorScheme = t
+      } catch (e) {}
+    </script>
     <link
       href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Inter:wght@400;500;600&display=swap"
       rel="stylesheet"

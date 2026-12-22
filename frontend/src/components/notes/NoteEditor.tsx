@@ -455,7 +455,7 @@ function NoteEditorBody({ doc, topics, annexes, notes, loaded, sidebarOpen, onTo
             <div ref={exportRef} className="relative">
               <ToolButton icon="ios_share" label="Exportar" active={exportOpen} onClick={() => setExportOpen((v) => !v)} />
               {exportOpen && (
-                <div className="absolute right-0 top-full z-30 mt-1 w-60 rounded-xl border border-outline-variant/60 bg-white p-1.5 shadow-xl">
+                <div className="absolute right-0 top-full z-30 mt-1 w-60 rounded-xl border border-outline-variant/60 bg-surface-container-lowest p-1.5 shadow-xl">
                   <MenuItem icon="download" label="Descargar como Markdown" onClick={downloadMarkdown} />
                   <MenuItem icon="content_copy" label="Copiar como Markdown" onClick={() => void copyMarkdown()} />
                   <MenuItem icon="print" label="Imprimir / guardar como PDF" onClick={() => { setExportOpen(false); window.setTimeout(() => window.print(), 50) }} />
@@ -476,7 +476,7 @@ function NoteEditorBody({ doc, topics, annexes, notes, loaded, sidebarOpen, onTo
           <p className="font-semibold">Estos apuntes se han modificado desde otra ventana o dispositivo.</p>
           <p className="mt-0.5 text-on-tertiary-fixed-variant">Elige qué versión conservar: no se guardará nada más hasta que lo decidas.</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" onClick={autosave.loadServerVersion} className="rounded-lg bg-white px-3 py-1.5 font-semibold text-on-surface shadow-sm hover:bg-surface-container-lowest">
+            <button type="button" onClick={autosave.loadServerVersion} className="rounded-lg bg-surface-container-lowest px-3 py-1.5 font-semibold text-on-surface shadow-sm hover:bg-surface-container-lowest">
               Cargar la versión guardada
             </button>
             <button type="button" onClick={autosave.keepMine} className="rounded-lg bg-tertiary px-3 py-1.5 font-semibold text-on-tertiary hover:opacity-90">

@@ -48,7 +48,7 @@ export function Login() {
           <div className="hidden md:flex flex-col justify-between p-12 bg-surface-container-low relative overflow-hidden">
             <div className="z-10">
               <div className="flex items-center gap-2.5 mb-12">
-                <img src={assetUrl('assets/img/logo-clean.svg')} alt="" className="h-9 w-auto" />
+                <img src={assetUrl('assets/img/logo-clean.svg')} alt="" className="h-9 w-auto dark:invert dark:hue-rotate-180" />
                 <span className="text-xl font-bold tracking-tight text-primary font-headline">OpoTime</span>
               </div>
               <h1 className="font-headline text-4xl font-extrabold text-on-surface leading-tight tracking-tight mb-6">
@@ -82,7 +82,7 @@ export function Login() {
           <div className="p-8 sm:p-16 flex flex-col justify-center">
             {/* Logo visible solo en móvil */}
             <div className="flex items-center gap-2.5 mb-8 md:hidden">
-              <img src={assetUrl('assets/img/logo-clean.svg')} alt="" className="h-8 w-auto" />
+              <img src={assetUrl('assets/img/logo-clean.svg')} alt="" className="h-8 w-auto dark:invert dark:hue-rotate-180" />
               <span className="text-lg font-bold tracking-tight text-primary font-headline">OpoTime</span>
             </div>
 

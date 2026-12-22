@@ -8,6 +8,8 @@
   --note-surface: #f3f3f4;
   --note-primary: #4648d4;
   --note-primary-soft: #e1e0ff;
+  --note-success: #1b7a43;
+  --note-danger: #ba1a1a;
 }
 
 .note-editor .ProseMirror {
@@ -615,3 +617,96 @@
   .note-toggle-heading > .note-toggle-heading-body > [data-node-view-content-react] > [data-type='toggleHeadingContent'] { display: block !important; }
   .note-toggle-heading-arrow { display: none !important; }
 }
+
+/* ── Modo oscuro ──────────────────────────────────────────────────────────────
+   Los colores de texto y resaltado se guardan en el documento con su valor de tema claro:
+   aquí se traducen a tonos legibles sobre fondo oscuro (la misma paleta que usa Notion). */
+
+.dark .note-editor {
+  --note-text: #e4e2e6;
+  --note-muted: #9d9ba8;
+  --note-border: #3d3d47;
+  --note-surface: #232428;
+  --note-primary: #b4b6ff;
+  --note-primary-soft: #33346e;
+  --note-success: #6fd39a;
+  --note-danger: #ff8a80;
+}
+
+.dark .note-editor .ProseMirror li[data-checked='true'] > div { text-decoration-color: #6b6a78; }
+.dark .note-editor .ProseMirror code { background: #2b2c31; color: #ff9e95; }
+.dark .note-editor .ProseMirror a { text-decoration-color: #6b6a78; }
+.dark .note-editor .ProseMirror .ProseMirror-selectednode { outline-color: rgba(180, 182, 255, 0.6); }
+.dark .note-editor .ProseMirror p.is-empty::before,
+.dark .note-editor .ProseMirror h1.is-empty::before,
+.dark .note-editor .ProseMirror h2.is-empty::before,
+.dark .note-editor .ProseMirror h3.is-empty::before,
+.dark .note-editor .ProseMirror [data-type='toggleHeadingSummary'].is-empty::before { color: #6b6a78; }
+.dark .note-editor .ProseMirror .selectedCell::after { background: rgba(180, 182, 255, 0.16); }
+
+.dark .note-editor .ProseMirror [data-type='details'] > button,
+.dark .note-editor .ProseMirror .note-toggle-heading-arrow { color: #a8a6b4; }
+.dark .note-editor .ProseMirror [data-type='details'] > button:hover,
+.dark .note-editor .ProseMirror .note-toggle-heading-arrow:hover,
+.dark .note-drag-handle button:hover { background: #2b2c31; color: #e4e2e6; }
+.dark .note-drag-handle button { color: #7d7b8a; }
+.dark .note-editor .ProseMirror [data-type='detailsContent'] { border-left-color: #35363b; }
+
+.dark .note-editor .ProseMirror .note-mention { color: #d4d4ff; }
+.dark .note-editor .ProseMirror .note-mention:hover { background: #40418a; }
+.dark .note-editor .ProseMirror .note-ref { background: rgba(160, 162, 255, 0.14); border-bottom-color: #8b8dff; }
+.dark .note-editor .ProseMirror .note-ref:hover { background: rgba(160, 162, 255, 0.26); }
+
+.dark .note-callout[data-tone='neutral'] { --callout-bg: #25262a; --callout-border: #35363b; }
+.dark .note-callout[data-tone='info']    { --callout-bg: #17263d; --callout-border: #24406a; }
+.dark .note-callout[data-tone='idea']    { --callout-bg: #33290f; --callout-border: #56461a; }
+.dark .note-callout[data-tone='success'] { --callout-bg: #142c1f; --callout-border: #224a33; }
+.dark .note-callout[data-tone='warning'] { --callout-bg: #36230f; --callout-border: #5c3b1a; }
+.dark .note-callout[data-tone='danger']  { --callout-bg: #361a19; --callout-border: #5c2b29; }
+.dark .note-callout[data-tone='purple']  { --callout-bg: #281f3d; --callout-border: #43356a; }
+.dark .note-callout-icon > button:hover { background: rgba(255, 255, 255, 0.08); }
+
+.dark .note-failure { border-color: #5c2b29; border-left-color: #ff8a80; background: #241819; }
+.dark .note-failure[data-result='blank'] { border-color: #35363b; border-left-color: #918f9c; background: #1e1f23; }
+.dark .note-editor .ProseMirror .note-failure-head { color: #ff8a80; }
+.dark .note-failure[data-result='blank'] .note-failure-head { color: #a8a6b4; }
+.dark .note-editor .ProseMirror .note-failure-options li.is-correct { background: #142c1f; border-color: #224a33; }
+.dark .note-editor .ProseMirror .note-failure-options li.is-wrong { background: #361a19; border-color: #5c2b29; }
+.dark .note-editor .ProseMirror p.note-failure-explanation { background: #2b2c31; color: #c6c5d2; }
+.dark .note-failure-why { border-top-color: #4a2a29; background: rgba(0, 0, 0, 0.18); }
+.dark .note-editor .ProseMirror p.note-failure-why-label { color: #9d9ba8; }
+
+/* Color del texto (valor guardado → tono oscuro) */
+.dark .note-editor [style*='color: #787774'],
+.dark .note-color-swatch[data-color='#787774'] { color: #9b9b9b !important; }
+.dark .note-editor [style*='color: #9f6b53'],
+.dark .note-color-swatch[data-color='#9f6b53'] { color: #ba856f !important; }
+.dark .note-editor [style*='color: #d9730d'],
+.dark .note-color-swatch[data-color='#d9730d'] { color: #d9884f !important; }
+.dark .note-editor [style*='color: #cb912f'],
+.dark .note-color-swatch[data-color='#cb912f'] { color: #d6a656 !important; }
+.dark .note-editor [style*='color: #448361'],
+.dark .note-color-swatch[data-color='#448361'] { color: #5fb183 !important; }
+.dark .note-editor [style*='color: #337ea9'],
+.dark .note-color-swatch[data-color='#337ea9'] { color: #6b9be0 !important; }
+.dark .note-editor [style*='color: #9065b0'],
+.dark .note-color-swatch[data-color='#9065b0'] { color: #ad7fdc !important; }
+.dark .note-editor [style*='color: #c14c8a'],
+.dark .note-color-swatch[data-color='#c14c8a'] { color: #dd6aa6 !important; }
+.dark .note-editor [style*='color: #d44c47'],
+.dark .note-color-swatch[data-color='#d44c47'] { color: #e86a64 !important; }
+
+/* Resaltados (valor guardado → fondo oscuro); el texto resaltado se mantiene claro */
+.dark .note-editor mark[data-color='#ebeced'], .dark .note-hl-swatch[data-hl='#ebeced'] { background-color: #3a3a3d !important; }
+.dark .note-editor mark[data-color='#e9e5e3'], .dark .note-hl-swatch[data-hl='#e9e5e3'] { background-color: #4a3228 !important; }
+.dark .note-editor mark[data-color='#faebdd'], .dark .note-hl-swatch[data-hl='#faebdd'] { background-color: #5c3b23 !important; }
+.dark .note-editor mark[data-color='#fdecc8'], .dark .note-hl-swatch[data-hl='#fdecc8'] { background-color: #5a4724 !important; }
+.dark .note-editor mark[data-color='#dbeddb'], .dark .note-hl-swatch[data-hl='#dbeddb'] { background-color: #24412f !important; }
+.dark .note-editor mark[data-color='#d3e5ef'], .dark .note-hl-swatch[data-hl='#d3e5ef'] { background-color: #183c52 !important; }
+.dark .note-editor mark[data-color='#e8deee'], .dark .note-hl-swatch[data-hl='#e8deee'] { background-color: #3f2e4f !important; }
+.dark .note-editor mark[data-color='#f5e0e9'], .dark .note-hl-swatch[data-hl='#f5e0e9'] { background-color: #522e40 !important; }
+.dark .note-editor mark[data-color='#ffe2dd'], .dark .note-hl-swatch[data-hl='#ffe2dd'] { background-color: #5a302b !important; }
+/* Resaltado sin color concreto (p. ej. el de búsqueda) */
+.dark .note-editor mark:not([data-color]) { background-color: #5a4724; }
+
+.dark .note-editor mark[data-color='#fde68a'] { background-color: #6b5418 !important; }
