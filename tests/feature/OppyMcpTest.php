@@ -168,6 +168,9 @@ final class OppyMcpTest extends CIUnitTestCase
         $this->assertContains('get_test_analysis', $tools);
         $this->assertContains('send_oppy_message', $tools);
 
+        $session = $mcp(['id' => 30, 'method' => 'tools/call', 'params' => ['name' => 'get_daily_session']]);
+        $this->assertSame(date('Y-m-d'), $session['result']['structuredContent']['date']);
+
         $analysis = $mcp(['id' => 3, 'method' => 'tools/call', 'params' => ['name' => 'get_test_analysis']]);
         $this->assertSame($this->topicIds[1], $analysis['result']['structuredContent']['topics'][0]['topic_id']);
 

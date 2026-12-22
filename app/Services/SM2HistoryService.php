@@ -35,7 +35,8 @@ class SM2HistoryService
 
     // Reaplica una secuencia de repasos ya ordenada. Cada repaso: ['score' => float (0–10), 'source' => string,
     // 'date' => 'Y-m-d' (opcional)]. Los repasos seguidos de test/self del mismo día (con 'date') cuentan como uno
-    // solo, con la nota más alta del día; todos ellos guardan el resultado fusionado.
+    // solo; todos ellos guardan el resultado fusionado. Si hay algún test manda su nota (la más alta, si hay varios):
+    // la autoevaluación solo cuenta los días sin test.
     // Devuelve el resultado tras cada repaso y el estado final del tema.
     public function replay(array $reviews, ?int $importance): array
     {
@@ -48,7 +49,8 @@ class SM2HistoryService
 
         foreach ($this->groupSameDay($reviews) as $group) {
             $source = $reviews[$group[0]]['source'] ?? 'self';
-            $score  = max(array_map(static fn (int $i) => (float) $reviews[$i]['score'], $group));
+            $tests  = array_filter($group, static fn (int $i) => ($reviews[$i]['source'] ?? 'self') === 'test');
+            $score  = max(array_map(static fn (int $i) => (float) $reviews[$i]['score'], $tests !== [] ? $tests : $group));
             $date   = $reviews[$group[0]]['date'] ?? null;
             // Días reales desde el repaso anterior (sin fechas, se asume que se repasó a su tiempo)
             $elapsed  = $lastDate !== null && $date !== null ? $this->sm2->elapsedDays($lastDate, $date) : null;
@@ -230,7 +232,7 @@ class SM2HistoryService
     }
 
     // Recalcula un solo tema: se usa tras guardar un repaso de test/autoevaluación cuando ya había otro el mismo día,
-    // para que ambos cuenten como uno (con la nota más alta). Devuelve la nota efectiva del último repaso.
+    // para que ambos cuenten como uno (manda la nota del test). Devuelve la nota efectiva del último repaso.
     public function recalculateTopic(int $userId, int $topicId): ?float
     {
         $summary = $this->recalculateUser($userId, false, $topicId);

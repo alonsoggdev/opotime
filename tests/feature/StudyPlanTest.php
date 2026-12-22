@@ -288,6 +288,27 @@ final class StudyPlanTest extends CIUnitTestCase
             ->getJSON(), true)['result'];
     }
 
+    public function testPaceWarnsWhenTheRealRhythmIsNotEnough(): void
+    {
+        $plan = $this->createPlan()['plan'];
+        $this->assertSame('unknown', $plan['pace']['status']);
+
+        // Cuatro semanas después solo se han visto 2 temas
+        foreach ([1 => '2027-01-13', 2 => '2027-01-20'] as $number => $date) {
+            $this->db->table('topic_reviews')->insert([
+                'user_id' => $this->userId, 'topic_id' => $this->topicIds[$number], 'performance_score' => 8, 'source' => 'self',
+                'reviewed_at' => $date . ' 10:00:00', 'created_at' => $date . ' 10:00:00', 'new_interval_days' => 5, 'new_ease_factor' => 2.5,
+            ]);
+        }
+        service('studyPlan')->setToday('2027-02-08');
+        $plan = $this->json($this->api()->get('api/study-plan'))['plan'];
+
+        $this->assertSame('behind', $plan['pace']['status']);
+        $this->assertLessThan(20, $plan['pace']['compliance']);
+        $this->assertGreaterThan(10, $plan['pace']['topics_left_at_exam']);
+        $this->assertStringContainsString('A tu ritmo real', implode(' ', $plan['warnings']));
+    }
+
     public function testMcpCalendarTools(): void
     {
         $token = service('oauth')->createPersonalToken($this->userId, 'Claude')['token'];

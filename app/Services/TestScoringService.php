@@ -135,7 +135,7 @@ class TestScoringService
             };
 
             // Si hoy ya hay un repaso de test o autoevaluación de este tema, ambos cuentan como uno solo
-            // con la nota más alta: se guarda este y se recalcula el tema con la fusión del día.
+            // y manda la nota del test: se guarda este y se recalcula el tema con la fusión del día.
             $merge = $reviewModel->hasMergeableToday($userId, $topicId, substr($now, 0, 10));
 
             $reviewModel->insert([

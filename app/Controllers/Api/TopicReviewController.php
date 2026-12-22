@@ -82,7 +82,7 @@ class TopicReviewController extends BaseController
 
         $reviewModel = new TopicReviewModel();
         // Si hoy ya hay un repaso de test o autoevaluación de este tema, este se fusiona con él
-        // (cuenta la nota más alta del día) en vez de avanzar el SM-2 por segunda vez
+        // (si hay test, manda su nota) en vez de avanzar el SM-2 por segunda vez
         $merge    = $source === 'self' && $reviewModel->hasMergeableToday($userId, $topicId, date('Y-m-d'));
         $inserted = $reviewModel->insert([
             'user_id'           => $userId,

@@ -53,6 +53,9 @@ export function useDeleteTest() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => deleteTest(id),
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: TESTS_KEY }) },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: TESTS_KEY })
+      void qc.invalidateQueries({ queryKey: ['study-plan'] })
+    },
   })
 }

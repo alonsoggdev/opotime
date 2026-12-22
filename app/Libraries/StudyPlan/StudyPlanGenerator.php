@@ -42,6 +42,11 @@ class StudyPlanGenerator
 
     public const MAX_AUTO_PACE = 2;
 
+    // Un repaso de bloque lleva como mucho estos temas, para que el test tenga al menos 3 preguntas de cada uno
+    // (el mínimo que actualiza su repaso). Los bloques grandes se reparten en varios días.
+    public const MAX_REVIEW_TOPICS      = 10;
+    public const MIN_QUESTIONS_PER_TOPIC = 3;
+
     // Tipos de día que cuentan como repaso: vacían la lista de temas pendientes de repasar
     private const REVIEW_TYPES = ['repaso', 'simulacro_bloque', 'repaso_bloque', 'simulacro_parcial', 'repaso_fallos'];
 
@@ -165,6 +170,7 @@ class StudyPlanGenerator
             $blockOrder = [0];
         }
         $rotation    = 0;
+        $reviewParts = $this->reviewParts($blockOrder, $blockTopics);
         $weekSlots   = $this->consolidationWeekSlots($slots, $lastNewDate, (int) $settings['case_practice_per_week']);
         $weekIndex   = [];
 
@@ -210,7 +216,7 @@ class StudyPlanGenerator
                     $ids = array_merge(...array_map(static fn ($b) => $blockTopics[$b] ?? [], $completed));
                     $days[$date] = [
                         'type' => 'simulacro_bloque', 'phase' => $phase, 'topic_ids' => $ids, 'block_ids' => $completed,
-                        'question_count' => self::clamp(5 * count($ids), 30, 100),
+                        'question_count' => max(self::clamp(5 * count($ids), 30, 100), min(200, self::MIN_QUESTIONS_PER_TOPIC * count($ids))),
                     ];
                     // Los temas recientes de otros bloques se repasan en el siguiente repaso
                     $buffer    = array_values(array_diff($buffer, $ids));
@@ -240,11 +246,11 @@ class StudyPlanGenerator
             $week = self::weekKey($date);
             $i    = $weekIndex[$week] = ($weekIndex[$week] ?? -1) + 1;
             $type = $weekSlots[$week][$i] ?? 'repaso_bloque';
-            if ($type === 'repaso_bloque' && $blockOrder !== []) {
-                $block = $blockOrder[$rotation++ % count($blockOrder)];
+            if ($type === 'repaso_bloque' && $reviewParts !== []) {
+                [$block, $ids] = $reviewParts[$rotation++ % count($reviewParts)];
                 $days[$date] = [
-                    'type' => 'repaso_bloque', 'phase' => 'consolidacion', 'topic_ids' => $blockTopics[$block] ?? [],
-                    'block_ids' => [$block ?: null], 'question_count' => 30,
+                    'type' => 'repaso_bloque', 'phase' => 'consolidacion', 'topic_ids' => $ids,
+                    'block_ids' => [$block ?: null], 'question_count' => max(20, self::MIN_QUESTIONS_PER_TOPIC * count($ids)),
                 ];
             } elseif ($type === 'caso_practico') {
                 $days[$date] = ['type' => 'caso_practico', 'phase' => 'consolidacion', 'topic_ids' => [], 'block_ids' => []];
@@ -377,6 +383,29 @@ class StudyPlanGenerator
         }
 
         return $lastNewDate !== null && $date <= $lastNewDate ? 'temario' : 'consolidacion';
+    }
+
+    // Bloques partidos en repasos de tamaño parecido, alternando bloques: [[bloque, temas], ...]
+    private function reviewParts(array $blockOrder, array $blockTopics): array
+    {
+        $queues = [];
+        foreach ($blockOrder as $block) {
+            $ids = $blockTopics[$block] ?? [];
+            if ($ids !== []) {
+                $queues[$block] = array_chunk($ids, (int) ceil(count($ids) / ceil(count($ids) / self::MAX_REVIEW_TOPICS)));
+            }
+        }
+        $parts = [];
+        while ($queues !== []) {
+            foreach (array_keys($queues) as $block) {
+                $parts[] = [$block, array_shift($queues[$block])];
+                if ($queues[$block] === []) {
+                    unset($queues[$block]);
+                }
+            }
+        }
+
+        return $parts;
     }
 
     private function markCompleted(string $date, array $blockLastDate, array &$completed): void

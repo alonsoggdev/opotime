@@ -4,8 +4,8 @@ import { useAuth } from '../context/auth'
 import { changePassword, resetAllData } from '../services/profile'
 import { usePreferences, useUpdatePreference } from '../hooks/usePreferences'
 import { useTopics } from '../hooks/useTopics'
-import { useExams } from '../hooks/useExams'
-import { sortedPlanTopics } from '../utils/planUtils'
+import { useUpdateSessionPreference } from '../hooks/useDailySession'
+import { StudyMinutesSettings } from '../components/StudyMinutesSettings'
 import { ApiError } from '../services/api'
 import { OppySettings } from '../components/OppySettings'
 
@@ -17,36 +17,15 @@ export function Settings() {
   const { data: prefs } = usePreferences()
   const { mutate: updatePref } = useUpdatePreference()
   const { data: topicsData } = useTopics()
-  const { data: examsData } = useExams()
+  const { mutate: updateSession } = useUpdateSessionPreference()
   const studyByBlocks = prefs?.study_by_blocks === '1'
   // La opción de modo de estudio solo se muestra si el usuario tiene algún bloque asignado
   const hasBlocks = topicsData?.topics.some((t) => t.category !== null) ?? false
   // Si tiene bloques pero algunos temas no tienen, esos se tratan como "Bloque por defecto"
   const hasMixedBlocks = hasBlocks && topicsData!.topics.some((t) => t.category === null)
 
-  // Recálculo del plan al cambiar modo
-  const [pendingMode, setPendingMode] = useState<'0' | '1' | null>(null)
-
   function handleModeClick(value: '0' | '1') {
-    if (prefs?.study_by_blocks === value) return
-    setPendingMode(value)
-  }
-
-  function applyModeChange(recalculate: boolean) {
-    if (!pendingMode) return
-    const newMode = pendingMode
-    setPendingMode(null)
-    updatePref({ key: 'study_by_blocks', value: newMode }, {
-      onSuccess: () => {
-        if (!recalculate || !topicsData) return
-        const today = new Date().toISOString().slice(0, 10)
-        // Solo recalcular si el plan es de hoy
-        if (prefs?.daily_plan_date !== today) return
-        const goal = parseInt(prefs?.daily_topics_goal ?? '3', 10) || 3
-        const newIds = sortedPlanTopics(topicsData.topics, goal, newMode === '1', examsData?.exams).map((t) => t.topic_id)
-        updatePref({ key: 'daily_plan_ids', value: JSON.stringify(newIds) })
-      },
-    })
+    if (prefs?.study_by_blocks !== value) updateSession({ key: 'study_by_blocks', value })
   }
 
   const emailDigestEnabled = prefs?.email_daily_digest !== '0'
@@ -55,16 +34,7 @@ export function Settings() {
 
   function applyDailyGoal(goal: number) {
     if (!goal || goal < 1) return
-    updatePref({ key: 'daily_topics_goal', value: String(goal) }, {
-      onSuccess: () => {
-        if (!topicsData) return
-        const today = new Date().toISOString().slice(0, 10)
-        // Solo recalcular si el plan es de hoy
-        if (prefs?.daily_plan_date !== today) return
-        const newIds = sortedPlanTopics(topicsData.topics, goal, studyByBlocks, examsData?.exams).map((t) => t.topic_id)
-        updatePref({ key: 'daily_plan_ids', value: JSON.stringify(newIds) })
-      },
-    })
+    updateSession({ key: 'daily_topics_goal', value: String(goal) })
     setCustomGoal('')
   }
 
@@ -223,12 +193,14 @@ export function Settings() {
           </form>
         )}
       </div>
+      <StudyMinutesSettings value={prefs?.study_minutes} />
+
       {/* Temas por día */}
       <div className="bg-surface-container-lowest border border-outline-variant/50 rounded-2xl p-5 mt-6">
         <h2 className="text-sm font-semibold text-on-surface-variant uppercase tracking-wide mb-1">Temas por día</h2>
         <p className="text-xs text-on-surface-variant mb-4">
-          Cada día se te preparará automáticamente un plan con este número de temas, sin tener que elegirlo a diario.
-          Podrás añadir o quitar temas puntualmente desde el panel principal.
+          Si no usas el Calendario, la sesión de Hoy reparte este número de temas entre repasos y temas nuevos.
+          Con Calendario, los temas nuevos salen de ahí. Siempre puedes añadir más desde Hoy.
         </p>
         <div className="grid grid-cols-3 gap-2 mb-3">
           {QUICK_GOAL_OPTIONS.map((n) => (
@@ -315,13 +287,13 @@ export function Settings() {
             {
               value: '1' as const,
               label: 'Modo bloques',
-              desc: 'Prioriza completar un bloque antes de pasar al siguiente. Dentro de cada bloque elige los temas más urgentes.',
+              desc: 'El repaso empieza por el bloque del tema más atrasado y las preguntas van agrupadas por tema.',
               icon: 'layers',
             },
             {
               value: '0' as const,
               label: 'Modo inteligente',
-              desc: 'Elige cada día los temas más urgentes de todo el temario sin tener en cuenta los bloques.',
+              desc: 'Repasa los temas más atrasados de todo el temario, con las preguntas mezcladas. Recomendado para recordar mejor.',
               icon: 'psychology',
             },
           ]).map((opt) => {
@@ -357,66 +329,6 @@ export function Settings() {
         </p>
       </div>
       )} {/* fin hasBlocks */}
-
-      {/* Modal: recalcular plan del día */}
-      {pendingMode !== null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-surface rounded-2xl shadow-xl w-full max-w-sm p-6">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-primary text-xl" style={{ fontVariationSettings: "'FILL' 1" }}>
-                  {pendingMode === '1' ? 'layers' : 'psychology'}
-                </span>
-              </div>
-              <div>
-                <h2 className="font-headline font-bold text-base text-on-surface">
-                  Cambiar a {pendingMode === '1' ? 'Modo bloques' : 'Modo inteligente'}
-                </h2>
-                <p className="text-xs text-on-surface-variant mt-0.5">
-                  {pendingMode === '1'
-                    ? 'Los temas se organizarán priorizando bloques completos.'
-                    : 'Los temas se organizarán por urgencia global del temario.'}
-                </p>
-              </div>
-            </div>
-
-            {prefs?.daily_plan_date === new Date().toISOString().slice(0, 10) && (
-              <div className="bg-surface-container-low rounded-xl px-4 py-3 mb-5 text-sm text-on-surface-variant">
-                Ya tienes un plan para hoy. ¿Quieres recalcularlo con el nuevo modo?
-              </div>
-            )}
-
-            <div className="flex flex-col gap-2">
-              {prefs?.daily_plan_date === new Date().toISOString().slice(0, 10) && (
-                <button
-                  type="button"
-                  onClick={() => applyModeChange(true)}
-                  className="w-full signature-gradient text-on-primary font-semibold text-sm py-2.5 rounded-xl hover:scale-[1.01] active:scale-[.98] transition-all flex items-center justify-center gap-2"
-                >
-                  <span className="material-symbols-outlined text-base">refresh</span>
-                  Sí, aplicar y recalcular el plan de hoy
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => applyModeChange(false)}
-                className="w-full bg-surface-container text-on-surface font-semibold text-sm py-2.5 rounded-xl hover:bg-surface-container-high active:scale-[.98] transition-all"
-              >
-                {prefs?.daily_plan_date === new Date().toISOString().slice(0, 10)
-                  ? 'Solo cambiar el modo (mantener plan de hoy)'
-                  : 'Cambiar modo'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setPendingMode(null)}
-                className="w-full text-on-surface-variant text-sm py-2 rounded-xl hover:bg-surface-container-low active:scale-[.98] transition-all"
-              >
-                Cancelar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Oppy y asistentes de IA */}
       <div className="mt-6">

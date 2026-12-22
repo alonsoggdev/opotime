@@ -6,7 +6,6 @@ import {
   createPlan,
   deletePlan,
   fetchCalendar,
-  fetchPlanDay,
   fetchPlanState,
   regeneratePlan,
   removePlanException,
@@ -31,15 +30,6 @@ export function useCalendar(from: string, to: string, enabled = true) {
     queryFn: () => fetchCalendar(from, to),
     enabled,
     placeholderData: (previous) => previous,
-  })
-}
-
-// Día de hoy del calendario (null si no hay plan o no toca nada)
-export function useTodayPlanDay() {
-  return useQuery({
-    queryKey: ['study-plan', 'day', 'today'],
-    queryFn: () => fetchPlanDay('today').catch(() => null),
-    staleTime: 60_000,
   })
 }
 

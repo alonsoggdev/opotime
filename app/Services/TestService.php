@@ -13,8 +13,11 @@ use CodeIgniter\Database\BaseBuilder;
 class TestService
 {
     // Genera un simulacro con preguntas aleatorias. $data ya validado:
-    // { mode: full|topics|failed|exam, question_count, duration_minutes?, topic_ids?, category_ids?, include_untagged?, exam_id?, prioritize_failed? }
+    // { mode: full|topics|failed|exam, question_count, duration_minutes?, topic_ids?, category_ids?, include_untagged?, exam_id?, prioritize_failed?,
+    //   balanced?, include_learning? }
     // 'prioritize_failed' (solo en 'topics') da prioridad a las preguntas más falladas o en blanco, mezcladas con el resto.
+    // 'balanced' reparte las preguntas por igual entre los temas. 'include_learning' (solo en 'failed') añade las
+    // falladas que ya se han acertado alguna vez pero siguen en repetición espaciada, primero las que tocan ya.
     // 'failed' admite el mismo filtro por temas que 'topics'. exam_id es la prueba tipo test (por defecto,
     // la primera del proceso): da la penalización y el reparto, y en 'full' limita las preguntas a su temario.
     // Devuelve el detalle del test (con 'shortfall') o un mensaje de error.
@@ -42,10 +45,9 @@ class TestService
             // Repaso de un tema: primero las que más veces se han fallado o dejado en blanco, mezcladas con el resto
             $questionIds = $mode === 'topics' && ! empty($data['prioritize_failed'])
                 ? $this->pickPrioritizingFailed($builder, $count)
-                : array_map(
-                    'intval',
-                    array_column($builder->orderBy('RAND()', '', false)->limit($count)->get()->getResultArray(), 'id'),
-                );
+                : (! empty($data['balanced'])
+                    ? $this->chooseBalanced($builder->select('q.topic_id')->get()->getResultArray(), $count)
+                    : $this->pickRandom($builder, $count, $mode === 'failed' && ! empty($data['include_learning'])));
         }
 
         if ($questionIds === []) {
@@ -61,11 +63,35 @@ class TestService
         // Con 'proportional_duration' el tiempo se recalcula con las preguntas que tiene de verdad el test
         // (puede haber menos de las pedidas), manteniendo la proporción preguntas/tiempo del examen real
         $duration = ($data['duration_minutes'] ?? '') !== '' ? (int) $data['duration_minutes'] : null;
-        if ($duration !== null && ! empty($data['proportional_duration'])
-            && (int) ($exam['test_question_count'] ?? 0) > 0 && (int) ($exam['test_duration_minutes'] ?? 0) > 0) {
-            $duration = max(1, (int) round(count($questionIds) * (int) $exam['test_duration_minutes'] / (int) $exam['test_question_count']));
+        if ($duration !== null && ! empty($data['proportional_duration'])) {
+            $duration = $this->proportionalMinutes($exam, count($questionIds)) ?? $duration;
         }
 
+        return [
+            ...$this->store($userId, $exam, $mode, $questionIds, $duration),
+            'shortfall' => $shortfall,
+        ];
+    }
+
+    // Test con unas preguntas ya elegidas (el repaso mixto del día), con el tiempo proporcional al del examen real
+    public function createFromQuestions(int $userId, string $mode, array $questionIds): array
+    {
+        $exam = $this->testExam($userId, null);
+
+        return $this->store($userId, $exam, $mode, $questionIds, $this->proportionalMinutes($exam, count($questionIds)));
+    }
+
+    // Minutos para $count preguntas al ritmo del examen real; null si la prueba no tiene nº de preguntas o tiempo
+    private function proportionalMinutes(?array $exam, int $count): ?int
+    {
+        $questions = (int) ($exam['test_question_count'] ?? 0);
+        $minutes   = (int) ($exam['test_duration_minutes'] ?? 0);
+
+        return $questions > 0 && $minutes > 0 ? max(1, (int) round($count * $minutes / $questions)) : null;
+    }
+
+    private function store(int $userId, ?array $exam, string $mode, array $questionIds, ?int $duration): array
+    {
         $now          = date('Y-m-d H:i:s');
         $attemptModel = new TestAttemptModel();
         $attemptModel->insert([
@@ -92,10 +118,45 @@ class TestService
             ]);
         }
 
-        return [
-            ...$this->detail($attemptModel->find($attemptId)),
-            'shortfall' => $shortfall,
-        ];
+        return $this->detail($attemptModel->find($attemptId));
+    }
+
+    // Preguntas al azar; con $dueFirst, antes las falladas que toca repetir ya según su repetición espaciada
+    private function pickRandom(BaseBuilder $builder, int $count, bool $dueFirst): array
+    {
+        if ($dueFirst) {
+            $builder->join('question_schedules qs', 'qs.question_id = q.id', 'left')
+                ->orderBy('(qs.due_date IS NOT NULL AND qs.due_date <= CURDATE()) DESC', '', false);
+        }
+
+        return array_map('intval', array_column($builder->orderBy('RAND()', '', false)->limit($count)->get()->getResultArray(), 'id'));
+    }
+
+    // $rows: [{ id, topic_id }]. Reparte $count preguntas por igual entre los temas (si uno se queda sin preguntas,
+    // las completan los demás) para que todos lleguen al mínimo que actualiza su repaso. Devuelve los ids mezclados.
+    public function chooseBalanced(array $rows, int $count): array
+    {
+        shuffle($rows);
+        $byTopic = [];
+        foreach ($rows as $r) {
+            $byTopic[(int) ($r['topic_id'] ?? 0)][] = (int) $r['id'];
+        }
+
+        $picked = [];
+        while ($byTopic !== [] && count($picked) < $count) {
+            foreach ($byTopic as $topic => $ids) {
+                if (count($picked) >= $count) {
+                    break;
+                }
+                $picked[] = array_pop($byTopic[$topic]);
+                if ($byTopic[$topic] === []) {
+                    unset($byTopic[$topic]);
+                }
+            }
+        }
+        shuffle($picked);
+
+        return $picked;
     }
 
     // Parte del test de repaso que sale de las preguntas más falladas; el resto es del tema en general
@@ -140,13 +201,13 @@ class TestService
 
     // Test "rápido" de unos temas o bloques, con el tiempo proporcional al del examen real si no se indica.
     // Lo usan el MCP (create_practice_test) y el calendario de estudio. $opts:
-    // { mode?: full|topics|failed|review, topic_ids?, block_ids?, question_count?, duration_minutes?, only_failed? }
+    // { mode?: full|topics|failed|review, topic_ids?, block_ids?, question_count?, duration_minutes?, only_failed?,
+    //   balanced?, include_learning? }
     // Los temas y bloques deben venir ya validados. Devuelve el resumen del test o un mensaje de error.
     public function createPractice(int $userId, array $opts): array|string
     {
         $exam      = service('process')->defaultExam($userId, ProcessService::TEST_TYPES);
         $examCount = (int) ($exam['test_question_count'] ?? 0);
-        $examTime  = (int) ($exam['test_duration_minutes'] ?? 0);
         $count     = isset($opts['question_count']) && is_numeric($opts['question_count'])
             ? max(1, min(200, (int) $opts['question_count']))
             : ($examCount > 0 ? $examCount : 20);
@@ -156,7 +217,13 @@ class TestService
         $filtered = $topicIds !== [] || $blockIds !== [];
 
         $mode = $opts['mode'] ?? (! empty($opts['only_failed']) ? 'failed' : ($filtered ? 'topics' : 'full'));
-        $data = ['mode' => $mode, 'question_count' => $count, 'exam_id' => $exam['id'] ?? null];
+        $data = [
+            'mode'             => $mode,
+            'question_count'   => $count,
+            'exam_id'          => $exam['id'] ?? null,
+            'balanced'         => $opts['balanced'] ?? false,
+            'include_learning' => $opts['include_learning'] ?? false,
+        ];
         if ($filtered && in_array($mode, ['topics', 'failed', 'review'], true)) {
             $data['topic_ids']    = $topicIds;
             $data['category_ids'] = $blockIds;
@@ -171,7 +238,7 @@ class TestService
         $real    = (int) $result['test']['question_count'];
         $minutes = array_key_exists('duration_minutes', $opts) && $opts['duration_minutes'] !== null
             ? max(0, (int) $opts['duration_minutes'])
-            : ($examCount > 0 && $examTime > 0 ? max(1, (int) round($real * $examTime / $examCount)) : 0);
+            : ($this->proportionalMinutes($exam, $real) ?? 0);
         $testId = (int) $result['test']['id'];
         (new TestAttemptModel())->update($testId, ['duration_minutes' => $minutes > 0 ? $minutes : null]);
 
@@ -251,7 +318,11 @@ class TestService
                 ORDER BY ta.completed_at DESC, taa.id DESC LIMIT 1) IN ('wrong', 'blank')";
 
         if ($mode === 'failed') {
-            $builder->where($lastFailed, null, false);
+            $builder->groupStart()->where($lastFailed, null, false);
+            if (! empty($data['include_learning'])) {
+                $builder->orWhere('q.id IN (SELECT question_id FROM question_schedules WHERE due_date IS NOT NULL)', null, false);
+            }
+            $builder->groupEnd();
         }
 
         // Repaso inteligente: las falladas y las de temas ya estudiados cuyo repaso toca (o está vencido)
@@ -302,8 +373,9 @@ class TestService
         );
 
         $db     = db_connect();
-        $graded = [];
-        $counts = ['correct' => 0, 'wrong' => 0, 'blank' => 0];
+        $graded  = [];
+        $results = [];
+        $counts  = ['correct' => 0, 'wrong' => 0, 'blank' => 0];
 
         foreach ($rows as $row) {
             $validIds   = array_map(static fn ($o) => (int) $o['id'], $row['options']);
@@ -321,6 +393,7 @@ class TestService
             $result = $scoring->gradeQuestion($correctIds, $selected);
 
             $counts[$result]++;
+            $results[(int) $row['question_id']] = $result;
             $graded[] = ['topic_id' => $row['topic_id'], 'result' => $result];
 
             $db->table('test_attempt_answers')
@@ -346,6 +419,9 @@ class TestService
             'completed_at'   => $now,
             'updated_at'     => $now,
         ]);
+
+        // Las falladas vuelven a tocar a los 1, 3, 7 y 21 días
+        service('questionSchedule')->record($userId, $results, substr($now, 0, 10));
 
         $topicSummary = $scoring->applyToTopics($userId, $scoring->groupByTopic($graded), $now);
 
