@@ -115,6 +115,7 @@ $routes->group('api', static function ($routes) {
 
     // Sesión de hoy
     $routes->get('daily-session', 'Api\DailySessionController::show', ['filter' => ['auth', 'access']]);
+    $routes->put('daily-session/topics', 'Api\DailySessionController::topics', ['filter' => ['auth', 'access']]);
     $routes->post('daily-session/review-test', 'Api\DailySessionController::reviewTest', ['filter' => ['auth', 'access']]);
     $routes->post('daily-session/closing-test', 'Api\DailySessionController::closingTest', ['filter' => ['auth', 'access']]);
 

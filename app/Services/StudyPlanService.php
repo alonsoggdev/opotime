@@ -323,7 +323,7 @@ class StudyPlanService
     // ── Edición de días ───────────────────────────────────────────────────────
 
     /**
-     * Cambios en un día. Los que cambian su contenido (type, add_topic_ids, remove_topic_ids, move_topic_ids +
+     * Cambios en un día. Los que cambian su contenido (type, topic_ids (la lista entera, en orden), add_topic_ids, remove_topic_ids, move_topic_ids +
      * move_to, question_count) lo dejan bloqueado: la regeneración lo respeta. status, checklist y note no.
      * reset: true quita la edición manual y deja que el plan vuelva a decidir el día.
      */
@@ -345,7 +345,7 @@ class StudyPlanService
         $now     = date('Y-m-d H:i:s');
         $fields  = [];
         $reasons = [];
-        $structural = array_intersect(array_keys($changes), ['type', 'add_topic_ids', 'remove_topic_ids', 'move_topic_ids', 'move_to', 'question_count']) !== [];
+        $structural = array_intersect(array_keys($changes), ['type', 'topic_ids', 'add_topic_ids', 'remove_topic_ids', 'move_topic_ids', 'move_to', 'question_count']) !== [];
 
         if ($structural && $date < $this->today()) {
             return 'Los días pasados no se pueden reorganizar; solo marcarlos como hechos o no.';
@@ -405,6 +405,10 @@ class StudyPlanService
             $fields['question_count'] = max(5, min(200, (int) $changes['question_count']));
         }
 
+        if (isset($changes['topic_ids'])) {
+            $topics                   = array_values(array_filter($topics, static fn ($t) => $t['role'] !== $role));
+            $changes['add_topic_ids'] = $changes['topic_ids'];
+        }
         foreach ((array) ($changes['remove_topic_ids'] ?? []) as $id) {
             $topics = array_values(array_filter($topics, static fn ($t) => $t['topic_id'] !== (int) $id));
         }
@@ -465,8 +469,9 @@ class StudyPlanService
         return $this->day($userId, $date);
     }
 
-    // Crea en la app el test que toca ese día y lo enlaza al día
-    public function createDayTest(int $userId, string $date): array|string
+    // Crea en la app el test que toca ese día y lo enlaza al día. $fresh: aunque haya otro sin terminar (sus temas
+    // ya no son los del día)
+    public function createDayTest(int $userId, string $date, bool $fresh = false): array|string
     {
         $day = $this->day($userId, $date);
         if (is_string($day)) {
@@ -477,7 +482,7 @@ class StudyPlanService
         }
         // Si ya hay un test del día sin terminar, se reutiliza
         $existing = $day['test']['test_attempt_id'] ?? null;
-        if ($existing !== null) {
+        if ($existing !== null && ! $fresh) {
             $attempt = db_connect()->table('test_attempts')->where(['id' => $existing, 'user_id' => $userId])->get()->getRowArray();
             if ($attempt !== null && $attempt['status'] !== 'completed') {
                 return [

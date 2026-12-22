@@ -17,6 +17,8 @@ class DailySessionService
 {
     private const DEFAULT_TOPICS_GOAL = 3;
 
+    private const MAX_TOPICS = 15;
+
     // Días del calendario cuyo test ya repasa los temas del propio día
     private const TOPIC_TEST_TYPES = ['repaso', 'simulacro_bloque', 'repaso_bloque'];
 
@@ -128,13 +130,65 @@ class DailySessionService
         if ($closing['open_test_id'] !== null) {
             return ['test_id' => $closing['open_test_id'], 'question_count' => $closing['question_count'], 'reused' => true];
         }
-        if (($ctx['day']['type'] ?? null) === 'nuevo') {
-            return service('studyPlan')->createDayTest($userId, $ctx['today']);
+        // El del calendario es de todos los temas del día: si alguno ya tiene test, solo falta el de los añadidos después
+        if (($ctx['day']['type'] ?? null) === 'nuevo' && ! $closing['partial']) {
+            return service('studyPlan')->createDayTest($userId, $ctx['today'], true);
         }
 
         return service('tests')->createPractice($userId, [
-            'mode' => 'topics', 'topic_ids' => array_column($topics, 'topic_id'), 'question_count' => $closing['question_count'], 'balanced' => true,
+            'mode' => 'topics', 'topic_ids' => $closing['topic_ids'], 'question_count' => $closing['question_count'], 'balanced' => true,
         ]);
+    }
+
+    /**
+     * Cambia los temas de la sesión de hoy (los del paso 2) por estos, en este orden. Los que nunca se han estudiado
+     * son temas nuevos: con calendario se cambian en él, que pasa a otro día los que se quiten. El resto se añaden
+     * a mano. Los ya estudiados hoy no se pueden quitar.
+     *
+     * @param list<int> $topicIds
+     */
+    public function setTopics(int $userId, array $topicIds): array|string
+    {
+        $ids = array_values(array_unique(array_map('intval', $topicIds)));
+        if (count($ids) > self::MAX_TOPICS) {
+            return 'Como mucho ' . self::MAX_TOPICS . ' temas al día';
+        }
+        $ctx     = $this->context($userId);
+        $unknown = array_diff($ids, array_keys($ctx['topics']));
+        if ($unknown !== []) {
+            return 'Hay temas que no están en tu temario';
+        }
+        $current = $this->newTopics($userId, $ctx);
+        $studied = array_filter([...$current, ...$this->extraTopics($userId, $ctx, $current)], static fn ($t) => $t['studied']);
+        $ids     = array_values(array_unique([...array_column($studied, 'topic_id'), ...$ids]));
+
+        $currentIds = array_column($current, 'topic_id');
+        $day        = $ctx['day'];
+        $new        = $day !== null && $day['type'] !== 'nuevo' ? [] : array_values(array_filter(
+            $ids,
+            static fn ($id) => in_array($id, $currentIds, true)
+                || ($ctx['topics'][$id]['status'] === 'not_started' && empty($ctx['topics'][$id]['last_studied_at'])),
+        ));
+
+        if ($new !== $currentIds) {
+            if ($day !== null) {
+                // Sin temas, el día queda saltado: si no, el calendario lo volvería a llenar
+                $result = service('studyPlan')->updateDay($userId, $ctx['today'], ['topic_ids' => $new, 'status' => $new === [] ? 'skipped' : 'auto']);
+                if (is_string($result)) {
+                    return $result;
+                }
+            } else {
+                $this->savePreference($userId, 'daily_new_topics', $ctx['today'], $new);
+            }
+        }
+        $this->savePreference($userId, 'daily_extra_topics', $ctx['today'], array_values(array_diff($ids, $new)));
+
+        return $this->state($userId);
+    }
+
+    private function savePreference(int $userId, string $key, string $today, array $ids): void
+    {
+        (new UserPreferenceModel())->upsert($userId, $key, (string) json_encode(['date' => $today, 'ids' => $ids]));
     }
 
     // Resumen de lo que toca hoy, en frases cortas (email diario)
@@ -192,7 +246,9 @@ class DailySessionService
             'due'            => $due,
             'by_blocks'      => $byBlocks,
             'goal'           => max(1, (int) ($prefs['daily_topics_goal'] ?? self::DEFAULT_TOPICS_GOAL)),
-            'extra'          => $this->extraIds($prefs, $today),
+            'extra'          => $this->todayIds($prefs, 'daily_extra_topics', $today) ?? [],
+            // Temas nuevos elegidos a mano, sin calendario (null: los propone la app)
+            'chosen'         => $this->todayIds($prefs, 'daily_new_topics', $today),
             'minutes'        => $minutes,
             'minutes_source' => $source,
             'question_counts' => $this->questionCounts($userId),
@@ -240,11 +296,12 @@ class DailySessionService
         return $minutes > 0 ? [min(960, $minutes), 'weekday'] : [null, null];
     }
 
-    private function extraIds(array $prefs, string $today): array
+    // Temas guardados en una preferencia que solo vale para hoy (null si es de otro día)
+    private function todayIds(array $prefs, string $key, string $today): ?array
     {
-        $extra = json_decode((string) ($prefs['daily_extra_topics'] ?? ''), true);
+        $value = json_decode((string) ($prefs[$key] ?? ''), true);
 
-        return is_array($extra) && ($extra['date'] ?? null) === $today ? array_map('intval', (array) ($extra['ids'] ?? [])) : [];
+        return is_array($value) && ($value['date'] ?? null) === $today ? array_map('intval', (array) ($value['ids'] ?? [])) : null;
     }
 
     private function questionCounts(int $userId): array
@@ -373,8 +430,12 @@ class DailySessionService
             // Los vistos hoy por primera vez siguen en la lista; los repasos descuentan del objetivo diario
             $first   = array_filter($ctx['reviewed_today'], static fn ($r, $id) => $r['first'] && isset($ctx['topics'][$id]) && ! in_array($id, $ctx['extra'], true), ARRAY_FILTER_USE_BOTH);
             $reviews = count(array_filter($ctx['reviewed_today'], static fn ($r) => ! $r['first'])) + count($ctx['due']);
-            $chosen  = array_map(static fn () => true, $first);
-            foreach ($this->unseen($userId, $ctx) as $id) {
+            // Los elegidos a mano mantienen su orden aunque ya estén estudiados
+            $chosen  = array_map(static fn () => true, array_diff_key($first, array_flip($ctx['chosen'] ?? [])));
+            foreach (array_intersect($ctx['chosen'] ?? [], array_keys($ctx['topics'])) as $id) {
+                $chosen[$id] = isset($ctx['reviewed_today'][$id]);
+            }
+            foreach ($ctx['chosen'] === null ? $this->unseen($userId, $ctx) : [] as $id) {
                 if (count($chosen) >= max(1, $ctx['goal'] - $reviews)) {
                     break;
                 }
@@ -422,25 +483,39 @@ class DailySessionService
         if ($ids === []) {
             return null;
         }
-        $open   = null;
-        $tested = [];
+        $open       = null;
+        $tested     = [];
+        $unfinished = [];
         foreach ($this->attemptsToday($userId, $ctx['today'], ['topics']) as $a) {
             $topics = array_map('intval', array_filter(explode(',', (string) $a['topic_ids'])));
             if ($a['status'] === 'completed') {
                 array_push($tested, ...$topics);
-            } elseif ($open === null && $topics !== [] && array_diff($topics, $ids) === []) {
+            } else {
+                $unfinished[] = [$a, $topics];
+            }
+        }
+        // Los temas añadidos después de hacer el cierre tienen su propio test
+        $pending = array_values(array_diff($ids, $tested));
+        $done    = $pending === [];
+        $partial = ! $done && count($pending) < count($ids);
+        foreach ($unfinished as [$a, $topics]) {
+            // Solo vale si es de los temas de ahora: pueden haber cambiado desde que se empezó
+            if ($open === null && array_diff($topics, $pending) === [] && array_diff($pending, $topics) === []) {
                 $open = $a;
             }
         }
-        $done      = array_diff($ids, $tested) === [];
-        $available = array_sum(array_column($newTopics, 'available_questions'));
+        $counted   = array_filter($newTopics, static fn ($t) => ! $partial || in_array($t['topic_id'], $pending, true));
+        $available = array_sum(array_column($counted, 'available_questions'));
+        $wanted    = $partial ? null : ($ctx['day']['question_count'] ?? null);
 
         return [
             'status'         => $done ? 'done' : ($open !== null ? 'in_progress' : 'pending'),
             'question_count' => $open !== null && ! $done
                 ? (int) $open['question_count']
-                : min($available, $ctx['day']['question_count'] ?? StudyPlanService::newTopicQuestions(count($newTopics))),
+                : min($available, $wanted ?? StudyPlanService::newTopicQuestions(count($counted))),
             'open_test_id'   => $open !== null && ! $done ? (int) $open['id'] : null,
+            'topic_ids'      => $pending,
+            'partial'        => $partial,
         ];
     }
 

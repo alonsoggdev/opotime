@@ -356,6 +356,59 @@ class NoteService
         return $doc;
     }
 
+    // Tarjetas de preguntas falladas del documento, estén donde estén
+    public function failureCards(array $doc): array
+    {
+        $cards = [];
+        foreach ((array) ($doc['content'] ?? []) as $child) {
+            if (is_array($child)) {
+                array_push($cards, ...(($child['type'] ?? null) === 'failureCard' ? [$child] : $this->failureCards($child)));
+            }
+        }
+
+        return $cards;
+    }
+
+    // Quita las tarjetas de esas preguntas y, si se queda vacía, la sección "Mis fallos"
+    public function removeFailureCards(array $doc, array $questionIds): array
+    {
+        $doc   = $this->withoutCards($doc, $questionIds);
+        $nodes = $doc['content'];
+
+        foreach ($nodes as $i => $node) {
+            if (($node['type'] ?? null) !== 'heading' || trim($this->plainText($node)) !== self::FAILURES_HEADING) {
+                continue;
+            }
+            $end = $i + 1;
+            while (isset($nodes[$end]) && $this->isEmptyParagraph($nodes[$end])) {
+                $end++;
+            }
+            $next = $nodes[$end] ?? null;
+            if ($next === null || ($next['type'] === 'heading' && (int) ($next['attrs']['level'] ?? 9) <= (int) ($node['attrs']['level'] ?? 2))) {
+                array_splice($nodes, $i, $end - $i, $next === null ? [['type' => 'paragraph']] : []);
+            }
+            break;
+        }
+        $doc['content'] = $nodes;
+
+        return $doc;
+    }
+
+    private function withoutCards(array $node, array $questionIds): array
+    {
+        $children = [];
+        foreach ($node['content'] as $child) {
+            if (($child['type'] ?? null) === 'failureCard' && in_array((int) ($child['attrs']['questionId'] ?? 0), $questionIds, true)) {
+                continue;
+            }
+            $children[] = isset($child['content']) ? $this->withoutCards($child, $questionIds) : $child;
+        }
+        // Un desplegable o un recuadro no puede quedarse sin contenido
+        $node['content'] = $children === [] && $node['content'] !== [] ? [['type' => 'paragraph']] : $children;
+
+        return $node;
+    }
+
     private function isEmptyParagraph(array $node): bool
     {
         return ($node['type'] ?? null) === 'paragraph' && empty($node['content']);

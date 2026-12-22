@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.9",
+    "date": "Diciembre 2026",
+    "description": "Cambia los temas de hoy cuando quieras, también con la sesión en marcha: en «Hoy», cada tema tiene botones para cambiarlo por otro o quitarlo, y en el temporizador tienes «Añadir o quitar temas». El reloj no se para y el calendario se reajusta solo. Además, tu Claude o ChatGPT conectado puede reforzar tus apuntes con tus fallos: lee las preguntas de «Mis fallos», mejora y destaca la parte de los apuntes donde se explican y retira las que ya ha integrado. Pídeselo con el ejemplo que tienes en Ajustes."
+  },
+  {
     "version": "2.8",
     "date": "Diciembre 2026",
     "description": "El modo concentración ya sirve para toda la sesión de «Hoy»: pulsa «Empezar sesión» y un solo temporizador, con pomodoro si quieres, te lleva del repaso al tema nuevo, al test de cierre y a los fallos por revisar. Te acompaña plegado mientras haces los tests o lees los apuntes, y al terminar guarda el tiempo. Además, los días de caso práctico el repaso deja tiempo para hacerlo."

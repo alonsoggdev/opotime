@@ -15,9 +15,24 @@ use App\Services\NoteService;
 // con NoteMarkdown, que conserva intacto todo bloque que el asistente no toque.
 class NoteTools
 {
-    public const NAMES = ['list_notes', 'get_notes', 'search_notes', 'update_notes'];
+    public const NAMES = ['list_notes', 'get_notes', 'search_notes', 'update_notes', 'get_note_failures', 'reinforce_notes'];
 
     private const MAX_EDITS = 50;
+
+    private const MAX_FAILURE_TOPICS = 5;
+
+    // Cómo integrar los fallos en los apuntes (va con los datos y en el prompt reforzar_apuntes)
+    private const REINFORCE_GUIDE = 'Para cada pregunta: 1) busca en los apuntes (y en sus anexos, si los hay) dónde se '
+        . 'explica lo que pregunta y compara la opción elegida con la correcta para entender la confusión; una en blanco '
+        . 'es algo que no se sabía. 2) Mejora esa explicación en su sitio: aclárala, amplíala y añade el dato exacto que '
+        . 'faltaba, con lo que la distingue de la opción con la que se confundió; destaca lo clave con **negrita** o '
+        . '==resaltado== y, si es una trampa típica, con un recuadro <!-- opotime:callout icono=⚠️ --> … '
+        . '<!-- /opotime:callout --> justo detrás. Si no se explica en ninguna parte, añádelo en la sección que le '
+        . 'corresponda. 3) Escribe apuntes, no copies la pregunta ni sus opciones, y junta en una sola mejora las que '
+        . 'fallan por lo mismo. Mantén el estilo de los apuntes, no quites nada de lo que ya dicen y conserva literal la '
+        . 'nota del opositor (user_note) si la hay. 4) Si no estás seguro de un dato, o la respuesta marcada como '
+        . 'correcta parece equivocada o contradice los apuntes, no integres esa pregunta: déjala y coméntaselo. '
+        . '5) Guarda con reinforce_notes, una llamada por tema, y resume qué has reforzado y dónde.';
 
     private NoteService $notes;
     private NoteMarkdown $markdown;
@@ -26,6 +41,34 @@ class NoteTools
     {
         $this->notes    = new NoteService();
         $this->markdown = new NoteMarkdown();
+    }
+
+    // Prompt listo para usar desde el asistente (en Claude, en el menú del conector)
+    public static function prompts(): array
+    {
+        return [[
+            'name'        => 'reforzar_apuntes',
+            'title'       => 'Reforzar mis apuntes con mis fallos',
+            'description' => 'Revisa las preguntas falladas que hay en tus apuntes y mejora la explicación de cada una en su sitio.',
+            'arguments'   => [['name' => 'temas', 'description' => 'Números de tema, separados por comas. Vacío: todos los que tengan fallos', 'required' => false]],
+        ]];
+    }
+
+    public static function prompt(string $name, array $args): array
+    {
+        if ($name !== 'reforzar_apuntes') {
+            throw new \InvalidArgumentException("Unknown prompt: {$name}");
+        }
+        $topics = mb_substr(trim((string) ($args['temas'] ?? '')), 0, 200);
+        $text   = 'Refuerza mis apuntes de OpoTime con las preguntas de test que he fallado o dejado en blanco, '
+            . ($topics !== '' ? "solo en los temas: {$topics}. " : 'en todos los temas que tengan. ')
+            . 'Llama a get_note_failures sin argumentos para ver qué temas tienen y su topic_id, y luego con topic_ids para leerlos. '
+            . self::REINFORCE_GUIDE;
+
+        return [
+            'description' => self::prompts()[0]['description'],
+            'messages'    => [['role' => 'user', 'content' => ['type' => 'text', 'text' => $text]]],
+        ];
     }
 
     public static function definitions(): array
@@ -77,6 +120,58 @@ class NoteTools
                     'additionalProperties' => false,
                 ],
                 'annotations' => ['readOnlyHint' => true, 'openWorldHint' => false],
+            ],
+            [
+                'name'        => 'get_note_failures',
+                'title'       => 'Fallos pendientes de integrar en los apuntes',
+                'description' => 'Preguntas de test que el opositor falló o dejó en blanco y envió a sus apuntes, donde están '
+                    . 'como tarjetas sueltas. Sin topic_ids, lista los temas que tienen y cuántas. Con topic_ids, devuelve de '
+                    . 'cada tema los apuntes en Markdown, su revision y cada pregunta con sus opciones, lo que respondió, la '
+                    . 'correcta y cuántas veces la ha fallado. Úsalo cuando pida mejorar o reforzar sus apuntes con sus '
+                    . 'fallos, y después guarda con reinforce_notes. ' . self::REINFORCE_GUIDE,
+                'inputSchema' => [
+                    'type'       => 'object',
+                    'properties' => [
+                        'topic_ids' => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => self::MAX_FAILURE_TOPICS, 'description' => 'Temas que leer (topic_id)'],
+                    ],
+                    'additionalProperties' => false,
+                ],
+                'annotations' => ['readOnlyHint' => true, 'openWorldHint' => false],
+            ],
+            [
+                'name'        => 'reinforce_notes',
+                'title'       => 'Reforzar los apuntes con los fallos',
+                'description' => 'Mejora las explicaciones de los apuntes de un tema a partir de sus preguntas falladas y '
+                    . 'retira las tarjetas de las preguntas ya integradas, todo a la vez. Lee antes con get_note_failures. '
+                    . 'edits reemplaza old_text por new_text, como en update_notes; no edites las tarjetas ni las borres tú. '
+                    . 'Pon en integrated_question_ids solo las preguntas cuya explicación queda reforzada con estos cambios. '
+                    . 'No se guarda nada si los apuntes quedan con menos texto o se pierden imágenes, otras tarjetas o notas del opositor. Que el opositor pida reforzar sus '
+                    . 'apuntes ya es permiso para usarla.',
+                'inputSchema' => [
+                    'type'       => 'object',
+                    'properties' => [
+                        'topic_id' => $target['topic_id'],
+                        'revision' => ['type' => 'integer', 'minimum' => 0, 'description' => 'revision leída con get_note_failures'],
+                        'edits'    => [
+                            'type'     => 'array',
+                            'minItems' => 1,
+                            'maxItems' => self::MAX_EDITS,
+                            'items'    => [
+                                'type'       => 'object',
+                                'properties' => [
+                                    'old_text' => ['type' => 'string', 'minLength' => 1, 'description' => 'Texto exacto del Markdown actual; tiene que aparecer una sola vez'],
+                                    'new_text' => ['type' => 'string', 'description' => 'Ese texto ya mejorado'],
+                                ],
+                                'required'             => ['old_text', 'new_text'],
+                                'additionalProperties' => false,
+                            ],
+                        ],
+                        'integrated_question_ids' => ['type' => 'array', 'minItems' => 1, 'items' => ['type' => 'integer'], 'description' => 'question_id de las preguntas integradas'],
+                    ],
+                    'required'             => ['topic_id', 'revision', 'edits', 'integrated_question_ids'],
+                    'additionalProperties' => false,
+                ],
+                'annotations' => ['readOnlyHint' => false, 'destructiveHint' => true, 'idempotentHint' => false, 'openWorldHint' => false],
             ],
             [
                 'name'        => 'update_notes',
@@ -131,6 +226,8 @@ class NoteTools
             'get_notes'    => $this->getNotes($args),
             'search_notes' => $this->search((string) ($args['query'] ?? '')),
             'update_notes' => $this->update($args),
+            'get_note_failures' => $this->failures((array) ($args['topic_ids'] ?? [])),
+            'reinforce_notes'   => $this->reinforce($args),
             default        => throw new \InvalidArgumentException("Unknown tool: {$name}"),
         };
     }
@@ -239,6 +336,94 @@ class NoteTools
         }
 
         return ['query' => $query, 'results' => $results];
+    }
+
+    private function failures(array $topicIds): array|string
+    {
+        $topicIds = array_values(array_unique(array_map('intval', $topicIds)));
+        if (count($topicIds) > self::MAX_FAILURE_TOPICS) {
+            return 'Máximo ' . self::MAX_FAILURE_TOPICS . ' temas por llamada.';
+        }
+
+        if ($topicIds === []) {
+            $counts = [];
+            foreach ((new TopicNoteModel())->select('topic_id, content')->where('user_id', $this->userId)->like('content', '"failureCard"')->findAll() as $row) {
+                $counts[(int) $row['topic_id']] = count($this->notes->failureCards((array) json_decode((string) $row['content'], true)));
+            }
+            $topics = [];
+            foreach ((new UserTopicModel())->findForUser($this->userId) as $t) {
+                if (($counts[(int) $t['topic_id']] ?? 0) > 0) {
+                    $topics[] = [
+                        'topic_id'     => (int) $t['topic_id'],
+                        'topic_number' => $t['topic_number'] !== null ? (int) $t['topic_number'] : null,
+                        'title'        => $t['title'],
+                        'failures'     => $counts[(int) $t['topic_id']],
+                    ];
+                }
+            }
+
+            return ['topics' => $topics];
+        }
+
+        $topics = [];
+        foreach ($topicIds as $id) {
+            $note = $this->load(['topic_id' => $id]);
+            if (is_string($note)) {
+                return $note;
+            }
+            $cards   = $this->notes->failureCards($note['doc']);
+            $history = $this->failureHistory(array_map(static fn ($c) => (int) ($c['attrs']['questionId'] ?? 0), $cards));
+            $topics[] = [
+                ...$note['meta'],
+                'markdown' => $this->markdown->toMarkdown($note['doc']),
+                'failures' => array_map(function (array $card) use ($history): array {
+                    $a       = (array) $card['attrs'];
+                    $options = array_map(static fn ($o) => (array) $o, (array) ($a['options'] ?? []));
+                    $texts   = static fn (string $key): array => array_values(array_column(array_filter($options, static fn ($o) => ! empty($o[$key])), 'text'));
+
+                    return [
+                        'question_id'     => (int) ($a['questionId'] ?? 0),
+                        'statement'       => (string) ($a['statement'] ?? ''),
+                        'options'         => array_column($options, 'text'),
+                        'correct_options' => $texts('correct'),
+                        // Vacío: la dejó en blanco
+                        'user_options'    => $texts('selected'),
+                        'result'          => $a['result'] ?? null,
+                        'explanation'     => $a['explanation'] ?? null,
+                        'user_note'       => $this->cardNote($card) ?: null,
+                        ...($history[(int) ($a['questionId'] ?? 0)] ?? ['times_answered' => 0, 'times_wrong' => 0, 'times_blank' => 0]),
+                    ];
+                }, $cards),
+            ];
+        }
+
+        return ['topics' => $topics, 'instructions' => self::REINFORCE_GUIDE];
+    }
+
+    // Veces que se ha contestado, fallado y dejado en blanco cada pregunta en tests corregidos
+    private function failureHistory(array $questionIds): array
+    {
+        if ($questionIds === []) {
+            return [];
+        }
+        $rows = db_connect()->table('test_attempt_answers taa')
+            ->select("taa.question_id, COUNT(*) AS answered, SUM(taa.result = 'wrong') AS wrong, SUM(taa.result = 'blank') AS blank", false)
+            ->join('test_attempts ta', 'ta.id = taa.test_attempt_id')
+            ->where('ta.user_id', $this->userId)->where('ta.status', 'completed')->whereIn('taa.question_id', $questionIds)
+            ->groupBy('taa.question_id')->get()->getResultArray();
+
+        $history = [];
+        foreach ($rows as $r) {
+            $history[(int) $r['question_id']] = ['times_answered' => (int) $r['answered'], 'times_wrong' => (int) $r['wrong'], 'times_blank' => (int) $r['blank']];
+        }
+
+        return $history;
+    }
+
+    // Lo que el opositor ha escrito en la tarjeta ("por qué fallé")
+    private function cardNote(array $card): string
+    {
+        return $this->notes->plainText(['type' => 'doc', 'content' => (array) ($card['content'] ?? [])]);
     }
 
     // Apuntes de un tema o anexo del usuario: ['meta' => …, 'doc' => documento] o un error
@@ -413,6 +598,15 @@ class NoteTools
             return $new;
         }
 
+        return $this->store($note, $new);
+    }
+
+    // Guarda el documento nuevo de unos apuntes leídos con load(), si no han cambiado mientras tanto
+    private function store(array $note, mixed $new): array|string
+    {
+        $doc     = $note['doc'];
+        $current = (int) $note['meta']['revision'];
+
         $new = $this->notes->normalize($new);
         if (is_string($new)) {
             return $new;
@@ -450,6 +644,72 @@ class NoteTools
         }
 
         return $out;
+    }
+
+    // Mejora las explicaciones y retira las tarjetas de las preguntas integradas. Solo puede sumar: si se pierde
+    // algo de lo que había escrito el opositor, no guarda nada.
+    private function reinforce(array $args): array|string
+    {
+        $note = $this->load(['topic_id' => $args['topic_id'] ?? null]);
+        if (is_string($note)) {
+            return $note;
+        }
+        $revision = (int) $note['meta']['revision'];
+        if (! is_numeric($args['revision'] ?? null) || (int) $args['revision'] !== $revision) {
+            return "Los apuntes han cambiado desde que los leíste (revision actual: {$revision}). Vuelve a leerlos con get_note_failures.";
+        }
+        $ids   = array_values(array_unique(array_map('intval', (array) ($args['integrated_question_ids'] ?? []))));
+        $edits = (array) ($args['edits'] ?? []);
+        if ($ids === [] || $edits === []) {
+            return 'Indica los cambios (edits) y las preguntas que integran (integrated_question_ids).';
+        }
+
+        $doc     = $note['doc'];
+        $cards   = $this->notes->failureCards($doc);
+        $cardId  = static fn (array $c): int => (int) ($c['attrs']['questionId'] ?? 0);
+        $unknown = array_diff($ids, array_map($cardId, $cards));
+        if ($unknown !== []) {
+            return 'Estas preguntas no tienen tarjeta en los apuntes del tema: ' . implode(', ', $unknown) . '.';
+        }
+
+        $edited = $this->applyEdits($doc, $edits);
+        if (is_string($edited)) {
+            return $edited;
+        }
+        if ($this->notes->failureCards($edited) !== $cards) {
+            return 'Los cambios modifican o borran tarjetas de preguntas falladas. Edita solo la explicación: las tarjetas integradas se retiran solas.';
+        }
+
+        $all    = array_map($cardId, $cards);
+        $before = $this->notes->plainText($this->notes->removeFailureCards($doc, $all));
+        $after  = $this->notes->plainText($this->notes->removeFailureCards($edited, $all));
+        if ($before === $after && $this->notes->removeFailureCards($doc, $all) === $this->notes->removeFailureCards($edited, $all)) {
+            return 'Los cambios no modifican la explicación de los apuntes.';
+        }
+        if ($this->notes->wordCount($after) < $this->notes->wordCount($before)) {
+            return 'Los apuntes quedarían con menos texto que antes. Refuerza la explicación sin quitar lo que ya decía.';
+        }
+        $new = $this->notes->removeFailureCards($edited, $ids);
+        if ($this->countType($new, 'image') < $this->countType($doc, 'image')) {
+            return 'Se perderían imágenes de los apuntes. Déjalas en su sitio o no integres la pregunta que las tiene.';
+        }
+        foreach ($cards as $card) {
+            $own = $this->cardNote($card);
+            if ($own !== '' && in_array($cardId($card), $ids, true) && ! str_contains($this->comparable($after), $this->comparable($own))) {
+                return "El opositor escribió esta nota en la pregunta {$cardId($card)}: «{$own}». Inclúyela literal junto a la explicación para que no se pierda.";
+            }
+        }
+
+        $saved = $this->store($note, $new);
+
+        // El aviso de tarjetas quitadas sobra: es justo lo que se pedía
+        return is_string($saved) ? $saved : [...array_diff_key($saved, ['warning' => true]), 'integrated' => count($ids), 'pending_failures' => count($this->notes->failureCards($new))];
+    }
+
+    // Texto sin formato, mayúsculas ni signos, para comprobar que una nota sigue estando
+    private function comparable(string $text): string
+    {
+        return ' ' . trim((string) preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_strtolower($text))) . ' ';
     }
 
     private function applyEdits(array $doc, array $edits): array|string

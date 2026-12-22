@@ -230,6 +230,15 @@ function AssistantUsesSection() {
         <CopyField value="Lee mis apuntes del tema 3 de OpoTime y genera 20 preguntas tipo test sobre ellos; añádelas a mi banco en ese tema." label="Copiar ejemplo" wrap />
         <CopyField value="Repasa mis apuntes del tema 5 de OpoTime, corrige los errores que veas y añade al final un esquema de la sección «Competencias»." label="Copiar ejemplo" wrap />
       </div>
+
+      <div className="space-y-2">
+        <p className="text-sm font-semibold text-on-surface">Reforzar tus apuntes con tus fallos</p>
+        <p className="text-sm text-on-surface-variant">
+          Lee las preguntas de «Mis fallos», busca dónde se explican en tus apuntes, mejora y destaca esa parte y retira las
+          preguntas ya integradas. Si duda de alguna, la deja y te lo dice.
+        </p>
+        <CopyField value="Refuerza mis apuntes del tema 3 de OpoTime con las preguntas que he fallado." label="Copiar ejemplo" wrap />
+      </div>
     </div>
   )
 }

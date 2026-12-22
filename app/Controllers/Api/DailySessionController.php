@@ -21,6 +21,18 @@ class DailySessionController extends BaseController
         return $this->respond(service('dailySession')->state($this->userId()));
     }
 
+    // PUT /api/daily-session/topics — cambia los temas de hoy (topic_ids: la lista completa) y devuelve la sesión
+    public function topics(): ResponseInterface
+    {
+        $ids = $this->request->getJSON(true)['topic_ids'] ?? null;
+        if (! is_array($ids) || array_filter($ids, static fn ($id) => ! is_numeric($id)) !== []) {
+            return $this->fail('topic_ids debe ser una lista de temas');
+        }
+        $result = service('dailySession')->setTopics($this->userId(), $ids);
+
+        return is_string($result) ? $this->fail($result) : $this->respond($result);
+    }
+
     // POST /api/daily-session/review-test — crea (o reutiliza) el repaso mixto de hoy
     public function reviewTest(): ResponseInterface
     {

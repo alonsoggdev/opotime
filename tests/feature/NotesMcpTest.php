@@ -81,7 +81,7 @@ final class NotesMcpTest extends CIUnitTestCase
         $tools = json_decode($this->withHeaders(['Authorization' => 'Bearer ' . $this->token])
             ->withBodyFormat('json')->post('mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])->getJSON(), true)['result']['tools'];
 
-        foreach (['list_notes', 'get_notes', 'search_notes', 'update_notes'] as $name) {
+        foreach (['list_notes', 'get_notes', 'search_notes', 'update_notes', 'get_note_failures', 'reinforce_notes'] as $name) {
             $this->assertContains($name, array_column($tools, 'name'));
         }
     }
@@ -192,5 +192,66 @@ final class NotesMcpTest extends CIUnitTestCase
         $annex = $this->tool('get_notes', ['annex_id' => $annexId])['structuredContent'];
         $this->assertSame('Artículo 1. España se constituye…', $annex['markdown']);
         $this->assertSame(2, $annex['revision']);
+    }
+
+    public function testFailuresAreIntegratedIntoTheExplanation(): void
+    {
+        // Segunda tarjeta, con una nota del opositor
+        $doc = $this->savedDoc();
+        array_splice($doc['content'], 4, 0, [[
+            'type'    => 'failureCard',
+            'attrs'   => ['questionId' => 2, 'statement' => '¿Qué artículos?', 'result' => 'wrong', 'options' => [
+                ['text' => '14 a 29', 'correct' => true, 'selected' => false], ['text' => '15 a 29', 'correct' => false, 'selected' => true],
+            ]],
+            'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'El 14 también cuenta']]]],
+        ]]);
+        (new \App\Services\NoteService())->save($this->userId, $this->topicId, $doc, 1);
+
+        $this->assertSame([['topic_id' => $this->topicId, 'failures' => 2]], array_map(
+            static fn ($t) => array_intersect_key($t, ['topic_id' => 1, 'failures' => 1]),
+            $this->tool('get_note_failures')['structuredContent']['topics'],
+        ));
+        $data  = $this->tool('get_note_failures', ['topic_ids' => [$this->topicId]])['structuredContent'];
+        $topic = $data['topics'][0];
+        $this->assertNotEmpty($data['instructions']);
+        $this->assertSame([1, 2], array_column($topic['failures'], 'question_id'));
+        $this->assertSame([['14 a 29'], ['15 a 29'], 'El 14 también cuenta'], [
+            $topic['failures'][1]['correct_options'], $topic['failures'][1]['user_options'], $topic['failures'][1]['user_note'],
+        ]);
+
+        $call = fn (string $old, string $new, array $ids, int $revision = 2) => $this->tool('reinforce_notes', [
+            'topic_id' => $this->topicId, 'revision' => $revision, 'integrated_question_ids' => $ids, 'edits' => [['old_text' => $old, 'new_text' => $new]],
+        ]);
+        $better = 'Artículos **14 a 29**: la igualdad del artículo 14 entra.';
+
+        // No guarda si se pierde algo: revisión vieja, tarjeta inexistente, texto recortado, nota del opositor o tarjeta borrada
+        $this->assertTrue($call('Artículos 14 a 29.', $better, [2], 1)['isError']);
+        $this->assertTrue($call('Artículos 14 a 29.', $better, [77])['isError']);
+        $this->assertTrue($call('Artículos 14 a 29.', '14 a 29', [1])['isError']);
+        $this->assertStringContainsString('El 14 también cuenta', $call('Artículos 14 a 29.', $better, [2])['content'][0]['text']);
+        $this->assertTrue($call('El 14 también cuenta', 'Otra cosa mucho más larga', [1])['isError']);
+        $this->assertSame($doc, $this->savedDoc());
+
+        // Integra una: su tarjeta desaparece y la otra sigue
+        $result = $call('Artículos 14 a 29.', $better . "\n\n<!-- opotime:callout icono=⚠️ -->\nEl 14 **también** cuenta.\n<!-- /opotime:callout -->", [2])['structuredContent'];
+        $this->assertSame([true, 1, 1], [$result['saved'], $result['integrated'], $result['pending_failures']]);
+        $this->assertArrayNotHasKey('warning', $result);
+        $this->assertSame($doc['content'][1], $this->savedDoc()['content'][1]);
+        $this->assertSame(['heading', 'paragraph', 'heading', 'failureCard', 'heading', 'paragraph', 'callout'], array_column($this->savedDoc()['content'], 'type'));
+
+        // Integrada la última, desaparece también la sección «Mis fallos»
+        $this->assertTrue($call('social y democrático', 'social y democrático (artículo 1.1)', [1], 3)['structuredContent']['saved']);
+        $this->assertSame(['heading', 'paragraph', 'heading', 'paragraph', 'callout'], array_column($this->savedDoc()['content'], 'type'));
+        $this->assertSame([], $this->tool('get_note_failures')['structuredContent']['topics']);
+    }
+
+    public function testReinforcePromptIsListed(): void
+    {
+        $rpc = fn (string $method, array $params = []) => json_decode($this->withHeaders(['Authorization' => 'Bearer ' . $this->token])
+            ->withBodyFormat('json')->post('mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $params])->getJSON(), true);
+
+        $this->assertSame('reforzar_apuntes', $rpc('prompts/list')['result']['prompts'][0]['name']);
+        $this->assertStringContainsString('3, 5', $rpc('prompts/get', ['name' => 'reforzar_apuntes', 'arguments' => ['temas' => '3, 5']])['result']['messages'][0]['content']['text']);
+        $this->assertSame(-32602, $rpc('prompts/get', ['name' => 'otro'])['error']['code']);
     }
 }

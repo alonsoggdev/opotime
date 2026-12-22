@@ -30,6 +30,7 @@ interface AppStore {
   clearActiveSession: () => void
   advancePomodoroOffset: (seconds: number) => void
   finishDailyStage: (key: string) => void
+  reopenDailyStages: (keys: string[]) => void
 }
 
 export const useAppStore = create<AppStore>()(
@@ -48,6 +49,12 @@ export const useAppStore = create<AppStore>()(
         set(({ activeSession }) => ({
           activeSession: activeSession?.daily
             ? { ...activeSession, daily: { ...activeSession.daily, done: [...activeSession.daily.done, key] } }
+            : activeSession,
+        })),
+      reopenDailyStages: (keys) =>
+        set(({ activeSession }) => ({
+          activeSession: activeSession?.daily
+            ? { ...activeSession, daily: { ...activeSession.daily, done: activeSession.daily.done.filter((k) => !keys.includes(k)) } }
             : activeSession,
         })),
     }),
