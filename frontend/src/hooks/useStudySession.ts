@@ -9,8 +9,10 @@ export function useStartSession() {
 }
 
 export function useEndSession() {
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (sessionId: number) => endSession(sessionId),
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['study-activity'] }) },
   })
 }
 

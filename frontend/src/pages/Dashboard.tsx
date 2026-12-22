@@ -1393,6 +1393,8 @@ type OnboardingStep = 'topics' | 'progress' | 'exam' | 'blocks' | 'done'
 type StudyFlow =
   | { state: 'idle' }
   | { state: 'confirming'; topic: UserTopic }
+  // La sesión de hoy completa en modo concentración
+  | { state: 'focus'; date: string }
 
 export function Dashboard() {
   const { data: topicsData, isLoading: topicsLoading, isError: topicsError } = useTopics()
@@ -1425,7 +1427,7 @@ export function Dashboard() {
   const { activeSession, setActiveSession } = useAppStore()
   const [studyFlow, setStudyFlow] = useState<StudyFlow>({ state: 'idle' })
 
-  const { mutate: startSession, isPending: isStarting } = useStartSession()
+  const { mutate: startSession, isPending: isStarting, error: startError } = useStartSession()
   const { mutateAsync: logAcademiaReview, isPending: isLoggingAcademia } = useCreateReview()
 
   const isLoading = topicsLoading || examsLoading || prefsLoading
@@ -1519,25 +1521,20 @@ export function Dashboard() {
   }
 
   function handleStartSession(pomodoroEnabled: boolean) {
-    if (studyFlow.state !== 'confirming') return
-    const topic = studyFlow.topic
+    if (studyFlow.state === 'idle') return
+    const flow = studyFlow
 
     // El permiso de notificaciones hay que pedirlo desde un clic: avisan de cada cambio de fase
     if (pomodoroEnabled) void requestNotificationPermission()
 
     startSession(
-      { topic_id: topic.topic_id, pomodoro_enabled: pomodoroEnabled },
+      { ...(flow.state === 'focus' ? { daily: true as const } : { topic_id: flow.topic.topic_id }), pomodoro_enabled: pomodoroEnabled },
       {
         onSuccess: ({ session }) => {
-          setActiveSession({
-            sessionId:       session.id,
-            topicId:         topic.topic_id,
-            topicTitle:      topic.title,
-            topicNumber:     topic.topic_number,
-            startedAt:       session.started_at,
-            pomodoroEnabled,
-            pomodoroOffset:  0,
-          })
+          const base = { sessionId: session.id, startedAt: session.started_at, pomodoroEnabled, pomodoroOffset: 0 }
+          setActiveSession(flow.state === 'focus'
+            ? { ...base, daily: { date: flow.date, done: [] } }
+            : { ...base, topicId: flow.topic.topic_id, topicTitle: flow.topic.title, topicNumber: flow.topic.topic_number })
           setStudyFlow({ state: 'idle' })
         },
       },
@@ -1570,8 +1567,9 @@ export function Dashboard() {
               session={session}
               topics={topicsData.topics}
               studyByBlocks={prefsData?.study_by_blocks === '1'}
-              studyingTopicId={activeSession?.topicId ?? null}
+              activeSession={activeSession}
               onStudy={handleStudy}
+              onFocus={() => setStudyFlow({ state: 'focus', date: session.date })}
               onAddTopics={() => setShowChooseModal(true)}
               onOpenAcademia={() => setShowAcademiaModal(true)}
               adminAction={isAdmin && (
@@ -1615,9 +1613,18 @@ export function Dashboard() {
         />
       )}
 
-      {studyFlow.state === 'confirming' && (
+      {studyFlow.state !== 'idle' && (
         <StudyModal
-          topic={studyFlow.topic}
+          {...(studyFlow.state === 'focus' ? {
+            eyebrow: 'Sesión de hoy',
+            title: 'Repaso, tema y cierre, seguidos',
+            description: 'El temporizador te acompaña por toda la app y te lleva a la siguiente tarea al acabar cada una. Puedes saltarte una tarea o terminar cuando quieras: el tiempo se guarda.',
+          } : {
+            eyebrow: `Tema ${studyFlow.topic.topic_number}`,
+            title: studyFlow.topic.title,
+            description: 'Cuando termines de estudiar este tema, vuelve aquí para puntuar tu nivel de memorización. Eso nos permitirá calcular cuándo necesitas repasarlo.',
+          })}
+          error={startError}
           onStart={handleStartSession}
           onClose={() => setStudyFlow({ state: 'idle' })}
           isStarting={isStarting}

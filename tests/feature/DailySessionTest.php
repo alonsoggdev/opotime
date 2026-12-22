@@ -232,6 +232,20 @@ final class DailySessionTest extends CIUnitTestCase
         $this->assertSame(120, $this->call_('get', 'daily-session')['minutes']['available']);
     }
 
+    public function testFocusSessionRecordsItsTimeWithoutTopic(): void
+    {
+        $this->assertArrayNotHasKey('session', $this->call_('post', 'study-sessions', []));
+
+        $session = $this->call_('post', 'study-sessions', ['daily' => true, 'pomodoro_enabled' => true])['session'];
+        $this->assertNull($session['topic_id']);
+        $this->assertSame(1, (int) $session['pomodoro_enabled']);
+
+        $this->db->table('study_sessions')->where('id', $session['id'])->update(['started_at' => date('Y-m-d H:i:s', time() - 45 * 60)]);
+        $ended = $this->call_('post', "study-sessions/{$session['id']}/end")['session'];
+        $this->assertSame(45, (int) $ended['duration_minutes']);
+        $this->assertSame(45, array_sum(array_column($this->call_('get', 'study-sessions/activity')['days'], 'minutes')));
+    }
+
     public function testDigestSummaryMatchesTheSession(): void
     {
         $this->study(5, 2);

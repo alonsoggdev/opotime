@@ -15,14 +15,16 @@ class StudySessionController extends BaseController
 
     protected $format = 'json';
 
-    // POST /api/study-sessions — abre una sesión de estudio
+    // POST /api/study-sessions — abre una sesión de estudio de un tema o, con daily, de la sesión de hoy completa
     public function start(): ResponseInterface
     {
         $user   = $this->request->user;
         $data   = $this->payload();
         $userId = (int) $user['id'];
 
-        if (! $this->validateData($data, [
+        $daily  = ($data['daily'] ?? false) === true;
+
+        if (! $daily && ! $this->validateData($data, [
             'topic_id' => 'required|integer|greater_than[0]',
         ])) {
             return $this->failValidationErrors($this->validator->getErrors());
@@ -33,7 +35,7 @@ class StudySessionController extends BaseController
 
         $model->insert([
             'user_id'          => $userId,
-            'topic_id'         => (int) $data['topic_id'],
+            'topic_id'         => $daily ? null : (int) $data['topic_id'],
             'pomodoro_enabled' => empty($data['pomodoro_enabled']) ? 0 : 1,
             'started_at'       => $now,
             'created_at'       => $now,

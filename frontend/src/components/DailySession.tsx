@@ -7,6 +7,8 @@ import { useCreateDayTest } from '../hooks/useStudyPlan'
 import { DAY_TYPE_STYLE } from '../utils/calendarStyles'
 import { formatMinutes } from '../utils/examFormat'
 import { openTestInApp } from '../utils/practice'
+import { focusStages } from '../utils/focusStages'
+import type { ActiveSession } from '../store/appStore'
 import { navigate } from '../navigation'
 import { ForgettingCurve } from './ForgettingCurve'
 import { ReviewTestModal } from './ReviewTestModal'
@@ -23,9 +25,9 @@ function plural(n: number, one: string, many: string): string {
 
 // ── Paso de la sesión ────────────────────────────────────────────────────────
 
-function Step({ number, title, meta, done, children }: { number: number; title: string; meta?: string; done: boolean; children: ReactNode }) {
+function Step({ number, title, meta, done, current, children }: { number: number; title: string; meta?: string; done: boolean; current: boolean; children: ReactNode }) {
   return (
-    <li className="bg-surface-container-lowest rounded-xl p-5 sm:p-6">
+    <li aria-current={current ? 'step' : undefined} className={`bg-surface-container-lowest rounded-xl p-5 sm:p-6 ${current ? 'ring-2 ring-primary' : ''}`}>
       <div className="flex items-center gap-3 mb-3">
         <span className={`w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-sm font-black ${done ? 'bg-emerald-600 text-white' : 'bg-primary/10 text-primary'}`}>
           {done ? <span className="material-symbols-outlined text-lg" aria-label="Hecho">check</span> : number}
@@ -38,19 +40,19 @@ function Step({ number, title, meta, done, children }: { number: number; title: 
   )
 }
 
-function TopicRow({ topic, userTopic, studied, showBlock, isNew, hasNotes, studyingTopicId, onStudy, children }: {
+function TopicRow({ topic, userTopic, studied, showBlock, isNew, hasNotes, studyingTopicId, studying, onStudy, children }: {
   topic: SessionTopic
   userTopic: UserTopic | undefined
   studied: boolean
   showBlock: boolean
   isNew: boolean
   hasNotes?: boolean
-  // Tema que se está estudiando ahora (null si ninguno): bloquea el resto de botones
   studyingTopicId: number | null
+  // Hay una sesión en curso: no se puede empezar otra
+  studying: boolean
   onStudy: (topic: UserTopic) => void
   children?: ReactNode
 }) {
-  const studying = studyingTopicId !== null
   return (
     <div className="border-l-4 border-primary/30 pl-4 py-1">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -118,8 +120,9 @@ function MinutesPicker({ session }: { session: Session }) {
 
 // ── Paso 1: repaso ───────────────────────────────────────────────────────────
 
-function ReviewStep({ session, onStart, isStarting, row }: {
+function ReviewStep({ session, current, onStart, isStarting, row }: {
   session: Session
+  current: boolean
   onStart: () => void
   isStarting: boolean
   row: (topic: SessionTopic & { studied: boolean }) => ReactNode
@@ -131,6 +134,7 @@ function ReviewStep({ session, onStart, isStarting, row }: {
   return (
     <Step
       number={1}
+      current={current}
       title="Repaso mixto"
       meta={finished ? undefined : `~${formatMinutes(minutes.review)}`}
       done={finished && manual.every((t) => t.studied) && (review.status === 'done' || manual.length > 0)}
@@ -226,12 +230,12 @@ function CalendarTask({ session }: { session: Session }) {
 
 // ── Paso 3: cierre ───────────────────────────────────────────────────────────
 
-function ClosingStep({ session, onStart, isStarting }: { session: Session; onStart: () => void; isStarting: boolean }) {
+function ClosingStep({ session, current, onStart, isStarting }: { session: Session; current: boolean; onStart: () => void; isStarting: boolean }) {
   const { closing, mistakes, minutes } = session
   const pending = closing !== null && closing.status !== 'done'
 
   return (
-    <Step number={3} title="Cierre" meta={pending ? `~${formatMinutes(minutes.closing)}` : undefined} done={closing?.status === 'done'}>
+    <Step number={3} current={current} title="Cierre" meta={pending ? `~${formatMinutes(minutes.closing)}` : undefined} done={closing?.status === 'done'}>
       {pending && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <p className="text-sm text-on-surface">
@@ -261,12 +265,14 @@ function ClosingStep({ session, onStart, isStarting }: { session: Session; onSta
 
 // ── Sesión ───────────────────────────────────────────────────────────────────
 
-export function DailySession({ session, topics, studyByBlocks, studyingTopicId, onStudy, onAddTopics, onOpenAcademia, adminAction }: {
+export function DailySession({ session, topics, studyByBlocks, activeSession, onStudy, onFocus, onAddTopics, onOpenAcademia, adminAction }: {
   session: Session
   topics: UserTopic[]
   studyByBlocks: boolean
-  studyingTopicId: number | null
+  activeSession: ActiveSession | null
   onStudy: (topic: UserTopic) => void
+  // Empieza la sesión entera en modo concentración
+  onFocus: () => void
   onAddTopics: () => void
   onOpenAcademia: () => void
   adminAction?: ReactNode
@@ -277,6 +283,13 @@ export function DailySession({ session, topics, studyByBlocks, studyingTopicId, 
   const day = session.calendar
   const task = day !== null && !session.rest && day.type !== 'nuevo'
   const starting = createTest.isPending ? createTest.variables : null
+
+  // Tareas pendientes; en modo concentración, la primera es la que se está haciendo
+  const focused = activeSession?.daily?.date === session.date
+  const stages = focusStages(session, focused && activeSession?.daily ? activeSession.daily.done : [])
+  const stage = focused ? stages[0] : undefined
+  const studyingTopicId = activeSession === null ? null
+    : activeSession.daily ? (stage?.kind === 'topic' ? stage.topic.topic_id : null) : activeSession.topicId
 
   const start = (kind: 'review' | 'closing', openId: number | null) => {
     if (openId !== null) openTestInApp(openId)
@@ -295,6 +308,7 @@ export function DailySession({ session, topics, studyByBlocks, studyingTopicId, 
         isNew={isNew}
         hasNotes={'has_notes' in topic ? topic.has_notes : undefined}
         studyingTopicId={studyingTopicId}
+        studying={activeSession !== null}
         onStudy={onStudy}
       >
         {extra && userTopic && topic.available_questions > 0 && (
@@ -321,6 +335,17 @@ export function DailySession({ session, topics, studyByBlocks, studyingTopicId, 
         <div className="sm:ml-auto"><MinutesPicker session={session} /></div>
       </div>
 
+      {!session.done && stages.length > 0 && !focused && (
+        <div className="mb-4 flex flex-col sm:flex-row sm:items-center gap-4 rounded-xl bg-secondary-container text-on-secondary-container px-5 py-4">
+          <span className="material-symbols-outlined text-2xl hidden sm:block">self_improvement</span>
+          <p className="flex-1 text-sm">
+            <strong>Modo concentración.</strong> Un solo temporizador, con pomodoro si quieres, que te lleva de un paso al siguiente.
+          </p>
+          <button type="button" onClick={onFocus} disabled={activeSession !== null} className={`${primaryButton} shrink-0 self-start sm:self-center`}>
+            Empezar sesión
+          </button>
+        </div>
+      )}
       {session.done && (
         <div className="mb-4 flex items-center gap-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 px-5 py-4">
           <span className="material-symbols-outlined text-2xl">task_alt</span>
@@ -337,11 +362,12 @@ export function DailySession({ session, topics, studyByBlocks, studyingTopicId, 
       )}
 
       <ol className="space-y-3">
-        <ReviewStep session={session} onStart={() => start('review', session.review.open_test_id)} isStarting={starting === 'review'} row={(t) => row(t)} />
+        <ReviewStep session={session} current={stage?.step === 1} onStart={() => start('review', session.review.open_test_id)} isStarting={starting === 'review'} row={(t) => row(t)} />
 
         {(!session.rest || session.extra_topics.length > 0) && (
           <Step
             number={2}
+            current={stage?.step === 2}
             title={task ? day.label : 'Tema nuevo'}
             meta={session.minutes.new_topics ? `~${formatMinutes(session.minutes.new_topics)}` : undefined}
             done={task ? day.status === 'done' : session.new_topics.length > 0 && session.new_topics.every((t) => t.studied)}
@@ -361,7 +387,7 @@ export function DailySession({ session, topics, studyByBlocks, studyingTopicId, 
         )}
 
         {(!session.rest || session.mistakes.count > 0) && (
-          <ClosingStep session={session} onStart={() => start('closing', session.closing?.open_test_id ?? null)} isStarting={starting === 'closing'} />
+          <ClosingStep session={session} current={stage?.step === 3} onStart={() => start('closing', session.closing?.open_test_id ?? null)} isStarting={starting === 'closing'} />
         )}
       </ol>
 

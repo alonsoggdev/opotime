@@ -1,21 +1,35 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-export interface ActiveSession {
+interface BaseSession {
   sessionId: number
-  topicId: number
-  topicTitle: string
-  topicNumber: number
   startedAt: string
   pomodoroEnabled: boolean
   pomodoroOffset: number
 }
+
+// Estudio de un tema suelto
+export interface TopicStudySession extends BaseSession {
+  daily?: undefined
+  topicId: number
+  topicTitle: string
+  topicNumber: number
+}
+
+// Sesión de hoy completa en modo concentración: un solo reloj para todos los pasos
+export interface DailyStudySession extends BaseSession {
+  // done: tareas leídas o saltadas que el servidor no puede saber (ver focusStages)
+  daily: { date: string; done: string[] }
+}
+
+export type ActiveSession = TopicStudySession | DailyStudySession
 
 interface AppStore {
   activeSession: ActiveSession | null
   setActiveSession: (session: ActiveSession) => void
   clearActiveSession: () => void
   advancePomodoroOffset: (seconds: number) => void
+  finishDailyStage: (key: string) => void
 }
 
 export const useAppStore = create<AppStore>()(
@@ -29,6 +43,12 @@ export const useAppStore = create<AppStore>()(
           activeSession: state.activeSession
             ? { ...state.activeSession, pomodoroOffset: (state.activeSession.pomodoroOffset ?? 0) + seconds }
             : null,
+        })),
+      finishDailyStage: (key) =>
+        set(({ activeSession }) => ({
+          activeSession: activeSession?.daily
+            ? { ...activeSession, daily: { ...activeSession.daily, done: [...activeSession.daily.done, key] } }
+            : activeSession,
         })),
     }),
     { name: 'opoTime-session' },

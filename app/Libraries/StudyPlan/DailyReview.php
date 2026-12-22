@@ -27,11 +27,11 @@ class DailyReview
 
     // Minutos por pregunta contando la revisión de los fallos
     public const MINUTES_PER_QUESTION = 1.2;
-    // Parte del tiempo de un día de temas nuevos que se dedica a repasar
+    // Parte del tiempo de un día de temas nuevos o de caso práctico que se dedica a repasar
     public const REVIEW_SHARE = 0.3;
 
     // Preguntas del repaso mixto. $minutes: tiempo disponible hoy (null = no indicado); $dayTestQuestions: las
-    // del test del propio día en el calendario (null en los días de temas nuevos); $dueTopics: temas que tocan
+    // del test del propio día en el calendario (null en los días de temas nuevos, 0 si la tarea del día no es un test); $dueTopics: temas que tocan
     public static function budget(?int $minutes, ?int $dayTestQuestions, int $dueTopics): int
     {
         if ($minutes === null) {
@@ -42,7 +42,8 @@ class DailyReview
             return $dayTestQuestions === null ? self::DEFAULT_QUESTIONS : self::TEST_DAY_QUESTIONS;
         }
 
-        $questions = $dayTestQuestions === null
+        // Un caso práctico no tiene preguntas, pero también necesita su tiempo: se reparte como un día de tema nuevo
+        $questions = $dayTestQuestions === null || $dayTestQuestions === 0
             ? max(10, $minutes * self::REVIEW_SHARE / self::MINUTES_PER_QUESTION)
             : max(0, $minutes / self::MINUTES_PER_QUESTION - $dayTestQuestions);
 

@@ -1,10 +1,11 @@
 import { apiFetch } from './api'
 import type { StudySession } from '../types'
 
-export async function startSession(payload: {
-  topic_id: number
-  pomodoro_enabled: boolean
-}): Promise<{ session: StudySession }> {
+export async function startSession(payload: { pomodoro_enabled: boolean } & (
+  | { topic_id: number }
+  // La sesión de hoy completa, sin tema
+  | { daily: true }
+)): Promise<{ session: StudySession }> {
   return apiFetch<{ session: StudySession }>('/study-sessions', {
     method: 'POST',
     body: JSON.stringify(payload),
