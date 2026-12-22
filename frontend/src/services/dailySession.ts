@@ -55,3 +55,8 @@ export function fetchDailySession(): Promise<DailySession> {
 export function createSessionTest(kind: 'review' | 'closing'): Promise<{ test_id: number }> {
   return apiFetch<{ test_id: number }>(`/daily-session/${kind}-test`, { method: 'POST' })
 }
+
+// topicIds: la lista completa de temas de hoy, en orden. Devuelve la sesión ya cambiada.
+export function setSessionTopics(topicIds: number[]): Promise<DailySession> {
+  return apiFetch<DailySession>('/daily-session/topics', { method: 'PUT', body: JSON.stringify({ topic_ids: topicIds }) })
+}

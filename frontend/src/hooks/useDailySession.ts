@@ -1,5 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createSessionTest, fetchDailySession } from '../services/dailySession'
+import { createSessionTest, fetchDailySession, setSessionTopics } from '../services/dailySession'
+import type { DailySession } from '../services/dailySession'
+import { useAppStore } from '../store/appStore'
+import { sessionTopicIds } from '../utils/sessionTopics'
 import { updatePreference } from '../services/preferences'
 
 // Cuelga de 'study-plan' para recargarse con todo lo que cambia el calendario: tests corregidos, temas
@@ -17,6 +20,24 @@ export function useCreateSessionTest() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['study-plan'] })
       void queryClient.invalidateQueries({ queryKey: ['tests'] })
+    },
+  })
+}
+
+// Cambia los temas de hoy. La sesión en concentración, si la hay, sigue en marcha con la lista nueva.
+export function useSetSessionTopics() {
+  const queryClient = useQueryClient()
+  const reopenDailyStages = useAppStore((s) => s.reopenDailyStages)
+  return useMutation({
+    mutationFn: setSessionTopics,
+    onSuccess: (session, ids) => {
+      const before = queryClient.getQueryData<DailySession>(DAILY_SESSION_KEY)
+      const known = before ? sessionTopicIds(before) : []
+      const added = ids.filter((id) => !known.includes(id))
+      // Un tema que vuelve a la lista no cuenta como leído, y el cierre vuelve a tener sentido aunque se saltara
+      if (added.length > 0) reopenDailyStages([...added.map((id) => `topic-${id}`), 'closing'])
+      queryClient.setQueryData(DAILY_SESSION_KEY, session)
+      void queryClient.invalidateQueries({ queryKey: ['study-plan'] })
     },
   })
 }

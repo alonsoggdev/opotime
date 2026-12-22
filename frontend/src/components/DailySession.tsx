@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { UserTopic } from '../types'
 import type { DailySession as Session, SessionTopic, StudyTopic } from '../services/dailySession'
-import { useCreateSessionTest, useUpdateSessionPreference } from '../hooks/useDailySession'
+import { useCreateSessionTest, useSetSessionTopics, useUpdateSessionPreference } from '../hooks/useDailySession'
 import { useCreateDayTest } from '../hooks/useStudyPlan'
 import { DAY_TYPE_STYLE } from '../utils/calendarStyles'
 import { formatMinutes } from '../utils/examFormat'
@@ -12,11 +12,14 @@ import type { ActiveSession } from '../store/appStore'
 import { navigate } from '../navigation'
 import { ForgettingCurve } from './ForgettingCurve'
 import { ReviewTestModal } from './ReviewTestModal'
+import { TodayTopicsModal } from './TodayTopicsModal'
+import { sessionTopicIds } from '../utils/sessionTopics'
 
 const MINUTE_OPTIONS = [30, 60, 90, 120, 180, 240]
 
 const primaryButton = 'signature-gradient text-on-primary font-bold px-6 py-3 rounded-xl text-sm active:scale-95 transition-all hover:scale-[1.02] disabled:opacity-60 disabled:cursor-not-allowed disabled:transform-none'
 const secondaryButton = 'border border-primary/40 text-primary font-bold px-4 py-2.5 rounded-xl text-sm hover:bg-primary/5 active:scale-95 transition-all disabled:opacity-60 disabled:cursor-not-allowed disabled:transform-none'
+const iconButton = 'flex p-2 rounded-xl text-on-surface-variant hover:bg-surface-container hover:text-on-surface active:scale-95 transition-all disabled:opacity-40'
 const chipButton = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold active:scale-[0.97] transition-all disabled:opacity-40 disabled:cursor-not-allowed'
 
 function plural(n: number, one: string, many: string): string {
@@ -40,7 +43,7 @@ function Step({ number, title, meta, done, current, children }: { number: number
   )
 }
 
-function TopicRow({ topic, userTopic, studied, showBlock, isNew, hasNotes, studyingTopicId, studying, onStudy, children }: {
+function TopicRow({ topic, userTopic, studied, showBlock, isNew, hasNotes, studyingTopicId, studying, onStudy, onReplace, onRemove, children }: {
   topic: SessionTopic
   userTopic: UserTopic | undefined
   studied: boolean
@@ -51,6 +54,9 @@ function TopicRow({ topic, userTopic, studied, showBlock, isNew, hasNotes, study
   // Hay una sesión en curso: no se puede empezar otra
   studying: boolean
   onStudy: (topic: UserTopic) => void
+  // Cambiarlo por otro o quitarlo de hoy (solo los temas del día sin estudiar)
+  onReplace?: () => void
+  onRemove?: () => void
   children?: ReactNode
 }) {
   return (
@@ -79,6 +85,16 @@ function TopicRow({ topic, userTopic, studied, showBlock, isNew, hasNotes, study
           {!studied && userTopic && (
             <button type="button" onClick={() => onStudy(userTopic)} disabled={studying} className={primaryButton}>
               {studyingTopicId === topic.topic_id ? 'Estudiando' : 'Estudiar'}
+            </button>
+          )}
+          {!studied && onReplace && (
+            <button type="button" onClick={onReplace} aria-label={`Cambiar el tema ${topic.number} por otro`} title="Cambiar por otro tema" className={iconButton}>
+              <span className="material-symbols-outlined text-xl">swap_horiz</span>
+            </button>
+          )}
+          {!studied && onRemove && (
+            <button type="button" onClick={onRemove} aria-label={`Quitar el tema ${topic.number} de hoy`} title="Quitar de hoy" className={iconButton}>
+              <span className="material-symbols-outlined text-xl">close</span>
             </button>
           )}
         </div>
@@ -265,7 +281,7 @@ function ClosingStep({ session, current, onStart, isStarting }: { session: Sessi
 
 // ── Sesión ───────────────────────────────────────────────────────────────────
 
-export function DailySession({ session, topics, studyByBlocks, activeSession, onStudy, onFocus, onAddTopics, onOpenAcademia, adminAction }: {
+export function DailySession({ session, topics, studyByBlocks, activeSession, onStudy, onFocus, onOpenAcademia, adminAction }: {
   session: Session
   topics: UserTopic[]
   studyByBlocks: boolean
@@ -273,11 +289,13 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
   onStudy: (topic: UserTopic) => void
   // Empieza la sesión entera en modo concentración
   onFocus: () => void
-  onAddTopics: () => void
   onOpenAcademia: () => void
   adminAction?: ReactNode
 }) {
   const createTest = useCreateSessionTest()
+  const setTopics = useSetSessionTopics()
+  // Editor de los temas de hoy: abierto entero o solo para cambiar uno
+  const [editing, setEditing] = useState<{ replaceId?: number } | null>(null)
   const [reviewing, setReviewing] = useState<UserTopic | null>(null)
   const byId = new Map(topics.map((t) => [Number(t.topic_id), t]))
   const day = session.calendar
@@ -297,6 +315,7 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
   }
 
   const row = (topic: (SessionTopic & { studied: boolean }) | StudyTopic, isNew = false, extra = false) => {
+    const editable = (isNew || extra) && !setTopics.isPending
     const userTopic = byId.get(topic.topic_id)
     return (
       <TopicRow
@@ -310,6 +329,8 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
         studyingTopicId={studyingTopicId}
         studying={activeSession !== null}
         onStudy={onStudy}
+        onReplace={editable ? () => setEditing({ replaceId: topic.topic_id }) : undefined}
+        onRemove={editable ? () => setTopics.mutate(sessionTopicIds(session).filter((id) => id !== topic.topic_id)) : undefined}
       >
         {extra && userTopic && topic.available_questions > 0 && (
           <button type="button" onClick={() => setReviewing(userTopic)} className={secondaryButton}>Test</button>
@@ -357,8 +378,8 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
           {day.type === 'examen' ? 'Hoy es el examen. Mucha suerte.' : 'Hoy toca descansar. Si te apetece, puedes adelantar el repaso.'}
         </p>
       )}
-      {createTest.error && (
-        <p className="mb-4 text-sm text-error bg-error/10 border border-error/20 rounded-xl px-4 py-3">{createTest.error.message}</p>
+      {(createTest.error ?? setTopics.error) && (
+        <p className="mb-4 text-sm text-error bg-error/10 border border-error/20 rounded-xl px-4 py-3">{(createTest.error ?? setTopics.error)?.message}</p>
       )}
 
       <ol className="space-y-3">
@@ -375,7 +396,7 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
             {task && <CalendarTask session={session} />}
             {session.new_topics.map((t) => row(t, true))}
             {!task && !session.rest && session.new_topics.length === 0 && (
-              <p className="text-sm text-on-surface-variant">Ya has visto todo tu temario. Hoy, con el repaso basta.</p>
+              <p className="text-sm text-on-surface-variant">Hoy no tienes tema nuevo. Si te apetece, añade uno.</p>
             )}
             {session.extra_topics.length > 0 && (
               <>
@@ -392,9 +413,9 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
       </ol>
 
       <div className="flex flex-wrap gap-2 mt-4">
-        <button type="button" onClick={onAddTopics} className={`${chipButton} bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest`}>
-          <span className="material-symbols-outlined text-sm">add</span>
-          Añadir temas a hoy
+        <button type="button" onClick={() => setEditing({})} className={`${chipButton} bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest`}>
+          <span className="material-symbols-outlined text-sm">edit</span>
+          Añadir o quitar temas
         </button>
         <button type="button" onClick={onOpenAcademia} className={`${chipButton} bg-secondary-container text-on-secondary-container hover:bg-secondary/20`}>
           <span className="material-symbols-outlined text-sm">school</span>
@@ -403,6 +424,7 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
         {adminAction}
       </div>
 
+      {editing && <TodayTopicsModal replaceId={editing.replaceId} onClose={() => setEditing(null)} />}
       {reviewing && <ReviewTestModal topic={reviewing} onClose={() => setReviewing(null)} />}
     </section>
   )

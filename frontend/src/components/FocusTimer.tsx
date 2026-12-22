@@ -12,6 +12,7 @@ import type { FocusStage } from '../utils/focusStages'
 import { openTestInApp } from '../utils/practice'
 import { SessionClock } from './SessionClock'
 import { RatingModal } from './RatingModal'
+import { TodayTopicsModal } from './TodayTopicsModal'
 
 // Pantallas donde se trabaja: el temporizador empieza plegado para no tapar el test ni los apuntes
 const WORK_PATHS = ['/tests', '/notes', '/practica']
@@ -28,6 +29,7 @@ export function FocusTimer({ session, onEnd }: { session: DailyStudySession; onE
   const createReview = useCreateReview()
   const endSession = useEndSession()
   const [rating, setRating] = useState(false)
+  const [editingTopics, setEditingTopics] = useState(false)
   // Plegado elegido a mano: vale hasta cambiar de pantalla
   const [folding, setFolding] = useState<{ path: string; compact: boolean } | null>(null)
   const compact = folding?.path === pathname ? folding.compact : WORK_PATHS.includes(pathname)
@@ -47,6 +49,10 @@ export function FocusTimer({ session, onEnd }: { session: DailyStudySession; onE
   const title = stale ? 'Se quedó abierta: guarda el tiempo o descártala'
     : complete ? 'Has terminado todo lo de hoy'
       : stage?.title ?? (loadError ? 'No se ha podido cargar' : 'Cargando…')
+
+  // Leyendo los apuntes de este tema (no los del anterior, que pueden seguir abiertos)
+  const readingTopic = stage?.kind === 'topic' && pathname === '/notes'
+    && new URLSearchParams(window.location.search).get('topic') === String(stage.topic.topic_id)
 
   function finish() {
     endSession.mutate(session.sessionId, {
@@ -87,7 +93,7 @@ export function FocusTimer({ session, onEnd }: { session: DailyStudySession; onE
       case 'practice':
         return pathname === '/practica' ? null : { label: 'Ir a Práctica', run: () => navigate('/practica') }
       case 'topic':
-        return pathname === '/notes'
+        return readingTopic
           ? { label: 'He terminado', run: finishTopic }
           : { label: 'Abrir apuntes', run: () => navigate(`/notes?topic=${stage.topic.topic_id}`) }
       case 'mistakes':
@@ -163,9 +169,14 @@ export function FocusTimer({ session, onEnd }: { session: DailyStudySession; onE
                   <button type="button" onClick={skipBreak} className={`${outlineButton} border-tertiary text-tertiary hover:bg-tertiary/5`}>Saltar descanso</button>
                 )}
                 {actionButton}
-                {stage?.kind === 'topic' && pathname !== '/notes' && (
+                {stage?.kind === 'topic' && !readingTopic && (
                   <button type="button" onClick={finishTopic} className={`${outlineButton} border-primary text-primary hover:bg-primary/5`}>
                     {stage.rate ? 'He terminado: ponerme nota' : 'He terminado de estudiarlo'}
+                  </button>
+                )}
+                {!stale && today && (
+                  <button type="button" onClick={() => setEditingTopics(true)} className={`${outlineButton} border-outline-variant text-on-surface hover:bg-surface-container`}>
+                    Añadir o quitar temas
                   </button>
                 )}
                 {!complete && !stale && (
@@ -184,6 +195,7 @@ export function FocusTimer({ session, onEnd }: { session: DailyStudySession; onE
         </div>
       </div>
 
+      {editingTopics && <TodayTopicsModal onClose={() => setEditingTopics(false)} />}
       {rating && stage?.kind === 'topic' && (
         <RatingModal
           key={stage.key}

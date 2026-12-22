@@ -232,6 +232,71 @@ final class DailySessionTest extends CIUnitTestCase
         $this->assertSame(120, $this->call_('get', 'daily-session')['minutes']['available']);
     }
 
+    private function topics(array $numbers): array
+    {
+        return $this->call_('put', 'daily-session/topics', ['topic_ids' => array_map(fn ($n) => $this->topicIds[$n], $numbers)]);
+    }
+
+    public function testTopicsCanChangeDuringTheSessionWithoutCalendar(): void
+    {
+        $this->study(5, 3);
+        $this->preference('daily_topics_goal', '1');
+        $this->assertSame([1], array_column($this->call_('get', 'daily-session')['new_topics'], 'number'));
+
+        // Cambiar el 1 por el 3 y añadir el 5, que ya estaba estudiado (repaso a mano)
+        $state = $this->topics([3, 5]);
+        $this->assertSame([3], array_column($state['new_topics'], 'number'));
+        $this->assertSame([5], array_column($state['extra_topics'], 'number'));
+
+        // Hecho el cierre, un tema añadido después tiene su propio test, sin repetir el anterior
+        $this->solve($this->call_('post', 'daily-session/closing-test')['test_id']);
+        $state = $this->topics([2]);
+        $this->assertSame([3, 2], array_column($state['new_topics'], 'number'));
+        $this->assertSame([], $state['extra_topics']);
+        $this->assertSame(['pending', 8, [$this->topicIds[2]]], [$state['closing']['status'], $state['closing']['question_count'], $state['closing']['topic_ids']]);
+        $test = $this->call_('post', 'daily-session/closing-test');
+        $this->solve($test['test_id']);
+        $state = $this->topics([]);
+        // Solo queda el repaso mixto del 5, que estaba atrasado
+        $this->assertSame(['pending', 'done', false], [$state['review']['status'], $state['closing']['status'], $state['done']]);
+        $this->assertSame([3, 2], array_column($this->topics([])['new_topics'], 'number'));
+
+        $this->assertArrayHasKey('messages', $this->call_('put', 'daily-session/topics', ['topic_ids' => [999999]]));
+        $this->assertArrayHasKey('messages', $this->call_('put', 'daily-session/topics', ['topic_ids' => 'x']));
+    }
+
+    public function testChangingTopicsUpdatesTheCalendar(): void
+    {
+        $this->assertArrayHasKey('plan', $this->call_('post', 'study-plan', ['start_date' => date('Y-m-d')]));
+        $this->call_('put', 'study-plan/days/' . date('Y-m-d'), ['type' => 'nuevo', 'topic_ids' => [$this->topicIds[1]]]);
+        $first = $this->call_('post', 'daily-session/closing-test')['test_id'];
+        $this->assertSame('in_progress', $this->call_('get', 'daily-session')['closing']['status']);
+
+        // El test empezado ya no es de los temas de hoy: se prepara otro
+        $state = $this->topics([4, 2]);
+        $this->assertSame([4, 2], array_column($state['new_topics'], 'number'));
+        $this->assertSame([4, 2], array_column($state['calendar']['topics'], 'number'));
+        $this->assertSame('pending', $state['closing']['status']);
+        $second = $this->call_('post', 'daily-session/closing-test')['test_id'];
+        $this->assertNotSame($first, $second);
+        $this->assertSame($second, $this->call_('post', 'daily-session/closing-test')['test_id']);
+
+        // El tema quitado pasa a otro día y los de hoy no se repiten
+        $future = $this->db->table('study_plan_day_topics dt')->select('dt.topic_id')->join('study_plan_days d', 'd.id = dt.day_id')
+            ->where('d.date >', date('Y-m-d'))->where('dt.role', 'nuevo')->get()->getResultArray();
+        $future = array_map('intval', array_column($future, 'topic_id'));
+        $this->assertContains($this->topicIds[1], $future);
+        $this->assertNotContains($this->topicIds[4], $future);
+
+        // Sin temas, el calendario no vuelve a llenar el día
+        $state = $this->topics([]);
+        $this->assertSame([], $state['new_topics']);
+        $this->assertSame('skipped', $state['calendar']['status']);
+        $this->assertSame([], $this->call_('get', 'daily-session')['new_topics']);
+        $this->assertTrue($state['done']);
+        $this->assertSame('pending', $this->topics([1])['calendar']['status']);
+    }
+
     public function testFocusSessionRecordsItsTimeWithoutTopic(): void
     {
         $this->assertArrayNotHasKey('session', $this->call_('post', 'study-sessions', []));

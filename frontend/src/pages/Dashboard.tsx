@@ -24,7 +24,7 @@ import { navigate } from '../navigation'
 import { startSession as startSessionApi } from '../services/studySessions'
 import { createReview as createReviewApi } from '../services/topicReviews'
 import { buildDemoTopics } from '../data/demoTopics'
-import { useDailySession, useUpdateSessionPreference } from '../hooks/useDailySession'
+import { useDailySession } from '../hooks/useDailySession'
 
 // ─── Formulario de un tema a la vez ──────────────────────────────────────────
 
@@ -760,242 +760,6 @@ function formatExamDate(examDateStr: string): string {
 
 // ─── Modal para elegir temas del día ─────────────────────────────────────────
 
-function ChooseTopicsModal({
-  topics,
-  currentIds,
-  onConfirm,
-  onClose,
-}: {
-  topics: UserTopic[]
-  currentIds: number[]
-  onConfirm: (ids: number[]) => void
-  onClose: () => void
-}) {
-  const [selected, setSelected] = useState<Set<number>>(new Set(currentIds))
-  const [search, setSearch] = useState('')
-  const [filterBlock, setFilterBlock] = useState<string | null | 'all'>('all')
-  const [viewMode, setViewMode] = useState<'number' | 'blocks'>('number')
-
-  const todayStr = new Date().toISOString().slice(0, 10)
-
-  // Distinct blocks
-  const blocks = useMemo(() => {
-    const seen = new Set<string>()
-    const result: Array<{ key: string | null; label: string }> = []
-    for (const t of topics) {
-      const key = t.category ?? null
-      const strKey = key ?? '__none__'
-      if (!seen.has(strKey)) {
-        seen.add(strKey)
-        result.push({ key, label: key ?? 'Sin bloque' })
-      }
-    }
-    return result.sort((a, b) => (a.key ?? '').localeCompare(b.key ?? ''))
-  }, [topics])
-
-  const hasBlocks = blocks.some((b) => b.key !== null)
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return topics
-      .filter((t) => {
-        const matchSearch = !q || t.title.toLowerCase().includes(q) || String(t.topic_number).includes(q)
-        const matchBlock = filterBlock === 'all' || (t.category ?? null) === filterBlock
-        return matchSearch && matchBlock
-      })
-      .sort((a, b) => a.topic_number - b.topic_number)
-  }, [topics, search, filterBlock])
-
-  function toggle(id: number) {
-    setSelected((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id); else next.add(id)
-      return next
-    })
-  }
-
-  const isDue = (t: UserTopic) => !t.next_review_at || t.next_review_at.slice(0, 10) <= todayStr
-
-  // Group by block when applicable
-  const showGrouped = hasBlocks && !search && filterBlock === 'all' && viewMode === 'blocks'
-  const groupedFiltered = useMemo(() => {
-    if (!showGrouped) return null
-    const groups = new Map<string | null, UserTopic[]>()
-    for (const t of filtered) {
-      const key = t.category ?? null
-      if (!groups.has(key)) groups.set(key, [])
-      groups.get(key)!.push(t)
-    }
-    return [...groups.entries()].sort(([a], [b]) => {
-      if (a === null && b === null) return 0
-      if (a === null) return 1
-      if (b === null) return -1
-      return a.localeCompare(b)
-    })
-  }, [filtered, showGrouped])
-
-  function TopicItem({ t }: { t: UserTopic }) {
-    const isSelected = selected.has(t.topic_id)
-    const due = isDue(t)
-
-    return (
-      <button
-        type="button"
-        onClick={() => toggle(t.topic_id)}
-        className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-all hover:bg-surface-container-low active:bg-surface-container cursor-pointer ${isSelected ? 'bg-primary/5' : ''}`}
-      >
-        <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-all ${
-          isSelected ? 'bg-primary border-primary' : 'border-outline-variant'
-        }`}>
-          {isSelected && (
-            <span className="material-symbols-outlined text-[14px] text-on-primary">check</span>
-          )}
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-primary shrink-0">{t.topic_number}.</span>
-            <span className="text-sm text-on-surface truncate">{t.title}</span>
-          </div>
-          {t.category && (
-            <span className="text-[11px] text-on-surface-variant">{t.category}</span>
-          )}
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          {due && t.status !== 'not_started' && (
-            <span className="text-[10px] font-bold text-error bg-error/10 px-2 py-0.5 rounded-full">Pendiente</span>
-          )}
-        </div>
-      </button>
-    )
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50 backdrop-blur-sm" onClick={onClose}>
-      <div
-        className="bg-surface w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[90vh]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-outline-variant/20 shrink-0">
-          <div>
-            <h3 className="text-lg font-headline font-bold text-on-surface">Añadir temas a hoy</h3>
-            <p className="text-xs text-on-surface-variant mt-0.5">{selected.size} temas seleccionados</p>
-          </div>
-          <div className="flex items-center gap-2">
-            {hasBlocks && (
-              <div className="flex items-center rounded-lg overflow-hidden border border-outline-variant/50">
-                <button
-                  type="button"
-                  onClick={() => setViewMode('number')}
-                  title="Ordenar por número"
-                  className={`px-2.5 py-1.5 text-xs font-semibold transition-colors flex items-center gap-1 ${viewMode === 'number' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:bg-surface-container-low'}`}
-                >
-                  <span className="material-symbols-outlined text-sm">format_list_numbered</span>
-                  <span className="hidden sm:inline">Número</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('blocks')}
-                  title="Agrupar por bloques"
-                  className={`px-2.5 py-1.5 text-xs font-semibold transition-colors flex items-center gap-1 ${viewMode === 'blocks' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:bg-surface-container-low'}`}
-                >
-                  <span className="material-symbols-outlined text-sm" style={{ fontVariationSettings: "'FILL' 1" }}>layers</span>
-                  <span className="hidden sm:inline">Bloques</span>
-                </button>
-              </div>
-            )}
-            <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high transition-colors">
-              <span className="material-symbols-outlined text-xl">close</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Search */}
-        <div className="px-4 py-3 border-b border-outline-variant/10 shrink-0">
-          <div className="relative">
-            <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant/50 text-sm">search</span>
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar temas..."
-              className="w-full pl-9 pr-4 py-2 bg-surface-container-low rounded-full text-sm outline-none"
-            />
-          </div>
-          {/* Block filter */}
-          {hasBlocks && (
-            <div className="flex items-center gap-1.5 mt-2 flex-wrap">
-              <button
-                type="button"
-                onClick={() => setFilterBlock('all')}
-                className={`px-2.5 py-1 rounded-full text-xs font-semibold transition-all ${filterBlock === 'all' ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface-variant'}`}
-              >
-                Todos
-              </button>
-              {blocks.map((b) => (
-                <button
-                  key={b.key ?? '__none__'}
-                  type="button"
-                  onClick={() => setFilterBlock(b.key)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold transition-all ${filterBlock === b.key ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface-variant'}`}
-                >
-                  {b.key && <span className="material-symbols-outlined text-[10px]" style={{ fontVariationSettings: "'FILL' 1" }}>layers</span>}
-                  {b.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Topics list */}
-        <div className="flex-1 overflow-y-auto divide-y divide-outline-variant/10">
-          {showGrouped && groupedFiltered ? (
-            groupedFiltered.map(([blockName, blockTopics]) => (
-              <div key={blockName ?? '__none__'}>
-                <div className="flex items-center gap-2 px-4 py-2 bg-surface-container-low/50 sticky top-0">
-                  <span className="material-symbols-outlined text-primary text-[14px]" style={{ fontVariationSettings: "'FILL' 1" }}>layers</span>
-                  <span className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">
-                    {blockName ?? 'Sin bloque'}
-                  </span>
-                  <span className="text-xs text-outline-variant ml-auto">
-                    {blockTopics.filter((t) => selected.has(t.topic_id)).length}/{blockTopics.length}
-                  </span>
-                </div>
-                {blockTopics.map((t) => <TopicItem key={t.topic_id} t={t} />)}
-              </div>
-            ))
-          ) : (
-            filtered.map((t) => <TopicItem key={t.topic_id} t={t} />)
-          )}
-          {filtered.length === 0 && (
-            <div className="py-12 text-center text-sm text-on-surface-variant">Sin resultados</div>
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="px-5 py-4 border-t border-outline-variant/20 flex items-center gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2.5 rounded-xl text-sm font-semibold text-on-surface-variant hover:bg-surface-container-high active:scale-[0.97] transition-all"
-          >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            onClick={() => onConfirm([...selected])}
-            disabled={selected.size === 0 && currentIds.length === 0}
-            className="flex-1 signature-gradient py-2.5 px-6 rounded-xl text-on-primary font-bold text-sm tracking-wide transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:transform-none flex items-center justify-center gap-2"
-          >
-            <span className="material-symbols-outlined text-base">check_circle</span>
-            Confirmar {selected.size} {selected.size === 1 ? 'tema' : 'temas'}
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 // ─── Modal para registrar temas vistos en la academia ────────────────────────
 
 function AcademiaModal({
@@ -1402,7 +1166,6 @@ export function Dashboard() {
   const { data: prefsData, isLoading: prefsLoading } = usePreferences()
   const [step, setStep] = useState<OnboardingStep | null>(null)
   const [simulating, setSimulating] = useState(false)
-  const [showChooseModal, setShowChooseModal] = useState(false)
   const [showAcademiaModal, setShowAcademiaModal] = useState(false)
 
   const { user } = useAuth()
@@ -1410,7 +1173,6 @@ export function Dashboard() {
   const queryClient = useQueryClient()
 
   const { mutate: updatePref } = useUpdatePreference()
-  const updateSession = useUpdateSessionPreference()
   const { data: session, error: sessionError } = useDailySession(step === 'done')
 
 
@@ -1475,13 +1237,6 @@ export function Dashboard() {
     } else {
       setStep('done')
     }
-  }
-
-  // Temas añadidos a mano a la sesión de hoy
-  function handleTopicsAdded(ids: number[]) {
-    if (!session) return
-    updateSession.mutate({ key: 'daily_extra_topics', value: JSON.stringify({ date: session.date, ids }) })
-    setShowChooseModal(false)
   }
 
   async function handleAcademiaConfirm(ids: number[]) {
@@ -1570,7 +1325,6 @@ export function Dashboard() {
               activeSession={activeSession}
               onStudy={handleStudy}
               onFocus={() => setStudyFlow({ state: 'focus', date: session.date })}
-              onAddTopics={() => setShowChooseModal(true)}
               onOpenAcademia={() => setShowAcademiaModal(true)}
               adminAction={isAdmin && (
                 <button
@@ -1592,15 +1346,6 @@ export function Dashboard() {
             <div className="h-64 mb-12 bg-surface-container rounded-xl animate-pulse" />
           )}
         </MainDashboard>
-      )}
-
-      {session && topicsData && showChooseModal && (
-        <ChooseTopicsModal
-          topics={topicsData.topics.filter((t) => !session.new_topics.some((n) => n.topic_id === Number(t.topic_id)))}
-          currentIds={session.extra_topics.map((t) => t.topic_id)}
-          onConfirm={handleTopicsAdded}
-          onClose={() => setShowChooseModal(false)}
-        />
       )}
 
       {step === 'done' && topicsData && showAcademiaModal && (

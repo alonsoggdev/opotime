@@ -60,6 +60,8 @@ class McpServer
                 'ping'       => $this->result($id, new \stdClass()),
                 'tools/list' => $this->result($id, ['tools' => $this->tools()]),
                 'tools/call' => $this->result($id, $this->callTool($params)),
+                'prompts/list' => $this->result($id, ['prompts' => NoteTools::prompts()]),
+                'prompts/get'  => $this->result($id, NoteTools::prompt((string) ($params['name'] ?? ''), (array) ($params['arguments'] ?? []))),
                 default      => $this->error($id, -32601, "Method not found: {$method}"),
             };
         } catch (\InvalidArgumentException $e) {
@@ -77,7 +79,7 @@ class McpServer
 
         return [
             'protocolVersion' => in_array($requested, self::PROTOCOL_VERSIONS, true) ? $requested : self::PROTOCOL_VERSIONS[0],
-            'capabilities'    => ['tools' => ['listChanged' => false]],
+            'capabilities'    => ['tools' => ['listChanged' => false], 'prompts' => ['listChanged' => false]],
             'serverInfo'      => ['name' => 'opotime', 'title' => 'OpoTime', 'version' => '1.0.0'],
             'instructions'    => 'Datos de estudio de un opositor en OpoTime: sus tests corregidos, los temas y preguntas en '
                 . 'los que más falla y su temario. Úsalos para guiarle como un tutor: explica sus fallos, propón qué '
@@ -87,7 +89,8 @@ class McpServer
                 . '(qué toca cada día hasta el examen) está en get_calendar_plan y get_calendar_day, y su sesión de hoy en get_daily_session; ajústalo con '
                 . 'update_calendar_day, set_block_pace y add_calendar_exception. Sus apuntes de cada tema se listan con '
                 . 'list_notes, se leen en Markdown con get_notes (por ejemplo, para generar preguntas sobre ellos y '
-                . 'añadirlas con add_questions) y se modifican con update_notes. Responde en español.',
+                . 'añadirlas con add_questions) y se modifican con update_notes. Las preguntas falladas que tiene en los apuntes se leen con '
+                . 'get_note_failures y se integran en la explicación con reinforce_notes. Responde en español.',
         ];
     }
 
@@ -421,7 +424,7 @@ class McpServer
                 array_key_exists('topics_per_day', $args),
             ),
             'add_calendar_exception'    => $this->calendarException($args),
-            'list_notes', 'get_notes', 'search_notes', 'update_notes' => (new NoteTools($this->userId))->call($name, $args),
+            'list_notes', 'get_notes', 'search_notes', 'update_notes', 'get_note_failures', 'reinforce_notes' => (new NoteTools($this->userId))->call($name, $args),
             default                     => throw new \InvalidArgumentException("Unknown tool: {$name}"),
         };
 
