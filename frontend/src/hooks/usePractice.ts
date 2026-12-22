@@ -16,6 +16,8 @@ export function useCreatePractice() {
     mutationFn: (payload: CreatePracticePayload) => createPractice(payload),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['practice'] })
+      // Un caso práctico completa su día del calendario
+      void queryClient.invalidateQueries({ queryKey: ['study-plan'] })
       // Totales de práctica de la prueba y SM-2 de los temas trabajados
       void queryClient.invalidateQueries({ queryKey: ['exams'] })
       void queryClient.invalidateQueries({ queryKey: ['topics'] })
@@ -29,6 +31,8 @@ export function useDeletePractice() {
     mutationFn: (id: number) => deletePractice(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['practice'] })
+      // Un caso práctico completa su día del calendario
+      void queryClient.invalidateQueries({ queryKey: ['study-plan'] })
       void queryClient.invalidateQueries({ queryKey: ['exams'] })
     },
   })

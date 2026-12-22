@@ -8,6 +8,7 @@ use CodeIgniter\Model;
 
 // Registro de sesiones de estudio.
 // Una sesión se abre con started_at y se cierra actualizando ended_at y duration_minutes.
+// topic_id NULL es la sesión de hoy completa, no la de un tema.
 // ended_at NULL significa que la sesión está todavía abierta.
 class StudySessionModel extends Model
 {
@@ -30,7 +31,7 @@ class StudySessionModel extends Model
 
     protected $validationRules = [
         'user_id'  => 'required|integer',
-        'topic_id' => 'required|integer',
+        'topic_id' => 'permit_empty|integer',
     ];
 
     // Abre una sesión nueva para el usuario y tema dados

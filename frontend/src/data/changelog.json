@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.8",
+    "date": "Diciembre 2026",
+    "description": "El modo concentración ya sirve para toda la sesión de «Hoy»: pulsa «Empezar sesión» y un solo temporizador, con pomodoro si quieres, te lleva del repaso al tema nuevo, al test de cierre y a los fallos por revisar. Te acompaña plegado mientras haces los tests o lees los apuntes, y al terminar guarda el tiempo. Además, los días de caso práctico el repaso deja tiempo para hacerlo."
+  },
+  {
     "version": "2.7",
     "date": "Diciembre 2026",
     "description": "«Hoy» es ahora una sola sesión en 3 pasos: un repaso mixto con los temas más atrasados, el tema nuevo de tu calendario y un test de cierre que marca el día como hecho. Las preguntas que falles vuelven al día siguiente y, si las aciertas, a los 3, 7 y 21 días. Si un día haces test y también te pones nota, manda la del test. Dinos cuántos minutos tienes (en «Hoy» o en Ajustes) y la sesión se ajusta. En el Calendario, los repasos de bloques grandes se reparten en varios días y te avisamos si a tu ritmo real no llegas al examen."

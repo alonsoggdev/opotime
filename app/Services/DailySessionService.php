@@ -58,7 +58,7 @@ class DailySessionService
                 'source'     => $ctx['minutes_source'],
                 'review'     => $reviewMinutes,
                 'closing'    => $closingMinutes,
-                'new_topics' => $ctx['minutes'] !== null && $newTopics !== []
+                'new_topics' => $ctx['minutes'] !== null && ($newTopics !== [] || ($ctx['day']['type'] ?? null) === 'caso_practico')
                     ? max(0, $ctx['minutes'] - $reviewMinutes - $closingMinutes)
                     : null,
             ],

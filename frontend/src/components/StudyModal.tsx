@@ -1,15 +1,17 @@
 import { useState } from 'react'
 import { usePreferences, useUpdatePreference } from '../hooks/usePreferences'
-import type { UserTopic } from '../types'
 
 interface Props {
-  topic: UserTopic
+  eyebrow: string
+  title: string
+  description: string
+  error?: Error | null
   onStart: (pomodoroEnabled: boolean) => void
   onClose: () => void
   isStarting: boolean
 }
 
-export function StudyModal({ topic, onStart, onClose, isStarting }: Props) {
+export function StudyModal({ eyebrow, title, description, error, onStart, onClose, isStarting }: Props) {
   const { data: prefs } = usePreferences()
   const { mutate: updatePref } = useUpdatePreference()
   // Lo que diga la preferencia guardada, salvo que lo cambie aquí
@@ -47,17 +49,16 @@ export function StudyModal({ topic, onStart, onClose, isStarting }: Props) {
             </div>
             <div>
               <p className="text-xs font-bold uppercase tracking-widest text-on-surface-variant mb-1">
-                Tema {topic.topic_number}
+                {eyebrow}
               </p>
               <h3 className="font-headline text-xl font-extrabold text-on-surface leading-snug">
-                {topic.title}
+                {title}
               </h3>
             </div>
           </div>
 
           <p className="text-sm text-on-surface-variant leading-relaxed mb-8">
-            Cuando termines de estudiar este tema, vuelve aquí para puntuar tu nivel de memorización.
-            Eso nos permitirá calcular cuándo necesitas repasarlo.
+            {description}
           </p>
 
           {/* Pomodoro switch */}
@@ -87,6 +88,8 @@ export function StudyModal({ topic, onStart, onClose, isStarting }: Props) {
               />
             </button>
           </div>
+
+          {error && <p role="alert" className="mb-4 text-sm text-error">{error.message}</p>}
 
           {/* Actions */}
           <div className="flex gap-3">

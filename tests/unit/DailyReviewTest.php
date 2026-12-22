@@ -37,6 +37,9 @@ final class DailyReviewTest extends CIUnitTestCase
         $this->assertSame(10, DailyReview::budget(60, 40, 3));
         $this->assertSame(0, DailyReview::budget(60, 100, 3));
         $this->assertSame(60, DailyReview::budget(900, null, 3));
+        // Caso práctico (sin preguntas): el repaso deja tiempo para hacerlo
+        $this->assertSame(30, DailyReview::budget(120, 0, 3));
+        $this->assertSame(15, DailyReview::budget(null, 0, 3));
     }
 
     public function testTakesTheMostOverdueTopicsAndDefersTheRest(): void
