@@ -109,6 +109,9 @@
             <a href="#pricing"     data-section="pricing"     class="nav-anchor"><?= esc(lang('Landing.nav_pricing')) ?></a>
         </div>
         <div class="flex items-center gap-4">
+            <a href="<?= esc($appUrl) ?>/demo" class="hidden sm:block text-primary font-semibold hover:bg-primary-fixed px-4 py-2 rounded-lg transition-all active:scale-95">
+                <?= esc(lang('Landing.nav_demo')) ?>
+            </a>
             <a href="<?= esc($appUrl) ?>/login" class="hidden md:block text-slate-600 dark:text-slate-400 font-medium hover:bg-slate-50 px-4 py-2 rounded-lg transition-all active:scale-95">
                 <?= esc(lang('Landing.nav_login')) ?>
             </a>
@@ -137,13 +140,15 @@
                     <?= esc(lang('Landing.hero_lead')) ?>
                 </p>
                 <div class="flex flex-col sm:flex-row gap-4 justify-center lg:justify-start">
-                    <a href="<?= esc($appUrl) ?>/register" class="primary-gradient text-white px-8 py-4 rounded-xl font-bold text-lg shadow-lg hover:shadow-xl transition-all active:scale-95">
+                    <a href="<?= esc($appUrl) ?>/register" class="inline-flex items-center justify-center primary-gradient text-white px-8 py-4 rounded-xl font-bold text-lg shadow-lg hover:shadow-xl transition-all active:scale-95">
                         <?= esc(lang('Landing.hero_btn_primary')) ?>
                     </a>
-                    <a href="#methodology" class="bg-surface-container-lowest ghost-border text-on-surface px-8 py-4 rounded-xl font-bold text-lg hover:bg-surface-container-low transition-all">
-                        <?= esc(lang('Landing.hero_btn_secondary')) ?>
+                    <a href="<?= esc($appUrl) ?>/demo" class="inline-flex items-center justify-center gap-2 bg-surface-container-lowest border-2 border-primary text-primary px-8 py-4 rounded-xl font-bold text-lg hover:bg-primary-fixed transition-all active:scale-95">
+                        <span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1" aria-hidden="true">play_circle</span>
+                        <?= esc(lang('Landing.hero_btn_demo')) ?>
                     </a>
                 </div>
+                <p class="mt-4 text-sm text-on-surface-variant"><?= esc(lang('Landing.hero_demo_note')) ?></p>
             </div>
             <div class="relative lg:scale-105">
                 <div class="absolute -top-12 -left-12 w-64 h-64 bg-primary-container/20 rounded-full blur-3xl"></div>
@@ -515,7 +520,10 @@
                 <a href="<?= esc($appUrl) ?>/register" class="inline-block bg-white text-primary px-10 py-5 rounded-2xl font-bold text-xl shadow-xl hover:bg-surface-container-lowest transition-all active:scale-95">
                     <?= esc(lang('Landing.cta_button')) ?>
                 </a>
-                <p class="mt-8 text-primary-fixed-dim text-sm"><?= esc(lang('Landing.cta_disclaimer')) ?></p>
+                <p class="mt-6">
+                    <a href="<?= esc($appUrl) ?>/demo" class="font-semibold underline underline-offset-4 hover:opacity-80"><?= esc(lang('Landing.cta_demo')) ?></a>
+                </p>
+                <p class="mt-6 text-primary-fixed-dim text-sm"><?= esc(lang('Landing.cta_disclaimer')) ?></p>
             </div>
         </div>
     </section>

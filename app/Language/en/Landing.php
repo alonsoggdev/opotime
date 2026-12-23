@@ -7,6 +7,7 @@ return [
     'nav_features'       => 'Features',
     'nav_pricing'        => 'Pricing',
     'nav_login'          => 'Log In',
+    'nav_demo'           => 'Try the demo',
     'nav_cta'            => 'Get Started Free',
 
     // Hero
@@ -15,7 +16,8 @@ return [
     'hero_h1_accent'     => 'Start passing.',
     'hero_lead'          => 'The first intelligent system that organizes your study based on your forgetting curve. You bring the effort, we bring the strategy.',
     'hero_btn_primary'   => 'Start for free',
-    'hero_btn_secondary' => 'See how it works',
+    'hero_btn_demo'      => 'Try the demo, no sign-up',
+    'hero_demo_note'     => 'The demo opens instantly with sample data (in Spanish). We don\'t even ask for your email.',
 
     // Problem
     'problem_h2'         => 'The exam candidate\'s chaos.',
@@ -86,6 +88,7 @@ return [
     'cta_h2_line1'       => 'The exam doesn\'t wait.',
     'cta_h2_line2'       => 'Your preparation doesn\'t either.',
     'cta_button'         => 'Start my 7-day free trial',
+    'cta_demo'           => 'Or try the demo first, no sign-up needed',
     'cta_disclaimer'     => 'No cards. No commitment. Cancel anytime.',
 
     // Footer

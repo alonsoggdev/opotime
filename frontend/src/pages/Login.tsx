@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { GoogleSignInButton } from '../components/GoogleSignInButton'
 import { useAuth } from '../context/auth'
 import { navigate } from '../navigation'
-import { assetUrl } from '../basePath'
+import { assetUrl, withBase } from '../basePath'
 
 export function Login() {
   const { login, loginWithGoogle } = useAuth()
@@ -207,6 +207,9 @@ export function Login() {
                   Regístrate
                 </button>
               </p>
+              <a href={withBase('/demo')} className="inline-block mt-3 text-sm text-primary font-bold hover:underline underline-offset-4">
+                Probar la demo sin cuenta
+              </a>
             </div>
           </div>
         </div>

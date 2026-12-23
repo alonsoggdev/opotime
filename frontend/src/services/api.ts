@@ -1,3 +1,5 @@
+import { IS_DEMO } from '../demo/mode'
+
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:8080/api'
 
 export class ApiError extends Error {
@@ -15,6 +17,8 @@ const TOKEN_KEY = 'auth_token'
 
 // "Remember me" sessions live in localStorage; otherwise in sessionStorage, cleared when the browser closes.
 export function getStoredToken(): string | null {
+  // La demo no usa (ni toca) la sesión de verdad
+  if (IS_DEMO) return 'demo'
   return localStorage.getItem(TOKEN_KEY) ?? sessionStorage.getItem(TOKEN_KEY)
 }
 
@@ -24,6 +28,7 @@ export function storeToken(value: string, remember: boolean) {
 }
 
 export function clearStoredToken() {
+  if (IS_DEMO) return
   localStorage.removeItem(TOKEN_KEY)
   sessionStorage.removeItem(TOKEN_KEY)
 }
@@ -62,6 +67,11 @@ function extractMessage(payload: unknown): string {
 }
 
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  if (IS_DEMO) {
+    const { demoFetch } = await import('../demo/server')
+    return await demoFetch(path, options) as T
+  }
+
   const headers = new Headers(options.headers)
 
   headers.set('Accept', 'application/json')
