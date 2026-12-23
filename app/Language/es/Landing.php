@@ -7,6 +7,7 @@ return [
     'nav_features'       => 'Funcionalidades',
     'nav_pricing'        => 'Precios',
     'nav_login'          => 'Iniciar Sesión',
+    'nav_demo'           => 'Probar demo',
     'nav_cta'            => 'Empezar Gratis',
 
     // Hero
@@ -15,7 +16,8 @@ return [
     'hero_h1_accent'     => 'Empieza a aprobar.',
     'hero_lead'          => 'El primer sistema inteligente que organiza tu estudio basándose en tu curva de olvido. Tú pones el esfuerzo, nosotros la estrategia.',
     'hero_btn_primary'   => 'Empezar gratis',
-    'hero_btn_secondary' => 'Ver cómo funciona',
+    'hero_btn_demo'      => 'Probar demo sin registro',
+    'hero_demo_note'     => 'La demo se abre al instante, con datos de ejemplo. No te pedimos ni el correo.',
 
     // Problem
     'problem_h2'         => 'El caos del opositor.',
@@ -86,6 +88,7 @@ return [
     'cta_h2_line1'       => 'El examen no espera.',
     'cta_h2_line2'       => 'Tu preparación tampoco.',
     'cta_button'         => 'Empezar mi prueba gratuita de 7 días',
+    'cta_demo'           => 'O prueba antes la demo, sin registrarte',
     'cta_disclaimer'     => 'Sin tarjetas. Sin compromiso. Cancela cuando quieras.',
 
     // Footer

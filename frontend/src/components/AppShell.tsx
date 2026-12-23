@@ -9,6 +9,8 @@ import { useExams } from '../hooks/useExams'
 import { hasDevelopment, hasTest } from '../utils/examFormat'
 import { assetUrl } from '../basePath'
 import { useTheme } from '../utils/theme'
+import { IS_DEMO, leaveDemo } from '../demo/mode'
+import { DemoBanner } from './DemoBanner'
 
 const NAV = [
   { label: 'Hoy',        icon: 'today',           path: '/dashboard'  },
@@ -59,7 +61,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     return true
   })
 
+  const logoutLabel = IS_DEMO ? 'Salir de la demo' : 'Cerrar sesión'
+
   async function handleLogout() {
+    if (IS_DEMO) {
+      leaveDemo('/')
+      return
+    }
     await logout()
     navigate('/login')
   }
@@ -123,12 +131,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           <button
             type="button"
             onClick={handleLogout}
-            title={collapsed ? 'Cerrar sesión' : undefined}
-            aria-label="Cerrar sesión"
+            title={collapsed ? logoutLabel : undefined}
+            aria-label={logoutLabel}
             className={`w-full flex items-center rounded-xl text-sm font-semibold text-on-surface-variant hover:bg-surface-container hover:text-on-surface active:scale-[0.97] transition-all ${collapsed ? 'justify-center py-2.5' : 'gap-3 px-3 py-2.5'}`}
           >
             <span className="material-symbols-outlined text-xl">logout</span>
-            {!collapsed && 'Cerrar sesión'}
+            {!collapsed && logoutLabel}
           </button>
           <button
             type="button"
@@ -146,6 +154,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* ── Columna principal ────────────────────────────────────────── */}
       <div className="flex flex-col flex-1 min-w-0">
+        {IS_DEMO && <DemoBanner />}
 
         {/* Header + tab bar mobile */}
         <header className="md:hidden sticky top-0 z-10 bg-surface-container-lowest border-b border-outline-variant/50">

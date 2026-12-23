@@ -88,3 +88,9 @@ cd frontend && npm ci && npm run build
 
 En el `.env` de producción: `FRONTEND_URL = https://opotime.com/app`.
 En desarrollo, `npm run dev` sirve la app en `http://localhost:5173/app/`.
+
+### Demo sin login
+
+`/app/demo` abre la app con datos inventados, sin cuenta ni peticiones a la API: `frontend/src/demo/server.ts` responde en el
+navegador a las mismas rutas y el contenido (temas, preguntas, apuntes) está en `frontend/src/demo/data.ts`. Si una pantalla
+de la demo usa una ruta nueva de la API, hay que añadirla ahí.

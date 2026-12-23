@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { createJSONStorage, persist } from 'zustand/middleware'
+import { IS_DEMO } from '../demo/mode'
 
 interface BaseSession {
   sessionId: number
@@ -58,6 +59,7 @@ export const useAppStore = create<AppStore>()(
             : activeSession,
         })),
     }),
-    { name: 'opoTime-session' },
+    // La demo no debe pisar la sesión de estudio de quien ya tiene cuenta
+    { name: 'opoTime-session', storage: createJSONStorage(() => (IS_DEMO ? sessionStorage : localStorage)) },
   ),
 )
