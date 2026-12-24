@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAppStore } from '../store/appStore'
 import type { ActiveSession } from '../store/appStore'
 import { useTicker } from './useTicker'
@@ -76,6 +76,9 @@ export function useSessionClock(session: ActiveSession, isPaused: boolean) {
   const prevPhaseRef  = useRef<number | null>(null)
   const bannerTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [banner, setBanner] = useState<string | null>(null)
+  // Cambio de fase que se está mostrando en grande (el número distingue uno de otro)
+  const [spotlight, setSpotlight] = useState<number | null>(null)
+  const closeSpotlight = useCallback(() => setSpotlight(null), [])
   const { advancePomodoroOffset } = useAppStore()
 
   // El tiempo se calcula siempre desde la hora de inicio, así no se desfasa aunque se frene el reloj
@@ -89,6 +92,8 @@ export function useSessionClock(session: ActiveSession, isPaused: boolean) {
     ? PHASES.slice(0, pomodoro.phaseIndex + 1).filter((p) => p.type === 'work').length
     : 0
 
+  const phaseMessage = pomodoro ? PHASE_BANNERS[pomodoro.phase.type] : null
+
   // Phase-change banner
   useEffect(() => {
     if (!pomodoro) return
@@ -100,7 +105,17 @@ export function useSessionClock(session: ActiveSession, isPaused: boolean) {
       if (bannerTimeout.current) clearTimeout(bannerTimeout.current)
       bannerTimeout.current = setTimeout(() => setBanner(null), 5000)
     }
+    const changed = prevPhaseRef.current !== null && prevPhaseRef.current !== idx
     prevPhaseRef.current = idx
+    if (!changed) return
+    const show = () => setSpotlight((n) => (n ?? 0) + 1)
+    if (!document.hidden) {
+      show()
+      return
+    }
+    // Con la pestaña oculta no se vería: se enseña al volver
+    document.addEventListener('visibilitychange', show, { once: true })
+    return () => document.removeEventListener('visibilitychange', show)
   }, [pomodoro?.phaseIndex]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function skipBreak() {
@@ -114,7 +129,7 @@ export function useSessionClock(session: ActiveSession, isPaused: boolean) {
     }
   }
 
-  return { elapsed, pomodoro, isBreak, isLongBreak, workCount, banner, skipBreak, startBreak }
+  return { elapsed, pomodoro, isBreak, isLongBreak, workCount, banner, phaseMessage, spotlight, closeSpotlight, skipBreak, startBreak }
 }
 
 export type SessionClock = ReturnType<typeof useSessionClock>
