@@ -11,6 +11,7 @@ import { focusBlock, focusStages, isBlockDone } from '../utils/focusStages'
 import type { FocusStage } from '../utils/focusStages'
 import { openTestInApp } from '../utils/practice'
 import { SessionClock } from './SessionClock'
+import { PhaseSpotlight } from './PhaseSpotlight'
 import { RatingModal } from './RatingModal'
 import { TodayTopicsModal } from './TodayTopicsModal'
 
@@ -35,6 +36,7 @@ export function FocusTimer({ session, onEnd }: { session: DailyStudySession; onE
   const compact = folding?.path === pathname ? folding.compact : WORK_PATHS.includes(pathname)
 
   const clock = useSessionClock(session, rating)
+  const panelRef = useRef<HTMLDivElement>(null)
   const { elapsed, pomodoro, isBreak, banner, skipBreak, startBreak } = clock
 
   // Se quedó abierta de otro día: ya no hay tareas que seguir, solo guardar el tiempo o descartarla
@@ -130,7 +132,7 @@ export function FocusTimer({ session, onEnd }: { session: DailyStudySession; onE
 
   return (
     <>
-      <div id="study-timer" role="region" aria-label="Modo concentración" className={`fixed bottom-4 left-4 right-4 md:left-auto md:right-6 md:bottom-6 z-40 ${compact ? 'md:w-[26rem]' : 'md:w-80'}`}>
+      <div ref={panelRef} id="study-timer" role="region" aria-label="Modo concentración" className={`fixed bottom-4 left-4 right-4 md:left-auto md:right-6 md:bottom-6 z-40 ${compact ? 'md:w-[26rem]' : 'md:w-80'}`}>
         <div className={`bg-surface-container-lowest rounded-2xl shadow-2xl shadow-on-surface/10 border overflow-hidden transition-colors ${isBreak ? 'border-tertiary/30' : 'border-outline-variant/50'}`}>
           <div className={`h-1 transition-colors ${isBreak ? 'bg-tertiary' : 'signature-gradient'}`} />
 
@@ -211,6 +213,7 @@ export function FocusTimer({ session, onEnd }: { session: DailyStudySession; onE
         </div>
       </div>
 
+      {clock.spotlight !== null && <PhaseSpotlight key={clock.spotlight} clock={clock} panelRef={panelRef} />}
       {editingTopics && <TodayTopicsModal onClose={() => setEditingTopics(false)} />}
       {rating && stage?.kind === 'topic' && (
         <RatingModal

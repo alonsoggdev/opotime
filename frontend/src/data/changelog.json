@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.12",
+    "date": "Diciembre 2026",
+    "description": "El cambio de fase del pomodoro ya no pasa desapercibido: al empezar un descanso o volver al estudio, el temporizador se mueve al centro de la pantalla en grande durante unos segundos y luego vuelve a su esquina. Si quieres seguir antes, haz clic y se recoge al momento."
+  },
+  {
     "version": "2.11",
     "date": "Diciembre 2026",
     "description": "Llega el modo oscuro: actívalo o desactívalo con un clic desde el panel lateral, en «Modo oscuro» (en el móvil, con el botón de la luna junto a tu correo). Se recuerda en este navegador y, si nunca lo has tocado, sigue el tema de tu dispositivo. Los apuntes también se adaptan, con sus colores y resaltados. Además, al enlazar un texto con otro apunte, ya puedes seleccionar con el ratón la frase del documento de destino."
