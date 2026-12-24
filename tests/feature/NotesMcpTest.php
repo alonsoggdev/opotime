@@ -81,7 +81,7 @@ final class NotesMcpTest extends CIUnitTestCase
         $tools = json_decode($this->withHeaders(['Authorization' => 'Bearer ' . $this->token])
             ->withBodyFormat('json')->post('mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])->getJSON(), true)['result']['tools'];
 
-        foreach (['list_notes', 'get_notes', 'search_notes', 'update_notes', 'get_note_failures', 'reinforce_notes'] as $name) {
+        foreach (['list_notes', 'get_notes', 'search_notes', 'update_notes', 'get_note_failures', 'reinforce_notes', 'get_failure_progress', 'clean_learned_failures'] as $name) {
             $this->assertContains($name, array_column($tools, 'name'));
         }
     }
@@ -243,6 +243,74 @@ final class NotesMcpTest extends CIUnitTestCase
         $this->assertTrue($call('social y democrático', 'social y democrático (artículo 1.1)', [1], 3)['structuredContent']['saved']);
         $this->assertSame(['heading', 'paragraph', 'heading', 'paragraph', 'callout'], array_column($this->savedDoc()['content'], 'type'));
         $this->assertSame([], $this->tool('get_note_failures')['structuredContent']['topics']);
+    }
+
+    // Pregunta del banco fallada alguna vez; $dueDate null = ya aprendida
+    private function failedQuestion(string $statement, int $step, ?string $dueDate): int
+    {
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('questions')->insert(['user_id' => $this->userId, 'topic_id' => $this->topicId, 'statement' => $statement, 'created_at' => $now, 'updated_at' => $now]);
+        $id = (int) $this->db->insertID();
+        foreach ([['Bien', 1], ['Mal', 0]] as $i => [$text, $correct]) {
+            $this->db->table('question_options')->insert(['question_id' => $id, 'text' => $text, 'is_correct' => $correct, 'position' => $i]);
+        }
+        $this->db->table('question_schedules')->insert(['user_id' => $this->userId, 'question_id' => $id, 'step' => $step, 'due_date' => $dueDate, 'lapses' => 2, 'updated_at' => $now]);
+
+        return $id;
+    }
+
+    public function testLearnedFailuresAreCleanedFromTheNotes(): void
+    {
+        $learned = $this->failedQuestion('Aprendida', 4, null);
+        $noted   = $this->failedQuestion('Aprendida con nota', 4, null);
+        $pending = $this->failedQuestion('Pendiente', 2, '2030-01-01');
+
+        $card = static fn (int $id, array $text = []) => ['type' => 'failureCard', 'attrs' => ['questionId' => $id, 'statement' => 'P', 'options' => []],
+            'content' => [['type' => 'paragraph', ...($text !== [] ? ['content' => $text] : [])]]];
+        $box = static fn (string $text) => ['type' => 'callout', 'attrs' => ['icon' => '⚠️', 'tone' => 'idea'], 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $text]]]]];
+        $doc = ['type' => 'doc', 'content' => [
+            $box('Superado'), $box('A medias'), $box('Sin enlazar'),
+            ['type' => 'heading', 'attrs' => ['level' => 2], 'content' => [['type' => 'text', 'text' => 'Mis fallos']]],
+            $card($learned), $card($noted, [['type' => 'text', 'text' => 'Mi truco']]), $card($pending),
+        ]];
+        (new \App\Services\NoteService())->save($this->userId, $this->topicId, $doc, 1);
+
+        // Enlazar un recuadro que ya existía solo cambia sus preguntas
+        $this->assertTrue($this->tool('update_notes', ['topic_id' => $this->topicId, 'edits' => [
+            ['old_text' => '<!-- opotime:callout 1 icono=⚠️ -->', 'new_text' => "<!-- opotime:callout 1 icono=⚠️ preguntas={$learned} -->"],
+            ['old_text' => '<!-- opotime:callout 2 icono=⚠️ -->', 'new_text' => "<!-- opotime:callout 2 icono=⚠️ preguntas={$learned},{$pending} -->"],
+        ]])['structuredContent']['saved']);
+        $saved = $this->savedDoc();
+        $this->assertSame(['icon' => '⚠️', 'tone' => 'idea', 'questionIds' => [$learned, $pending]], $saved['content'][1]['attrs']);
+        $this->assertSame($doc['content'][2], $saved['content'][2]);
+        // Editar el texto del recuadro no pierde el enlace
+        $this->tool('update_notes', ['topic_id' => $this->topicId, 'edits' => [['old_text' => 'A medias', 'new_text' => 'A medias aún']]]);
+        $this->assertSame([$learned, $pending], $this->savedDoc()['content'][1]['attrs']['questionIds']);
+
+        $topics = $this->tool('get_failure_progress')['structuredContent']['topics'];
+        $this->assertSame([[$this->topicId, 1, 2]], array_map(static fn ($t) => [$t['topic_id'], $t['pending'], $t['learned']], $topics));
+        $list = $this->tool('get_failure_progress', ['topic_id' => $this->topicId])['structuredContent'];
+        $this->assertSame([1, $pending, ['Bien'], 2, 4, 'card'], [$list['total'], ...array_map(static fn ($k) => $list['questions'][0][$k], ['question_id', 'correct_options', 'step', 'steps_total', 'in_notes'])]);
+        $page = $this->tool('get_failure_progress', ['topic_id' => $this->topicId, 'include_learned' => true, 'limit' => 1, 'offset' => 1])['structuredContent'];
+        $this->assertSame([3, [$noted]], [$page['total'], array_column($page['questions'], 'question_id')]);
+
+        $result = $this->tool('clean_learned_failures', ['topic_id' => $this->topicId])['structuredContent'];
+        $this->assertSame([true, 1, 1, [$noted]], [$result['saved'], $result['removed_cards'], $result['removed_callouts'], $result['kept_with_note']]);
+        $after = $this->savedDoc()['content'];
+        $this->assertSame(['callout', 'callout', 'heading', 'failureCard', 'failureCard'], array_column($after, 'type'));
+        $this->assertSame('A medias aún', $after[0]['content'][0]['content'][0]['text']);
+        $this->assertFalse($this->tool('clean_learned_failures', ['topic_id' => $this->topicId])['structuredContent']['saved']);
+
+        // Los fallos de otra persona no cuentan como aprendidos
+        $this->db->table('question_schedules')->where('question_id', $pending)->update(['due_date' => null, 'user_id' => $this->otherUser()]);
+        $this->assertFalse($this->tool('clean_learned_failures', ['topic_id' => $this->topicId])['structuredContent']['saved']);
+    }
+
+    private function otherUser(): int
+    {
+        $this->db->table('users')->insert(['email' => 'otra@example.com', 'password' => '', 'role_id' => (int) $this->db->table('roles')->get()->getRow()->id, 'created_at' => date('Y-m-d H:i:s')]);
+
+        return (int) $this->db->insertID();
     }
 
     public function testReinforcePromptIsListed(): void

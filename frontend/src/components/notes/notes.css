@@ -376,6 +376,31 @@
 .note-callout-body { flex: 1 1 auto; min-width: 0; }
 .note-callout-body > * + * { margin-top: 0.2rem; }
 
+/* Progreso del fallo del que viene un recuadro o una tarjeta */
+.note-callout-badge { flex: 0 0 auto; }
+
+.note-failure-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.06);
+  color: #464554;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.note-failure-badge[data-learned='true'] { background: #d3efdd; color: #1c6b3c; }
+
+@media (max-width: 640px) {
+  .note-callout:has(.note-failure-badge) { flex-wrap: wrap; }
+  .note-callout:has(.note-failure-badge) .note-callout-body { flex-basis: 70%; }
+}
+
 /* ── Tarjeta de pregunta fallada ──────────────────────────────────────────── */
 
 .note-failure {
@@ -665,6 +690,9 @@
 .dark .note-callout[data-tone='danger']  { --callout-bg: #361a19; --callout-border: #5c2b29; }
 .dark .note-callout[data-tone='purple']  { --callout-bg: #281f3d; --callout-border: #43356a; }
 .dark .note-callout-icon > button:hover { background: rgba(255, 255, 255, 0.08); }
+
+.dark .note-failure-badge { background: rgba(255, 255, 255, 0.1); color: #c6c5d2; }
+.dark .note-failure-badge[data-learned='true'] { background: #224a33; color: #a5e0bb; }
 
 .dark .note-failure { border-color: #5c2b29; border-left-color: #ff8a80; background: #241819; }
 .dark .note-failure[data-result='blank'] { border-color: #35363b; border-left-color: #918f9c; background: #1e1f23; }

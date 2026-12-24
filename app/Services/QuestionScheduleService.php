@@ -104,6 +104,34 @@ class QuestionScheduleService
         return $due;
     }
 
+    // Progreso de las preguntas falladas alguna vez: [question_id => [step, steps_total, due_date, lapses, learned]]
+    public function progress(int $userId, array $questionIds): array
+    {
+        if ($questionIds === []) {
+            return [];
+        }
+        $rows = db_connect()->table('question_schedules')->where('user_id', $userId)->whereIn('question_id', $questionIds)->get()->getResultArray();
+
+        $progress = [];
+        foreach ($rows as $r) {
+            $progress[(int) $r['question_id']] = self::present($r);
+        }
+
+        return $progress;
+    }
+
+    // Aprendida: acertada en todos los plazos desde el último fallo
+    public static function present(array $row): array
+    {
+        return [
+            'step'        => (int) $row['step'],
+            'steps_total' => count(self::INTERVALS),
+            'due_date'    => $row['due_date'],
+            'lapses'      => (int) $row['lapses'],
+            'learned'     => $row['due_date'] === null,
+        ];
+    }
+
     private static function state(array $row): array
     {
         return ['step' => (int) $row['step'], 'due_date' => $row['due_date'], 'lapses' => (int) $row['lapses']];

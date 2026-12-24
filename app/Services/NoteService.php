@@ -172,6 +172,12 @@ class NoteService
                 $attrs['src'] = '';
             }
         }
+        if ($type === 'callout' && isset($attrs['questionIds'])) {
+            $attrs['questionIds'] = array_values(array_unique(array_filter(array_map('intval', array_filter((array) $attrs['questionIds'], 'is_numeric')), static fn (int $id) => $id > 0)));
+            if ($attrs['questionIds'] === []) {
+                unset($attrs['questionIds']);
+            }
+        }
 
         return $attrs;
     }
@@ -367,6 +373,44 @@ class NoteService
         }
 
         return $cards;
+    }
+
+    // Preguntas que explican los recuadros del documento (las que se integraron en la explicación)
+    public function calloutQuestionIds(array $node): array
+    {
+        $ids = ($node['type'] ?? null) === 'callout' ? array_map('intval', (array) ($node['attrs']['questionIds'] ?? [])) : [];
+        foreach ((array) ($node['content'] ?? []) as $child) {
+            if (is_array($child)) {
+                array_push($ids, ...$this->calloutQuestionIds($child));
+            }
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    // Progreso de cada pregunta fallada que está en el documento, como tarjeta o en un recuadro
+    public function failureProgress(int $userId, array $doc): array
+    {
+        return (new QuestionScheduleService())->progress($userId, array_values(array_unique([...$this->questionIds($doc), ...$this->calloutQuestionIds($doc)])));
+    }
+
+    // Quita los recuadros cuyas preguntas están todas aprendidas (con una pendiente, el recuadro sigue haciendo falta)
+    public function removeLearnedCallouts(array $node, array $learnedIds): array
+    {
+        if (empty($node['content'])) {
+            return $node;
+        }
+        $children = [];
+        foreach ($node['content'] as $child) {
+            $ids = ($child['type'] ?? null) === 'callout' ? array_map('intval', (array) ($child['attrs']['questionIds'] ?? [])) : [];
+            if ($ids !== [] && array_diff($ids, $learnedIds) === []) {
+                continue;
+            }
+            $children[] = $this->removeLearnedCallouts($child, $learnedIds);
+        }
+        $node['content'] = $children === [] ? [['type' => 'paragraph']] : $children;
+
+        return $node;
     }
 
     // Quita las tarjetas de esas preguntas y, si se queda vacía, la sección "Mis fallos"

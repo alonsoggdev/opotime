@@ -75,7 +75,13 @@ class NoteController extends BaseController
 
         $service = new NoteService();
 
-        return $this->respond(['note' => $service->present($topicId, (new TopicNoteModel())->findForTopic($userId, $topicId))]);
+        $note    = $service->present($topicId, (new TopicNoteModel())->findForTopic($userId, $topicId));
+
+        // Cómo va cada fallo que hay en los apuntes, para marcar y poder quitar los ya aprendidos
+        return $this->respond([
+            'note'             => $note,
+            'failure_progress' => (object) (is_array($note['content']) ? $service->failureProgress($userId, $note['content']) : []),
+        ]);
     }
 
     // PUT /api/notes/topics/:id — { content: <documento>, revision: n, force?: bool }

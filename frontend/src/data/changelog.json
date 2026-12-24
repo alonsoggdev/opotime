@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.13",
+    "date": "Diciembre 2026",
+    "description": "Tus apuntes se limpian de los fallos que vas superando: los avisos y tarjetas que vienen de una pregunta fallada muestran cuántos repasos llevas acertados y, cuando la aciertas en todos (a los 1, 3, 7 y 21 días), aparecen como «Superado» y los quitas con un clic. Si te arrepientes, deshaz el cambio. Tu Claude o ChatGPT conectado puede consultar todos tus fallos, explicártelos y quitar los superados. Los avisos que ya tenías se marcan cuando tu asistente los enlaza con sus preguntas."
+  },
+  {
     "version": "2.12",
     "date": "Diciembre 2026",
     "description": "El cambio de fase del pomodoro ya no pasa desapercibido: al empezar un descanso o volver al estudio, el temporizador se mueve al centro de la pantalla en grande durante unos segundos y luego vuelve a su esquina. Si quieres seguir antes, haz clic y se recoge al momento."

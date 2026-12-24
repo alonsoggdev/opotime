@@ -238,6 +238,11 @@ function AssistantUsesSection() {
           preguntas ya integradas. Si duda de alguna, la deja y te lo dice.
         </p>
         <CopyField value="Refuerza mis apuntes del tema 3 de OpoTime con las preguntas que he fallado." label="Copiar ejemplo" wrap />
+        <p className="text-sm text-on-surface-variant">
+          Cada aviso que añade queda enlazado a sus preguntas. Cuando las aciertes en todos los repasos (1, 3, 7 y 21 días),
+          aparece como «Superado» y puedes quitarlo desde Apuntes o pedírselo.
+        </p>
+        <CopyField value="Explícame mis fallos del tema 3 de OpoTime con un truco para recordar cada respuesta y quita de los apuntes los que ya haya superado." label="Copiar ejemplo" wrap />
       </div>
     </div>
   )
