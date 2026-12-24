@@ -5,6 +5,7 @@ import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap
 import type { NodeViewProps } from '@tiptap/react'
 import { CALLOUT_EMOJIS, CALLOUT_TONES } from '../noteConstants'
 import type { CalloutTone } from '../noteConstants'
+import { FailureBadge } from '../FailureBadge'
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -71,6 +72,7 @@ function CalloutView({ node, updateAttributes, editor }: NodeViewProps) {
         )}
       </div>
       <NodeViewContent className="note-callout-body" />
+      <div className="note-callout-badge" contentEditable={false}><FailureBadge questionIds={node.attrs.questionIds ?? []} /></div>
     </NodeViewWrapper>
   )
 }
@@ -85,6 +87,12 @@ export const Callout = Node.create({
     return {
       icon: { default: '💡' },
       tone: { default: 'info' },
+      // Preguntas falladas que explica: cuando estén todas aprendidas, el recuadro se puede quitar
+      questionIds: {
+        default: [] as number[],
+        parseHTML: (el) => (el.getAttribute('data-question-ids') ?? '').split(',').map(Number).filter((id) => id > 0),
+        renderHTML: (attrs) => (attrs.questionIds?.length ? { 'data-question-ids': attrs.questionIds.join(',') } : {}),
+      },
     }
   },
 

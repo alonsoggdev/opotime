@@ -20,6 +20,8 @@ import { AnnexHeader } from './AnnexHeader'
 import { NoteLinkPicker } from './NoteLinkPicker'
 import { NoteLinkPreview } from './NoteLinkPreview'
 import { findQuote } from './noteAnchors'
+import { FailureProgressContext, learnedBlocks, removeLearnedBlocks } from './failureProgress'
+import type { ProgressMap } from './failureProgress'
 import { MOD, compressImage, looksLikeMarkdown, readingMinutes, relativeTime } from './noteUtils'
 import './notes.css'
 
@@ -47,15 +49,17 @@ interface Loaded {
   updated_at: string | null
   word_count: number
   annex: Annex | null
+  // Cómo va cada pregunta fallada que hay en el documento
+  progress: ProgressMap
 }
 
 async function fetchDoc(doc: NoteRef): Promise<Loaded> {
   if (doc.kind === 'topic') {
-    const { note } = await fetchNote(doc.id)
-    return { content: note.content, revision: note.revision, updated_at: note.updated_at, word_count: note.word_count, annex: null }
+    const { note, failure_progress } = await fetchNote(doc.id)
+    return { content: note.content, revision: note.revision, updated_at: note.updated_at, word_count: note.word_count, annex: null, progress: failure_progress ?? {} }
   }
   const { annex } = await fetchAnnex(doc.id)
-  return { content: annex.content, revision: annex.revision, updated_at: annex.updated_at, word_count: annex.word_count, annex }
+  return { content: annex.content, revision: annex.revision, updated_at: annex.updated_at, word_count: annex.word_count, annex, progress: {} }
 }
 
 type Load = { key: string; state: 'error' } | { key: string; state: 'ready'; loaded: Loaded }
@@ -364,8 +368,15 @@ function NoteEditorBody({ doc, topics, annexes, notes, loaded, sidebarOpen, onTo
       words: (e?.storage.characterCount?.words() as number | undefined) ?? 0,
       canUndo: e?.can().undo() ?? false,
       canRedo: e?.can().redo() ?? false,
+      learned: e ? learnedBlocks(e.state.doc, loaded.progress).length : 0,
     }),
   })
+
+  function removeLearned() {
+    if (!editor) return
+    const removed = removeLearnedBlocks(editor, loaded.progress)
+    showNotice(`${removed === 1 ? '1 fallo superado quitado' : `${removed} fallos superados quitados`} de los apuntes. ${MOD}+Z para recuperarlos.`)
+  }
 
   function togglePref(key: string, value: boolean, set: (v: boolean) => void) {
     set(value)
@@ -513,7 +524,21 @@ function NoteEditorBody({ doc, topics, annexes, notes, loaded, sidebarOpen, onTo
             </header>
           )}
 
-          {instance && <EditorContent editor={instance} />}
+          {stats.learned > 0 && (
+            <div className="no-print mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-outline-variant/60 bg-surface-container-low px-4 py-3 text-sm text-on-surface">
+              <span className="material-symbols-outlined text-[20px] text-primary">task_alt</span>
+              <span className="min-w-0 flex-1">
+                {stats.learned === 1 ? 'Hay 1 aviso de un fallo que ya has superado.' : `Hay ${stats.learned} avisos de fallos que ya has superado.`}
+              </span>
+              <button type="button" onClick={removeLearned} className="rounded-lg bg-primary px-3 py-1.5 font-semibold text-on-primary hover:opacity-90">
+                Quitar de los apuntes
+              </button>
+            </div>
+          )}
+
+          <FailureProgressContext.Provider value={loaded.progress}>
+            {instance && <EditorContent editor={instance} />}
+          </FailureProgressContext.Provider>
           {/* Un clic en el hueco bajo el texto lleva el cursor al final, como en Notion */}
           <div className="no-print h-24 cursor-text" onClick={() => instance?.chain().focus('end').run()} />
         </div>

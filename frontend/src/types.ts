@@ -403,6 +403,15 @@ export interface TopicNote {
   updated_at: string | null
 }
 
+// Repaso espaciado de una pregunta fallada: aprendida al acertarla en todos los plazos
+export interface FailureProgress {
+  step: number
+  steps_total: number
+  due_date: string | null
+  lapses: number
+  learned: boolean
+}
+
 export type NoteMeta = Pick<TopicNote, 'topic_id' | 'revision' | 'word_count' | 'updated_at'>
 
 export interface NoteSummary {

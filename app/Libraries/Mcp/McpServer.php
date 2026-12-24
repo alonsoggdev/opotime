@@ -89,7 +89,7 @@ class McpServer
                 . '(qué toca cada día hasta el examen) está en get_calendar_plan y get_calendar_day, y su sesión de hoy en get_daily_session; ajústalo con '
                 . 'update_calendar_day, set_block_pace y add_calendar_exception. Sus apuntes de cada tema se listan con '
                 . 'list_notes, se leen en Markdown con get_notes (por ejemplo, para generar preguntas sobre ellos y '
-                . 'añadirlas con add_questions) y se modifican con update_notes. Las preguntas falladas que tiene en los apuntes se leen con '
+                . 'añadirlas con add_questions) y se modifican con update_notes. Todos sus fallos y cómo va cada uno están en get_failure_progress, y los ya aprendidos se quitan de los apuntes con clean_learned_failures. Las preguntas falladas que tiene en los apuntes se leen con '
                 . 'get_note_failures y se integran en la explicación con reinforce_notes. Responde en español.',
         ];
     }
@@ -424,7 +424,8 @@ class McpServer
                 array_key_exists('topics_per_day', $args),
             ),
             'add_calendar_exception'    => $this->calendarException($args),
-            'list_notes', 'get_notes', 'search_notes', 'update_notes', 'get_note_failures', 'reinforce_notes' => (new NoteTools($this->userId))->call($name, $args),
+            'list_notes', 'get_notes', 'search_notes', 'update_notes', 'get_note_failures', 'reinforce_notes',
+            'get_failure_progress', 'clean_learned_failures' => (new NoteTools($this->userId))->call($name, $args),
             default                     => throw new \InvalidArgumentException("Unknown tool: {$name}"),
         };
 

@@ -1,6 +1,6 @@
 import { apiFetch } from './api'
 import type {
-  NoteDoc, NoteMeta, NoteSearchResult, NoteSummary, SendFailuresResult, TopicNote,
+  FailureProgress, NoteDoc, NoteMeta, NoteSearchResult, NoteSummary, SendFailuresResult, TopicNote,
 } from '../types'
 
 export async function fetchNotesSummary(): Promise<{ notes: NoteSummary[] }> {
@@ -11,8 +11,8 @@ export async function searchNotes(query: string): Promise<{ results: NoteSearchR
   return apiFetch<{ results: NoteSearchResult[] }>(`/notes/search?q=${encodeURIComponent(query)}`)
 }
 
-export async function fetchNote(topicId: number): Promise<{ note: TopicNote }> {
-  return apiFetch<{ note: TopicNote }>(`/notes/topics/${topicId}`)
+export async function fetchNote(topicId: number): Promise<{ note: TopicNote; failure_progress?: Record<string, FailureProgress> }> {
+  return apiFetch(`/notes/topics/${topicId}`)
 }
 
 export interface SaveNotePayload {

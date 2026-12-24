@@ -6,28 +6,33 @@ namespace App\Libraries\Mcp;
 
 use App\Libraries\Notes\NoteMarkdown;
 use App\Models\NoteAnnexModel;
+use App\Models\QuestionModel;
 use App\Models\TopicNoteModel;
 use App\Models\UserTopicModel;
 use App\Services\NoteService;
+use App\Services\QuestionScheduleService;
 
 // Herramientas MCP de los apuntes: listar, leer (en Markdown), buscar y modificar los apuntes de cada
 // tema y los anexos. Los apuntes se guardan como JSON del editor; aquí se pasan a Markdown y vuelta
 // con NoteMarkdown, que conserva intacto todo bloque que el asistente no toque.
 class NoteTools
 {
-    public const NAMES = ['list_notes', 'get_notes', 'search_notes', 'update_notes', 'get_note_failures', 'reinforce_notes'];
+    public const NAMES = ['list_notes', 'get_notes', 'search_notes', 'update_notes', 'get_note_failures', 'reinforce_notes', 'get_failure_progress', 'clean_learned_failures'];
 
     private const MAX_EDITS = 50;
 
     private const MAX_FAILURE_TOPICS = 5;
+
+    private const MAX_PROGRESS_QUESTIONS = 50;
 
     // Cómo integrar los fallos en los apuntes (va con los datos y en el prompt reforzar_apuntes)
     private const REINFORCE_GUIDE = 'Para cada pregunta: 1) busca en los apuntes (y en sus anexos, si los hay) dónde se '
         . 'explica lo que pregunta y compara la opción elegida con la correcta para entender la confusión; una en blanco '
         . 'es algo que no se sabía. 2) Mejora esa explicación en su sitio: aclárala, amplíala y añade el dato exacto que '
         . 'faltaba, con lo que la distingue de la opción con la que se confundió; destaca lo clave con **negrita** o '
-        . '==resaltado== y, si es una trampa típica, con un recuadro <!-- opotime:callout icono=⚠️ --> … '
-        . '<!-- /opotime:callout --> justo detrás. Si no se explica en ninguna parte, añádelo en la sección que le '
+        . '==resaltado== y, si es una trampa típica, con un recuadro <!-- opotime:callout icono=⚠️ preguntas=12,34 --> … '
+        . '<!-- /opotime:callout --> justo detrás, poniendo en preguntas los question_id que explica (así se podrá retirar '
+        . 'cuando las tenga aprendidas; un recuadro por confusión, no uno que mezcle varias). Si no se explica en ninguna parte, añádelo en la sección que le '
         . 'corresponda. 3) Escribe apuntes, no copies la pregunta ni sus opciones, y junta en una sola mejora las que '
         . 'fallan por lo mismo. Mantén el estilo de los apuntes, no quites nada de lo que ya dicen y conserva literal la '
         . 'nota del opositor (user_note) si la hay. 4) Si no estás seguro de un dato, o la respuesta marcada como '
@@ -174,6 +179,45 @@ class NoteTools
                 'annotations' => ['readOnlyHint' => false, 'destructiveHint' => true, 'idempotentHint' => false, 'openWorldHint' => false],
             ],
             [
+                'name'        => 'get_failure_progress',
+                'title'       => 'Todos los fallos y cómo van',
+                'description' => 'Todas las preguntas que el opositor ha fallado o dejado en blanco alguna vez, estén o no en '
+                    . 'sus apuntes, y cómo va cada una. Tras un fallo, la pregunta vuelve a salir a los 1, 3, 7 y 21 días: step '
+                    . 'son los aciertos espaciados que lleva desde el último fallo y, con todos, está aprendida (learned). '
+                    . 'Sin topic_id, el recuento por tema. Con topic_id, cada pregunta con sus opciones, la correcta, lo que '
+                    . 'marcó la última vez que la falló y dónde está en los apuntes (in_notes: card = tarjeta suelta en «Mis '
+                    . 'fallos», callout = recuadro enlazado, null = sin enlazar). Úsalo para explicarle sus fallos y cómo '
+                    . 'recordar la respuesta. Para enlazar con sus preguntas un recuadro que ya las explicaba, cambia con '
+                    . 'update_notes su marcador de apertura y añádele preguntas=12,34. Las aprendidas se retiran con '
+                    . 'clean_learned_failures.',
+                'inputSchema' => [
+                    'type'       => 'object',
+                    'properties' => [
+                        'topic_id'        => ['type' => 'integer', 'description' => 'Tema cuyos fallos leer'],
+                        'include_learned' => ['type' => 'boolean', 'description' => 'Incluir también las ya aprendidas (por defecto, no)'],
+                        'limit'           => ['type' => 'integer', 'minimum' => 1, 'maximum' => self::MAX_PROGRESS_QUESTIONS, 'description' => 'Preguntas por llamada (por defecto, 50)'],
+                        'offset'          => ['type' => 'integer', 'minimum' => 0, 'description' => 'Para pedir las siguientes (ver total)'],
+                    ],
+                    'additionalProperties' => false,
+                ],
+                'annotations' => ['readOnlyHint' => true, 'openWorldHint' => false],
+            ],
+            [
+                'name'        => 'clean_learned_failures',
+                'title'       => 'Quitar de los apuntes los fallos aprendidos',
+                'description' => 'Quita de los apuntes de un tema las tarjetas de las preguntas ya aprendidas y los recuadros '
+                    . 'enlazados (preguntas=…) cuyas preguntas están todas aprendidas. No toca la explicación, los recuadros sin '
+                    . 'enlazar ni las tarjetas donde el opositor haya escrito una nota (las devuelve en kept_with_note). Úsalo '
+                    . 'solo si pide limpiar sus apuntes de fallos superados.',
+                'inputSchema' => [
+                    'type'                 => 'object',
+                    'properties'           => ['topic_id' => $target['topic_id']],
+                    'required'             => ['topic_id'],
+                    'additionalProperties' => false,
+                ],
+                'annotations' => ['readOnlyHint' => false, 'destructiveHint' => true, 'idempotentHint' => true, 'openWorldHint' => false],
+            ],
+            [
                 'name'        => 'update_notes',
                 'title'       => 'Modificar los apuntes de un tema',
                 'description' => 'Modifica los apuntes de un tema (o un anexo) en Markdown, que el opositor verá en el '
@@ -228,6 +272,8 @@ class NoteTools
             'update_notes' => $this->update($args),
             'get_note_failures' => $this->failures((array) ($args['topic_ids'] ?? [])),
             'reinforce_notes'   => $this->reinforce($args),
+            'get_failure_progress'   => $this->progress($args),
+            'clean_learned_failures' => $this->cleanLearned($args),
             default        => throw new \InvalidArgumentException("Unknown tool: {$name}"),
         };
     }
@@ -418,6 +464,97 @@ class NoteTools
         }
 
         return $history;
+    }
+
+    // Fallos de todos los tests y cómo va cada uno: recuento por tema o, con topic_id, las preguntas
+    private function progress(array $args): array|string
+    {
+        $db   = db_connect();
+        $base = fn () => $db->table('question_schedules qs')->join('questions q', 'q.id = qs.question_id')->where('qs.user_id', $this->userId);
+
+        if (! isset($args['topic_id'])) {
+            $counts = array_column($base()
+                ->select('q.topic_id, SUM(qs.due_date IS NOT NULL) AS pending, SUM(qs.due_date IS NULL) AS learned', false)
+                ->groupBy('q.topic_id')->get()->getResultArray(), null, 'topic_id');
+            $topics = [];
+            foreach ((new UserTopicModel())->findForUser($this->userId) as $t) {
+                $count = $counts[$t['topic_id']] ?? null;
+                if ($count !== null) {
+                    $topics[] = [
+                        'topic_id'     => (int) $t['topic_id'],
+                        'topic_number' => $t['topic_number'] !== null ? (int) $t['topic_number'] : null,
+                        'title'        => $t['title'],
+                        'pending'      => (int) $count['pending'],
+                        'learned'      => (int) $count['learned'],
+                    ];
+                }
+            }
+
+            return ['topics' => $topics];
+        }
+
+        $note = $this->load(['topic_id' => $args['topic_id']]);
+        if (is_string($note)) {
+            return $note;
+        }
+        $limit  = max(1, min(self::MAX_PROGRESS_QUESTIONS, (int) ($args['limit'] ?? self::MAX_PROGRESS_QUESTIONS)));
+        $offset = max(0, (int) ($args['offset'] ?? 0));
+        $query  = $base()->where('q.topic_id', (int) $args['topic_id']);
+        if (empty($args['include_learned'])) {
+            $query->where('qs.due_date IS NOT NULL', null, false);
+        }
+        $total = $query->countAllResults(false);
+        $rows  = $query->select('q.id, q.statement, q.explanation, qs.step, qs.due_date, qs.lapses')
+            ->orderBy('qs.lapses', 'DESC')->orderBy('q.id')->limit($limit, $offset)->get()->getResultArray();
+
+        $rows     = (new QuestionModel())->attachOptions($rows);
+        $selected = $this->lastWrongSelection(array_map('intval', array_column($rows, 'id')));
+        $cards    = $this->notes->questionIds($note['doc']);
+        $callouts = $this->notes->calloutQuestionIds($note['doc']);
+
+        return [
+            'topic_id'     => $note['meta']['topic_id'],
+            'topic_number' => $note['meta']['topic_number'],
+            'title'        => $note['meta']['title'],
+            'total'        => $total,
+            'questions'    => array_map(static function (array $r) use ($selected, $cards, $callouts): array {
+                $id    = (int) $r['id'];
+                $texts = static fn (callable $keep): array => array_values(array_column(array_filter($r['options'], $keep), 'text'));
+
+                return [
+                    'question_id'     => $id,
+                    'statement'       => $r['statement'],
+                    'options'         => array_column($r['options'], 'text'),
+                    'correct_options' => $texts(static fn ($o) => (int) $o['is_correct'] === 1),
+                    // Vacío: la dejó en blanco
+                    'last_wrong_options' => $texts(static fn ($o) => in_array((int) $o['id'], $selected[$id] ?? [], true)),
+                    'explanation'     => $r['explanation'],
+                    ...QuestionScheduleService::present($r),
+                    'in_notes'        => in_array($id, $cards, true) ? 'card' : (in_array($id, $callouts, true) ? 'callout' : null),
+                ];
+            }, $rows),
+        ];
+    }
+
+    // Opciones marcadas la última vez que se falló (o se dejó en blanco) cada pregunta
+    private function lastWrongSelection(array $questionIds): array
+    {
+        if ($questionIds === []) {
+            return [];
+        }
+        $rows = db_connect()->table('test_attempt_answers taa')
+            ->select('taa.question_id, taa.selected_option_ids')
+            ->join('test_attempts ta', 'ta.id = taa.test_attempt_id')
+            ->where('ta.user_id', $this->userId)->where('ta.status', 'completed')
+            ->whereIn('taa.result', ['wrong', 'blank'])->whereIn('taa.question_id', $questionIds)
+            ->orderBy('ta.completed_at')->orderBy('taa.id')->get()->getResultArray();
+
+        $selected = [];
+        foreach ($rows as $r) {
+            $selected[(int) $r['question_id']] = array_map('intval', (array) json_decode((string) $r['selected_option_ids'], true));
+        }
+
+        return $selected;
     }
 
     // Lo que el opositor ha escrito en la tarjeta ("por qué fallé")
@@ -704,6 +841,41 @@ class NoteTools
 
         // El aviso de tarjetas quitadas sobra: es justo lo que se pedía
         return is_string($saved) ? $saved : [...array_diff_key($saved, ['warning' => true]), 'integrated' => count($ids), 'pending_failures' => count($this->notes->failureCards($new))];
+    }
+
+    // Quita las tarjetas y los recuadros enlazados de las preguntas ya aprendidas
+    private function cleanLearned(array $args): array|string
+    {
+        $note = $this->load(['topic_id' => $args['topic_id'] ?? null]);
+        if (is_string($note)) {
+            return $note;
+        }
+        $doc     = $note['doc'];
+        $learned = array_keys(array_filter($this->notes->failureProgress($this->userId, $doc), static fn (array $p) => $p['learned']));
+
+        $cards = [];
+        $kept  = [];
+        foreach ($this->notes->failureCards($doc) as $card) {
+            $id = (int) ($card['attrs']['questionId'] ?? 0);
+            if (in_array($id, $learned, true)) {
+                $this->cardNote($card) === '' ? $cards[] = $id : $kept[] = $id;
+            }
+        }
+
+        $new      = $this->notes->removeLearnedCallouts($doc, $learned);
+        $callouts = $this->countType($doc, 'callout') - $this->countType($new, 'callout');
+        if ($cards !== []) {
+            $new = $this->notes->removeFailureCards($new, $cards);
+        }
+        $out = ['removed_cards' => count($cards), 'removed_callouts' => $callouts, 'kept_with_note' => $kept];
+        if ($cards === [] && $callouts === 0) {
+            return ['saved' => false, 'message' => 'No hay fallos aprendidos que quitar de estos apuntes.', ...$out];
+        }
+
+        $saved = $this->store($note, $new);
+
+        // El aviso de tarjetas quitadas sobra: es justo lo que se pedía
+        return is_string($saved) ? $saved : [...array_diff_key($saved, ['warning' => true]), ...$out];
     }
 
     // Texto sin formato, mayúsculas ni signos, para comprobar que una nota sigue estando

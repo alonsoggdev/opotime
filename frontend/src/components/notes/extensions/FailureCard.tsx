@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Node, mergeAttributes } from '@tiptap/core'
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
 import type { NodeViewProps } from '@tiptap/react'
+import { FailureBadge } from '../FailureBadge'
 
 export interface FailureOption {
   text: string
@@ -33,6 +34,7 @@ function FailureCardView({ node }: NodeViewProps) {
             {blank ? 'radio_button_unchecked' : 'cancel'}
           </span>
           <span>{blank ? 'Pregunta en blanco' : 'Pregunta fallada'}{date ? ` · ${date}` : ''}</span>
+          <FailureBadge questionIds={node.attrs.questionId ? [node.attrs.questionId] : []} />
           <button
             type="button"
             onClick={() => setCollapsed((v) => !v)}

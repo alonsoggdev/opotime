@@ -15,7 +15,9 @@ namespace App\Libraries\Notes;
 //
 //   <!-- opotime:toggleHeading 3 nivel=2 -->      título desplegable: 1.ª línea = título, resto = contenido
 //   <!-- opotime:details 4 -->                    desplegable: 1.ª línea = título, resto = contenido
-//   <!-- opotime:callout 5 icono=💡 -->           recuadro destacado: todo es contenido
+//   <!-- opotime:callout 5 icono=💡 -->           recuadro destacado: todo es contenido. Con preguntas=12,34
+//                                                 queda enlazado a esas preguntas falladas y se puede retirar
+//                                                 cuando estén aprendidas
 //   <!-- opotime:failureCard 6 -->                pregunta fallada: la cita inicial (>) es de solo lectura;
 //                                                 lo que va detrás son las notas editables del opositor
 //   <!-- opotime:block 7 tipo=table -->           bloque que solo se puede conservar o borrar
@@ -213,7 +215,8 @@ class NoteMarkdown
                     . "\n\n" . $this->blocks((array) ($this->child($children, 'detailsContent')['content'] ?? [])),
             ],
             'callout' => [
-                'icono=' . str_replace(' ', '', (string) ($node['attrs']['icon'] ?? '💡')),
+                'icono=' . str_replace(' ', '', (string) ($node['attrs']['icon'] ?? '💡'))
+                    . (! empty($node['attrs']['questionIds']) ? ' preguntas=' . implode(',', (array) $node['attrs']['questionIds']) : ''),
                 $this->blocks($children),
             ],
             default => ['', $this->quote($this->failureSummary($node)) . "\n\n" . $this->blocks($children)],
@@ -672,6 +675,14 @@ class NoteMarkdown
             return $original;
         }
 
+        // Preguntas falladas que explica un recuadro (sin indicarlas, conserva las que tenía)
+        $questionIds = $type === 'callout' && preg_match('/preguntas=([\d,]*)/', $head, $hm) === 1
+            ? array_values(array_unique(array_filter(array_map('intval', explode(',', $hm[1])))))
+            : (array) ($original['attrs']['questionIds'] ?? []);
+        if ($original !== null && $type === 'callout' && $questionIds !== (array) ($original['attrs']['questionIds'] ?? [])) {
+            $original['attrs']['questionIds'] = $questionIds;
+        }
+
         // Si el contenido no ha cambiado, el nodo original tal cual
         if ($original !== null && isset($this->rendered[$id])) {
             $lines = explode("\n", $this->rendered[$id]);
@@ -719,7 +730,11 @@ class NoteMarkdown
 
                 return [
                     'type'    => 'callout',
-                    'attrs'   => ['icon' => $attrs['icon'] ?? '💡', 'tone' => $attrs['tone'] ?? 'info'],
+                    'attrs'   => [
+                        'icon' => $attrs['icon'] ?? '💡',
+                        'tone' => $attrs['tone'] ?? 'info',
+                        ...($questionIds !== [] ? ['questionIds' => $questionIds] : []),
+                    ],
                     'content' => $this->parseBlocks($inner) ?: [['type' => 'paragraph']],
                 ];
 
