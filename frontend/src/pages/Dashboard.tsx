@@ -1159,6 +1159,7 @@ type StudyFlow =
   | { state: 'confirming'; topic: UserTopic }
   // La sesión de hoy completa en modo concentración
   | { state: 'focus'; date: string }
+  | { state: 'free' }
 
 export function Dashboard() {
   const { data: topicsData, isLoading: topicsLoading, isError: topicsError } = useTopics()
@@ -1283,12 +1284,13 @@ export function Dashboard() {
     if (pomodoroEnabled) void requestNotificationPermission()
 
     startSession(
-      { ...(flow.state === 'focus' ? { daily: true as const } : { topic_id: flow.topic.topic_id }), pomodoro_enabled: pomodoroEnabled },
+      { ...(flow.state === 'focus' ? { daily: true as const } : flow.state === 'free' ? { free: true as const } : { topic_id: flow.topic.topic_id }), pomodoro_enabled: pomodoroEnabled },
       {
         onSuccess: ({ session }) => {
           const base = { sessionId: session.id, startedAt: session.started_at, pomodoroEnabled, pomodoroOffset: 0 }
           setActiveSession(flow.state === 'focus'
             ? { ...base, daily: { date: flow.date, done: [] } }
+            : flow.state === 'free' ? { ...base, free: { topicId: null } }
             : { ...base, topicId: flow.topic.topic_id, topicTitle: flow.topic.title, topicNumber: flow.topic.topic_number })
           setStudyFlow({ state: 'idle' })
         },
@@ -1325,6 +1327,7 @@ export function Dashboard() {
               activeSession={activeSession}
               onStudy={handleStudy}
               onFocus={() => setStudyFlow({ state: 'focus', date: session.date })}
+              onFree={() => setStudyFlow({ state: 'free' })}
               onOpenAcademia={() => setShowAcademiaModal(true)}
               adminAction={isAdmin && (
                 <button
@@ -1364,6 +1367,10 @@ export function Dashboard() {
             eyebrow: 'Sesión de hoy',
             title: 'Repaso, tema y cierre, seguidos',
             description: 'El temporizador te acompaña por toda la app y te lleva a la siguiente tarea al acabar cada una. Puedes saltarte una tarea o terminar cuando quieras: el tiempo se guarda.',
+          } : studyFlow.state === 'free' ? {
+            eyebrow: 'Sesión libre',
+            title: 'Estudia lo que quieras',
+            description: 'Elige un tema desde el temporizador, ábrelo en tus apuntes y haz su test: su nota cuenta para tu progreso. Puedes cambiar de tema las veces que quieras y, al terminar, se guarda el tiempo.',
           } : {
             eyebrow: `Tema ${studyFlow.topic.topic_number}`,
             title: studyFlow.topic.title,

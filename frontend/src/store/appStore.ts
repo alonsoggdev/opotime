@@ -12,6 +12,7 @@ interface BaseSession {
 // Estudio de un tema suelto
 export interface TopicStudySession extends BaseSession {
   daily?: undefined
+  free?: undefined
   topicId: number
   topicTitle: string
   topicNumber: number
@@ -21,9 +22,17 @@ export interface TopicStudySession extends BaseSession {
 export interface DailyStudySession extends BaseSession {
   // done: tareas leídas o saltadas que el servidor no puede saber (ver focusStages)
   daily: { date: string; done: string[] }
+  free?: undefined
 }
 
-export type ActiveSession = TopicStudySession | DailyStudySession
+// Sesión libre, aparte de la de hoy: se estudia lo que se quiera
+export interface FreeStudySession extends BaseSession {
+  daily?: undefined
+  // topicId: el tema que se está estudiando, si se ha elegido
+  free: { topicId: number | null }
+}
+
+export type ActiveSession = TopicStudySession | DailyStudySession | FreeStudySession
 
 interface AppStore {
   activeSession: ActiveSession | null
@@ -32,6 +41,7 @@ interface AppStore {
   advancePomodoroOffset: (seconds: number) => void
   finishDailyStage: (key: string) => void
   reopenDailyStages: (keys: string[]) => void
+  setFreeTopic: (topicId: number | null) => void
 }
 
 export const useAppStore = create<AppStore>()(
@@ -57,6 +67,10 @@ export const useAppStore = create<AppStore>()(
           activeSession: activeSession?.daily
             ? { ...activeSession, daily: { ...activeSession.daily, done: activeSession.daily.done.filter((k) => !keys.includes(k)) } }
             : activeSession,
+        })),
+      setFreeTopic: (topicId) =>
+        set(({ activeSession }) => ({
+          activeSession: activeSession?.free ? { ...activeSession, free: { topicId } } : activeSession,
         })),
     }),
     // La demo no debe pisar la sesión de estudio de quien ya tiene cuenta
