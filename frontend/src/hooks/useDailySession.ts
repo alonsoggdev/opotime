@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createSessionTest, fetchDailySession, setSessionTopics } from '../services/dailySession'
+import { createFreeTest, createSessionTest, fetchDailySession, setSessionTopics } from '../services/dailySession'
 import type { DailySession } from '../services/dailySession'
 import { useAppStore } from '../store/appStore'
 import { sessionTopicIds } from '../utils/sessionTopics'
@@ -21,6 +21,14 @@ export function useCreateSessionTest() {
       void queryClient.invalidateQueries({ queryKey: ['study-plan'] })
       void queryClient.invalidateQueries({ queryKey: ['tests'] })
     },
+  })
+}
+
+export function useCreateFreeTest() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: createFreeTest,
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['tests'] }) },
   })
 }
 

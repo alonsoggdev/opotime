@@ -796,6 +796,12 @@ const ROUTES: Record<string, Handler | undefined> = {
     return { test_id: (open ?? createTest('daily', shuffled(reviewQuestions()))).test.id }
   },
   'POST /daily-session/topic-test': ({ body }) => ({ test_id: sessionTest([Number(body.topic_id)]) }),
+  'POST /daily-session/free-test': ({ body }) => {
+    const topics = (body.topic_ids as number[]).map(Number)
+    const perTopic = topics.length === 1 ? 20 : Math.min(10, Math.ceil(30 / topics.length))
+    const ids = topics.flatMap((id) => shuffled(questionsOf(id)).slice(0, perTopic).map((q) => q.id))
+    return { test_id: createTest('topics', shuffled(ids).slice(0, 30)).test.id }
+  },
   'POST /daily-session/closing-test': () => ({ test_id: sessionTest(dailySession().closing?.topic_ids ?? []) }),
 
   'GET /tests': ({ query }) => testPage(query),

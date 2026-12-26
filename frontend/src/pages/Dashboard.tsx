@@ -1290,7 +1290,7 @@ export function Dashboard() {
           const base = { sessionId: session.id, startedAt: session.started_at, pomodoroEnabled, pomodoroOffset: 0 }
           setActiveSession(flow.state === 'focus'
             ? { ...base, daily: { date: flow.date, done: [] } }
-            : flow.state === 'free' ? { ...base, free: { topicId: null } }
+            : flow.state === 'free' ? { ...base, free: { topicId: null, testId: null, final: false, studied: [] } }
             : { ...base, topicId: flow.topic.topic_id, topicTitle: flow.topic.title, topicNumber: flow.topic.topic_number })
           setStudyFlow({ state: 'idle' })
         },
@@ -1370,7 +1370,7 @@ export function Dashboard() {
           } : studyFlow.state === 'free' ? {
             eyebrow: 'Sesión libre',
             title: 'Estudia lo que quieras',
-            description: 'Elige un tema desde el temporizador, ábrelo en tus apuntes y haz su test: su nota cuenta para tu progreso. Puedes cambiar de tema las veces que quieras y, al terminar, se guarda el tiempo.',
+            description: 'Eliges un tema, se abren sus apuntes y, al acabarlo, haces un test de 20 preguntas. Después eliges el siguiente o terminas; si has estudiado varios, con un test final que los mezcla. Todo cuenta para tu progreso.',
           } : {
             eyebrow: `Tema ${studyFlow.topic.topic_number}`,
             title: studyFlow.topic.title,
