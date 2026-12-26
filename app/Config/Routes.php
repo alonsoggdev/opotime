@@ -118,6 +118,7 @@ $routes->group('api', static function ($routes) {
     $routes->put('daily-session/topics', 'Api\DailySessionController::topics', ['filter' => ['auth', 'access']]);
     $routes->post('daily-session/review-test', 'Api\DailySessionController::reviewTest', ['filter' => ['auth', 'access']]);
     $routes->post('daily-session/topic-test', 'Api\DailySessionController::topicTest', ['filter' => ['auth', 'access']]);
+    $routes->post('daily-session/free-test', 'Api\DailySessionController::freeTest', ['filter' => ['auth', 'access']]);
     $routes->post('daily-session/closing-test', 'Api\DailySessionController::closingTest', ['filter' => ['auth', 'access']]);
 
     // Repasos (con cálculo SM-2)

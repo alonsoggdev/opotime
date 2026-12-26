@@ -65,6 +65,11 @@ export function createSessionTest(target: SessionTestTarget): Promise<{ test_id:
     : apiFetch<{ test_id: number }>('/daily-session/topic-test', { method: 'POST', body: JSON.stringify({ topic_id: target.topicId }) })
 }
 
+// Sesión libre: test del tema estudiado (20 preguntas) o, con varios, el final (10 por tema, 30 como mucho)
+export function createFreeTest(topicIds: number[]): Promise<{ test_id: number }> {
+  return apiFetch<{ test_id: number }>('/daily-session/free-test', { method: 'POST', body: JSON.stringify({ topic_ids: topicIds }) })
+}
+
 // topicIds: la lista completa de temas de hoy, en orden. Devuelve la sesión ya cambiada.
 export function setSessionTopics(topicIds: number[]): Promise<DailySession> {
   return apiFetch<DailySession>('/daily-session/topics', { method: 'PUT', body: JSON.stringify({ topic_ids: topicIds }) })

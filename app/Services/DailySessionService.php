@@ -23,6 +23,13 @@ class DailySessionService
     // Preguntas del test de cada tema cuando hoy hay varios
     private const TOPIC_TEST_QUESTIONS = 10;
 
+    // Sesión libre: preguntas del test de cada tema y del final, que mezcla los estudiados a partes iguales
+    private const FREE_TOPIC_QUESTIONS = 20;
+
+    private const FREE_FINAL_PER_TOPIC = 10;
+
+    private const FREE_FINAL_MAX = 30;
+
     // Días del calendario cuyo test ya repasa los temas del propio día
     private const TOPIC_TEST_TYPES = ['repaso', 'simulacro_bloque', 'repaso_bloque'];
 
@@ -152,6 +159,24 @@ class DailySessionService
         }
 
         return $this->createTopicsTest($userId, $ctx['today'], [$topicId], $topic['test']['question_count']);
+    }
+
+    /**
+     * Test de la sesión libre: con un tema, el que se hace al terminar de estudiarlo; con varios, el final.
+     *
+     * @param list<int> $topicIds
+     */
+    public function createFreeTest(int $userId, array $topicIds): array|string
+    {
+        $pool = $this->questionPool($userId, array_values(array_unique(array_map('intval', $topicIds))));
+        if ($pool === []) {
+            return 'Esos temas no tienen preguntas en tu banco';
+        }
+        $perTopic = count($pool) === 1 ? self::FREE_TOPIC_QUESTIONS : self::FREE_FINAL_PER_TOPIC;
+        // Contando solo las que tiene cada tema, ninguno pasa de su tope para suplir a otro
+        $count = array_sum(array_map(static fn ($questions) => min($perTopic, count($questions)), $pool));
+
+        return $this->createTopicsTest($userId, $this->today(), array_keys($pool), min(self::FREE_FINAL_MAX, $count));
     }
 
     private function closingTest(int $userId, array $ctx): array|string

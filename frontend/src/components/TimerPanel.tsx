@@ -23,16 +23,18 @@ interface Props {
   busy: boolean
   error: Error | null
   onDiscard: () => void
+  // Hay algo que preguntar: empieza desplegado también en las pantallas de trabajo
+  asking?: boolean
   // Resto de botones, solo con el panel desplegado
   children?: ReactNode
 }
 
 // Panel flotante de una sesión con varias tareas: el reloj y lo que se está haciendo, plegable en una línea
-export function TimerPanel({ panelRef, clock, label, heading, headingDetail = '', title, action, busy, error, onDiscard, children }: Props) {
+export function TimerPanel({ panelRef, clock, label, heading, headingDetail = '', title, action, busy, error, onDiscard, asking = false, children }: Props) {
   const pathname = usePathname()
-  // Plegado elegido a mano: vale hasta cambiar de pantalla
-  const [folding, setFolding] = useState<{ path: string; compact: boolean } | null>(null)
-  const compact = folding?.path === pathname ? folding.compact : WORK_PATHS.includes(pathname)
+  // Plegado elegido a mano: vale hasta cambiar de pantalla o tener que preguntar algo
+  const [folding, setFolding] = useState<{ path: string; asking: boolean; compact: boolean } | null>(null)
+  const compact = folding?.path === pathname && folding.asking === asking ? folding.compact : !asking && WORK_PATHS.includes(pathname)
   const { elapsed, pomodoro, isBreak, banner, skipBreak } = clock
 
   const actionButton = action && (
@@ -71,7 +73,7 @@ export function TimerPanel({ panelRef, clock, label, heading, headingDetail = ''
               : actionButton}
             <button
               type="button"
-              onClick={() => setFolding({ path: pathname, compact: false })}
+              onClick={() => setFolding({ path: pathname, asking, compact: false })}
               aria-label="Desplegar el temporizador"
               className="shrink-0 flex text-on-surface-variant hover:text-on-surface"
             >
@@ -85,7 +87,7 @@ export function TimerPanel({ panelRef, clock, label, heading, headingDetail = ''
                 <p className="text-xs font-bold text-on-surface-variant mb-0.5">{heading}{headingDetail}</p>
                 <p className="text-sm font-semibold text-on-surface line-clamp-2">{title}</p>
               </div>
-              <button type="button" onClick={() => setFolding({ path: pathname, compact: true })} aria-label="Plegar el temporizador" className="flex text-on-surface-variant hover:text-on-surface">
+              <button type="button" onClick={() => setFolding({ path: pathname, asking, compact: true })} aria-label="Plegar el temporizador" className="flex text-on-surface-variant hover:text-on-surface">
                 <span className="material-symbols-outlined text-xl">expand_more</span>
               </button>
               <button type="button" onClick={onDiscard} aria-label="Descartar la sesión" title="Descartar la sesión" className="flex text-on-surface-variant hover:text-on-surface">

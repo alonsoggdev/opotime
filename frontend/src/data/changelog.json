@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.15",
+    "date": "Diciembre 2026",
+    "description": "La sesión libre ahora te guía: te pregunta qué tema vas a estudiar, abre sus apuntes y, cuando acabas, te hace un test de 20 preguntas. Después eliges el siguiente tema o terminas. Si has estudiado más de uno, antes de cerrar haces un test final con 10 preguntas de cada tema, hasta un máximo de 30 repartidas por igual."
+  },
+  {
     "version": "2.14",
     "date": "Diciembre 2026",
     "description": "¿Has acabado la sesión de hoy y quieres seguir? Ahora puedes empezar una sesión libre desde «Hoy»: elige los temas que quieras, abre sus apuntes y haz su test, con modo concentración (pomodoro) o cronómetro libre. Todo cuenta para tu progreso y tu tiempo de estudio, y la sesión de hoy sigue completa. También la tienes en los días de descanso."

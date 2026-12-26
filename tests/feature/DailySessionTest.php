@@ -414,6 +414,37 @@ final class DailySessionTest extends CIUnitTestCase
         $this->assertSame(30, array_sum(array_column($this->call_('get', 'study-sessions/activity')['days'], 'minutes')));
     }
 
+    public function testFreeSessionTests(): void
+    {
+        // Los temas 1 a 4 tienen 25 preguntas; el 5, 8; el 9, ninguna
+        $now = date('Y-m-d H:i:s');
+        foreach ([1, 2, 3, 4] as $n) {
+            for ($q = 8; $q < 25; $q++) {
+                $this->db->table('questions')->insert(['user_id' => $this->userId, 'statement' => "P{$q} T{$n}", 'topic_id' => $this->topicIds[$n], 'created_at' => $now, 'updated_at' => $now]);
+            }
+        }
+        $create = fn (array $numbers): array => $this->call_('post', 'daily-session/free-test', ['topic_ids' => array_map(fn ($n) => $this->topicIds[$n], $numbers)]);
+        // Preguntas de cada tema, de menos a más
+        $split = function (array $numbers) use ($create): array {
+            $rows = $this->db->table('test_attempt_answers taa')->select('q.topic_id, COUNT(*) AS n')->join('questions q', 'q.id = taa.question_id')
+                ->where('taa.test_attempt_id', $create($numbers)['test_id'])->groupBy('q.topic_id')->get()->getResultArray();
+            $counts = array_map('intval', array_column($rows, 'n'));
+            sort($counts);
+
+            return $counts;
+        };
+
+        $this->assertSame([20], $split([1]));
+        $this->assertSame([8], $split([5]));
+        $this->assertSame([10, 10], $split([1, 2]));
+        $this->assertSame([10, 10, 10], $split([1, 2, 3]));
+        $this->assertSame([7, 7, 8, 8], $split([1, 2, 3, 4]));
+        // Un tema con menos preguntas no hace que los demás pasen de 10
+        $this->assertSame([8, 10], $split([1, 5, 9]));
+        $this->assertArrayNotHasKey('test_id', $create([9]));
+        $this->assertArrayNotHasKey('test_id', $this->call_('post', 'daily-session/free-test', ['topic_ids' => 'x']));
+    }
+
     public function testFreeSessionKeepsTheCalendarDayDone(): void
     {
         $this->call_('post', 'study-plan', ['start_date' => date('Y-m-d')]);

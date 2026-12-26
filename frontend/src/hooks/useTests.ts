@@ -1,5 +1,5 @@
 import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { fetchTests, fetchAvailableQuestions, createTest, completeTest, deleteTest } from '../services/tests'
+import { fetchTest, fetchTests, fetchAvailableQuestions, createTest, completeTest, deleteTest } from '../services/tests'
 import type { AvailableTestsPayload, CompleteTestPayload, CreateTestPayload } from '../services/tests'
 import { QUESTIONS_KEY } from './useQuestions'
 import { TOPICS_KEY } from './useTopics'
@@ -13,6 +13,15 @@ export function useTests() {
     queryFn: ({ pageParam }) => fetchTests(pageParam),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.has_more ? last.page + 1 : undefined),
+  })
+}
+
+// Un test concreto (null: ninguno). Se recarga al corregirlo.
+export function useTest(id: number | null) {
+  return useQuery({
+    queryKey: [...TESTS_KEY, 'detail', id],
+    queryFn: () => fetchTest(id as number),
+    enabled: id !== null,
   })
 }
 

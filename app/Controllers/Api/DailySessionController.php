@@ -24,8 +24,8 @@ class DailySessionController extends BaseController
     // PUT /api/daily-session/topics — cambia los temas de hoy (topic_ids: la lista completa) y devuelve la sesión
     public function topics(): ResponseInterface
     {
-        $ids = $this->request->getJSON(true)['topic_ids'] ?? null;
-        if (! is_array($ids) || array_filter($ids, static fn ($id) => ! is_numeric($id)) !== []) {
+        $ids = $this->topicIds();
+        if ($ids === null) {
             return $this->fail('topic_ids debe ser una lista de temas');
         }
         $result = service('dailySession')->setTopics($this->userId(), $ids);
@@ -49,6 +49,21 @@ class DailySessionController extends BaseController
     public function topicTest(): ResponseInterface
     {
         return $this->created(service('dailySession')->createTopicTest($this->userId(), (int) ($this->request->getJSON(true)['topic_id'] ?? 0)));
+    }
+
+    // POST /api/daily-session/free-test — crea el test de un tema de la sesión libre o el final, con varios (topic_ids)
+    public function freeTest(): ResponseInterface
+    {
+        $ids = $this->topicIds();
+
+        return $ids === null ? $this->fail('topic_ids debe ser una lista de temas') : $this->created(service('dailySession')->createFreeTest($this->userId(), $ids));
+    }
+
+    private function topicIds(): ?array
+    {
+        $ids = $this->request->getJSON(true)['topic_ids'] ?? null;
+
+        return is_array($ids) && array_filter($ids, static fn ($id) => ! is_numeric($id)) === [] ? $ids : null;
     }
 
     private function created(array|string $result): ResponseInterface
