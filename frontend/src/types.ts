@@ -92,7 +92,7 @@ export interface TopicsResponse {
 export interface StudySession {
   id: number
   user_id: number
-  // null: la sesión de hoy completa
+  // null: la sesión de hoy completa o una sesión libre
   topic_id: number | null
   pomodoro_enabled: number
   started_at: string

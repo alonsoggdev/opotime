@@ -6,6 +6,7 @@ import { openTestInApp } from '../utils/practice'
 import { StudyTimer } from './StudyTimer'
 import { RatingModal } from './RatingModal'
 import { FocusTimer } from './FocusTimer'
+import { FreeTimer } from './FreeTimer'
 import { formatMinutes } from '../utils/examFormat'
 
 // Temporizador de estudio y valoración final. Vive en el layout, así sigue visible
@@ -36,6 +37,9 @@ export function StudySessionHost() {
 
   if (activeSession.daily) {
     return <FocusTimer key={activeSession.sessionId} session={activeSession} onEnd={(minutes) => { clearActiveSession(); setSavedMinutes(minutes) }} />
+  }
+  if (activeSession.free) {
+    return <FreeTimer key={activeSession.sessionId} session={activeSession} onEnd={(minutes) => { clearActiveSession(); setSavedMinutes(minutes) }} />
   }
   const { topicId, sessionId: currentId } = activeSession
   // Con preguntas, la nota sale de su test; solo se pone a mano si no las tiene

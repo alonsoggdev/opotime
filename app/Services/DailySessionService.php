@@ -220,7 +220,7 @@ class DailySessionService
                     return $result;
                 }
             } else {
-                $this->savePreference($userId, 'daily_new_topics', $ctx['today'], $new);
+                $this->savePreference($userId, 'daily_new_topics', $ctx['today'], $new, $ctx['fixed']);
             }
         }
         $this->savePreference($userId, 'daily_extra_topics', $ctx['today'], array_values(array_diff($ids, $new)));
@@ -228,9 +228,20 @@ class DailySessionService
         return $this->state($userId);
     }
 
-    private function savePreference(int $userId, string $key, string $today, array $ids): void
+    // Al empezar una sesión libre, los temas de hoy quedan fijados: lo que se estudie en ella cuenta para el progreso,
+    // pero no se suma a la sesión de hoy ni la vuelve a dejar pendiente. Con calendario ya los fija el propio día.
+    public function fixTopics(int $userId): void
     {
-        (new UserPreferenceModel())->upsert($userId, $key, (string) json_encode(['date' => $today, 'ids' => $ids]));
+        $ctx = $this->context($userId);
+        if ($ctx['day'] === null && ! $ctx['fixed']) {
+            $this->savePreference($userId, 'daily_new_topics', $ctx['today'], array_column($this->newTopics($userId, $ctx), 'topic_id'), true);
+        }
+    }
+
+    // $fixed: la lista está cerrada, sin sumarle los temas que se vean hoy por primera vez
+    private function savePreference(int $userId, string $key, string $today, array $ids, bool $fixed = false): void
+    {
+        (new UserPreferenceModel())->upsert($userId, $key, (string) json_encode(['date' => $today, 'ids' => $ids] + ($fixed ? ['fixed' => true] : [])));
     }
 
     // Resumen de lo que toca hoy, en frases cortas (email diario)
@@ -291,6 +302,8 @@ class DailySessionService
             'extra'          => $this->todayIds($prefs, 'daily_extra_topics', $today) ?? [],
             // Temas nuevos elegidos a mano, sin calendario (null: los propone la app)
             'chosen'         => $this->todayIds($prefs, 'daily_new_topics', $today),
+            // Hoy ha empezado una sesión libre (ver fixTopics)
+            'fixed'          => $this->isFixed($prefs, $today),
             'minutes'        => $minutes,
             'minutes_source' => $source,
             'question_counts' => $this->questionCounts($userId),
@@ -346,6 +359,13 @@ class DailySessionService
         $value = json_decode((string) ($prefs[$key] ?? ''), true);
 
         return is_array($value) && ($value['date'] ?? null) === $today ? array_map('intval', (array) ($value['ids'] ?? [])) : null;
+    }
+
+    private function isFixed(array $prefs, string $today): bool
+    {
+        $value = json_decode((string) ($prefs['daily_new_topics'] ?? ''), true);
+
+        return is_array($value) && ($value['date'] ?? null) === $today && ($value['fixed'] ?? false) === true;
     }
 
     private function questionCounts(int $userId): array
@@ -474,7 +494,7 @@ class DailySessionService
             }
         } else {
             // Los vistos hoy por primera vez siguen en la lista; los repasos descuentan del objetivo diario
-            $first   = array_filter($ctx['reviewed_today'], static fn ($r, $id) => $r['first'] && isset($ctx['topics'][$id]) && ! in_array($id, $ctx['extra'], true), ARRAY_FILTER_USE_BOTH);
+            $first   = $ctx['fixed'] ? [] : array_filter($ctx['reviewed_today'], static fn ($r, $id) => $r['first'] && isset($ctx['topics'][$id]) && ! in_array($id, $ctx['extra'], true), ARRAY_FILTER_USE_BOTH);
             $reviews = count(array_filter($ctx['reviewed_today'], static fn ($r) => ! $r['first'])) + count($ctx['due']);
             // Los elegidos a mano mantienen su orden aunque ya estén estudiados
             $chosen  = array_map(static fn () => true, array_diff_key($first, array_flip($ctx['chosen'] ?? [])));

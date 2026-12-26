@@ -5,6 +5,8 @@ export async function startSession(payload: { pomodoro_enabled: boolean } & (
   | { topic_id: number }
   // La sesión de hoy completa, sin tema
   | { daily: true }
+  // Sesión libre: lo que se estudie cuenta, pero no cambia la sesión de hoy
+  | { free: true }
 )): Promise<{ session: StudySession }> {
   return apiFetch<{ session: StudySession }>('/study-sessions', {
     method: 'POST',

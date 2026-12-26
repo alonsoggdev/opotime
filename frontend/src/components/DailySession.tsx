@@ -284,7 +284,7 @@ function ClosingStep({ session, current, onStart, isStarting }: { session: Sessi
 
 // ── Sesión ───────────────────────────────────────────────────────────────────
 
-export function DailySession({ session, topics, studyByBlocks, activeSession, onStudy, onFocus, onOpenAcademia, adminAction }: {
+export function DailySession({ session, topics, studyByBlocks, activeSession, onStudy, onFocus, onFree, onOpenAcademia, adminAction }: {
   session: Session
   topics: UserTopic[]
   studyByBlocks: boolean
@@ -292,6 +292,8 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
   onStudy: (topic: UserTopic) => void
   // Empieza la sesión entera en modo concentración
   onFocus: () => void
+  // Empieza una sesión libre, con la de hoy ya hecha
+  onFree: () => void
   onOpenAcademia: () => void
   adminAction?: ReactNode
 }) {
@@ -310,7 +312,8 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
   const stages = focusStages(session, focused && activeSession?.daily ? activeSession.daily.done : [])
   const stage = focused ? stages[0] : undefined
   const studyingTopicId = activeSession === null ? null
-    : activeSession.daily ? (stage?.kind === 'topic' ? stage.topic.topic_id : null) : activeSession.topicId
+    : activeSession.daily ? (stage?.kind === 'topic' ? stage.topic.topic_id : null)
+      : activeSession.free ? activeSession.free.topicId : activeSession.topicId
 
   const start = (target: SessionTestTarget, openId: number | null) => {
     if (openId !== null) openTestInApp(openId)
@@ -387,6 +390,17 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
         <p className="mb-4 rounded-xl bg-surface-container-low px-5 py-4 text-sm text-on-surface">
           {day.type === 'examen' ? 'Hoy es el examen. Mucha suerte.' : 'Hoy toca descansar. Si te apetece, puedes adelantar el repaso.'}
         </p>
+      )}
+      {(session.done || (session.rest && day?.type !== 'examen')) && (
+        <div className="mb-4 flex flex-col sm:flex-row sm:items-center gap-4 rounded-xl bg-secondary-container text-on-secondary-container px-5 py-4">
+          <span className="material-symbols-outlined text-2xl hidden sm:block">all_inclusive</span>
+          <p className="flex-1 text-sm">
+            <strong>Sesión libre.</strong> ¿Quieres seguir? Estudia los temas que elijas, con modo concentración si quieres. Cuenta para tu progreso y tu tiempo de estudio.
+          </p>
+          <button type="button" onClick={onFree} disabled={activeSession !== null} className={`${primaryButton} shrink-0 self-start sm:self-center`}>
+            {activeSession?.free ? 'En marcha' : 'Empezar sesión libre'}
+          </button>
+        </div>
       )}
       {(createTest.error ?? setTopics.error) && (
         <p className="mb-4 text-sm text-error bg-error/10 border border-error/20 rounded-xl px-4 py-3">{(createTest.error ?? setTopics.error)?.message}</p>

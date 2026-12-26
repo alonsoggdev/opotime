@@ -383,6 +383,52 @@ final class DailySessionTest extends CIUnitTestCase
         $this->assertSame(45, array_sum(array_column($this->call_('get', 'study-sessions/activity')['days'], 'minutes')));
     }
 
+    public function testFreeSessionCountsWithoutReopeningTheDailySession(): void
+    {
+        $this->preference('daily_topics_goal', '1');
+        $this->solve($this->call_('post', 'daily-session/closing-test')['test_id']);
+        $this->assertTrue($this->call_('get', 'daily-session')['done']);
+
+        $session = $this->call_('post', 'study-sessions', ['free' => true, 'pomodoro_enabled' => true])['session'];
+        $this->assertNull($session['topic_id']);
+        $this->assertSame(1, (int) $session['pomodoro_enabled']);
+
+        // Un tema nuevo con su test y otro con nota puesta a mano
+        $test = $this->call_('post', 'tests', ['mode' => 'topics', 'topic_ids' => [$this->topicIds[5]], 'category_ids' => [], 'include_untagged' => false, 'question_count' => 5])['test'];
+        $this->solve((int) $test['id']);
+        $this->call_('post', 'topic-reviews', ['topic_id' => $this->topicIds[9], 'performance_score' => 8]);
+
+        foreach ([5, 9] as $number) {
+            $row = $this->db->table('user_topics')->where('topic_id', $this->topicIds[$number])->get()->getRowArray();
+            $this->assertSame(1, (int) $row['study_count'], "Tema {$number}");
+        }
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame([1], array_column($state['new_topics'], 'number'));
+        $this->assertTrue($state['done']);
+
+        // Los temas de hoy se pueden seguir cambiando
+        $this->assertSame([1, 3], array_column($this->topics([1, 3])['new_topics'], 'number'));
+
+        $this->db->table('study_sessions')->where('id', $session['id'])->update(['started_at' => date('Y-m-d H:i:s', time() - 30 * 60)]);
+        $this->assertSame(30, (int) $this->call_('post', "study-sessions/{$session['id']}/end")['session']['duration_minutes']);
+        $this->assertSame(30, array_sum(array_column($this->call_('get', 'study-sessions/activity')['days'], 'minutes')));
+    }
+
+    public function testFreeSessionKeepsTheCalendarDayDone(): void
+    {
+        $this->call_('post', 'study-plan', ['start_date' => date('Y-m-d')]);
+        $this->call_('put', 'study-plan/days/' . date('Y-m-d'), ['type' => 'nuevo', 'topic_ids' => [$this->topicIds[1]]]);
+        $this->solve($this->call_('post', 'daily-session/closing-test')['test_id']);
+        $this->assertTrue($this->call_('get', 'daily-session')['done']);
+
+        $this->call_('post', 'study-sessions', ['free' => true]);
+        $this->call_('post', 'topic-reviews', ['topic_id' => $this->topicIds[2], 'performance_score' => 8]);
+
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame([1], array_column($state['new_topics'], 'number'));
+        $this->assertTrue($state['done']);
+    }
+
     public function testDigestSummaryMatchesTheSession(): void
     {
         $this->study(5, 2);

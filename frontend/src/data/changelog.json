@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.14",
+    "date": "Diciembre 2026",
+    "description": "¿Has acabado la sesión de hoy y quieres seguir? Ahora puedes empezar una sesión libre desde «Hoy»: elige los temas que quieras, abre sus apuntes y haz su test, con modo concentración (pomodoro) o cronómetro libre. Todo cuenta para tu progreso y tu tiempo de estudio, y la sesión de hoy sigue completa. También la tienes en los días de descanso."
+  },
+  {
     "version": "2.13",
     "date": "Diciembre 2026",
     "description": "Tus apuntes se limpian de los fallos que vas superando: los avisos y tarjetas que vienen de una pregunta fallada muestran cuántos repasos llevas acertados y, cuando la aciertas en todos (a los 1, 3, 7 y 21 días), aparecen como «Superado» y los quitas con un clic. Si te arrepientes, deshaz el cambio. Tu Claude o ChatGPT conectado puede consultar todos tus fallos, explicártelos y quitar los superados. Los avisos que ya tenías se marcan cuando tu asistente los enlaza con sus preguntas."
