@@ -179,6 +179,7 @@ class StudyPlanGenerator
             if (isset($fixed[$date])) {
                 $f = $fixed[$date];
                 if ($f['type'] === 'nuevo') {
+                    $buffer = array_values(array_diff($buffer, $f['review_ids'] ?? []));
                     array_push($buffer, ...$f['topic_ids']);
                 } elseif (in_array($f['type'], self::REVIEW_TYPES, true)) {
                     $buffer = [];

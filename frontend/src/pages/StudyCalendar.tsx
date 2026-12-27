@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useTopics } from '../hooks/useTopics'
 import { navigate } from '../navigation'
 import {
   useAddPlanException,
@@ -258,6 +259,8 @@ function DayPanel({ day, today, examDate, onClose }: { day: PlanDay; today: stri
   const [note, setNote] = useState(day.note ?? '')
   const [editing, setEditing] = useState(false)
   const [moveTo, setMoveTo] = useState('')
+  const [addId, setAddId] = useState('')
+  const { data: topicsData } = useTopics()
   const style = DAY_TYPE_STYLE[day.type]
   const isPast = day.date < today
   const isRest = day.type === 'descanso' || day.type === 'festivo'
@@ -273,6 +276,9 @@ function DayPanel({ day, today, examDate, onClose }: { day: PlanDay; today: stri
   }
 
   const newTopics = day.topics.filter((t) => t.role === 'nuevo')
+  // Un día puede tener temas nuevos y de repaso
+  const mixed = newTopics.length > 0 && newTopics.length < day.topics.length
+  const takesTopics = day.type === 'nuevo' || day.type === 'repaso' || day.type === 'repaso_bloque'
 
   return (
     <div className="bg-surface-container-lowest border border-outline-variant/40 rounded-2xl p-5 space-y-5">
@@ -318,8 +324,16 @@ function DayPanel({ day, today, examDate, onClose }: { day: PlanDay; today: stri
                 </span>
                 <span className="flex-1">
                   <span className="font-semibold text-on-surface">T{t.number}. {t.title}</span>
-                  {t.block && <span className="block text-xs text-on-surface-variant">{t.block}</span>}
+                  {(mixed || t.block) && (
+                    <span className="block text-xs text-on-surface-variant">{[mixed ? (t.role === 'nuevo' ? 'Nuevo' : 'Repaso') : null, t.block].filter(Boolean).join(' · ')}</span>
+                  )}
                 </span>
+                {editing && takesTopics && (
+                  <button type="button" onClick={() => change({ remove_topic_ids: [t.topic_id] })} disabled={update.isPending}
+                    aria-label={`Quitar el tema ${t.number} de este día`} title="Quitar de este día" className="flex p-1 text-on-surface-variant hover:text-on-surface disabled:opacity-50">
+                    <span className="material-symbols-outlined text-base">close</span>
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -418,6 +432,25 @@ function DayPanel({ day, today, examDate, onClose }: { day: PlanDay; today: stri
                   {TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </div>
+              {takesTopics && (
+                <div>
+                  <label className={labelClass} htmlFor="day-add-topic">Añadir un tema</label>
+                  <select id="day-add-topic" value={addId} onChange={(e) => setAddId(e.target.value)} className={inputClass} disabled={update.isPending}>
+                    <option value="">Elegir tema…</option>
+                    {(topicsData?.topics ?? []).map((t) => <option key={t.topic_id} value={t.topic_id}>{t.topic_number}. {t.title}</option>)}
+                  </select>
+                  <div className="flex gap-2 mt-2">
+                    {([['add_new_topic_ids', 'Como nuevo'], ['add_review_topic_ids', 'Como repaso']] as const).map(([key, label]) => (
+                      <button key={key} type="button" disabled={!addId || update.isPending}
+                        onClick={() => { change({ [key]: [Number(addId)] }); setAddId('') }}
+                        className="flex-1 py-2 rounded-xl text-sm font-semibold bg-primary text-on-primary disabled:opacity-50">
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mt-1.5 text-xs text-on-surface-variant">Un día puede tener temas nuevos y de repaso. Si el tema ya está, cambia de uno a otro.</p>
+                </div>
+              )}
               {newTopics.length > 0 && (
                 <div>
                   <label className={labelClass}>Mover {newTopics.length === 1 ? 'el tema' : 'los temas'} a otro día</label>

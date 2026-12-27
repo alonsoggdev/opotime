@@ -322,7 +322,9 @@ class McpServer
                 'name'        => 'update_calendar_day',
                 'title'       => 'Cambiar un día del calendario',
                 'description' => 'Cambia un día del calendario. status marca el día como hecho (done), pendiente, saltado '
-                    . '(skipped) o vuelve al estado automático (auto). Los cambios de contenido (type, add_topic_ids, '
+                    . '(skipped) o vuelve al estado automático (auto). Un mismo día puede tener temas nuevos y temas de repaso: añade cada '
+                    . 'uno con add_new_topic_ids o add_review_topic_ids, sin cambiar type (cambiarlo quita los temas del otro tipo); si el tema ya '
+                    . 'está en el día, cambia de nuevo a repaso o al revés. Los cambios de contenido (type, add_topic_ids, add_new_topic_ids, add_review_topic_ids, '
                     . 'remove_topic_ids, move_topic_ids con move_to, question_count) dejan el día fijo y el resto del plan se '
                     . 'reorganiza alrededor; reset lo devuelve al plan automático. Los días pasados solo admiten status, '
                     . 'checklist y note.',
@@ -332,7 +334,9 @@ class McpServer
                         'date'             => $date,
                         'status'           => ['type' => 'string', 'enum' => ['done', 'pending', 'skipped', 'auto']],
                         'type'             => ['type' => 'string', 'enum' => $types, 'description' => 'Nuevo tipo de día'],
-                        'add_topic_ids'    => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 10, 'description' => 'Temas que añadir (topic_id de list_topics)'],
+                        'add_topic_ids'    => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 10, 'description' => 'Temas que añadir (topic_id de list_topics). Los ya vistos otro día entran como repaso; los que no, según el tipo del día'],
+                        'add_new_topic_ids'    => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 10, 'description' => 'Temas que añadir para estudiarlos como nuevos'],
+                        'add_review_topic_ids' => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 10, 'description' => 'Temas que añadir para repasarlos'],
                         'remove_topic_ids' => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 10],
                         'move_topic_ids'   => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 10, 'description' => 'Temas que pasar a move_to (por defecto, todos los nuevos del día)'],
                         'move_to'          => [...$date, 'description' => 'Día al que mover los temas (YYYY-MM-DD)'],

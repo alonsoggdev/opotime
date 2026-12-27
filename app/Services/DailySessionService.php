@@ -12,6 +12,7 @@ use App\Models\UserTopicModel;
 //   1. Repaso mixto: un test con los temas que tocan, los más atrasados primero.
 //   2. Lo del día: los temas (o el test que toque en el calendario). Si hay varios, cada uno acaba con su test.
 //      En los repasos (semanal y de bloque), cada tema se relee y tiene su test, y al final va el del día, que los mezcla.
+//      Un día puede tener temas nuevos y de repaso: entonces los mezcla todos el test de cierre.
 //   3. Cierre: test de todos los temas de hoy y revisión de los fallos.
 // La nota de cada tema sale de sus tests; solo se la pone el opositor si no hay preguntas suficientes.
 // La usan la pantalla Hoy, el email diario y el servidor MCP.
@@ -69,7 +70,7 @@ class DailySessionService
 
         $reviewMinutes  = $status === 'none' ? 0 : DailyReview::minutes($open !== null ? (int) $open['question_count'] : $questions);
         $closingMinutes = $closing === null ? 0 : DailyReview::minutes($closing['question_count']);
-        $dayTestMinutes = $reviewTopics === [] ? 0 : DailyReview::minutes((int) ($ctx['day']['question_count'] ?? 0));
+        $dayTestMinutes = $reviewTopics === [] || $ctx['day']['type'] === 'nuevo' ? 0 : DailyReview::minutes((int) ($ctx['day']['question_count'] ?? 0));
 
         return [
             'date'          => $today,
@@ -163,7 +164,7 @@ class DailySessionService
         }
         if ($topic['test'] === null) {
             // En un día de repaso, el único tema con preguntas tiene ya el test del día
-            return in_array($topicId, array_column($today['review'], 'topic_id'), true)
+            return $ctx['day'] !== null && $ctx['day']['type'] !== 'nuevo' && in_array($topicId, array_column($today['review'], 'topic_id'), true)
                 ? service('studyPlan')->createDayTest($userId, $ctx['today'])
                 : $this->closingTest($userId, $ctx);
         }
@@ -215,7 +216,8 @@ class DailySessionService
         $new     = $this->newTopics($userId, $ctx);
         $review  = $this->reviewTopics($userId, $ctx);
         $extra   = $this->extraTopics($userId, $ctx, [...$new, ...$review]);
-        $closing = $this->closing($ctx, $new, $extra);
+        // En un día con temas nuevos y de repaso, el cierre los mezcla todos; en uno solo de repaso, eso lo hace el test del día
+        $closing = $this->closing($ctx, [...$new, ...(($ctx['day']['type'] ?? null) === 'nuevo' ? $review : [])], $extra);
         $several = count($closing['topic_ids'] ?? []) > 1;
 
         return ['new' => $this->withTests($ctx, $new, $several), 'review' => $review, 'extra' => $this->withTests($ctx, $extra, $several), 'closing' => $closing];
@@ -240,12 +242,15 @@ class DailySessionService
             return 'Hay temas que no están en tu temario';
         }
         $current = $this->newTopics($userId, $ctx);
-        $studied = array_filter([...$current, ...$this->extraTopics($userId, $ctx, $current)], static fn ($t) => $t['studied']);
+        $studied = array_filter([...$current, ...$this->extraTopics($userId, $ctx, [...$current, ...$this->reviewTopics($userId, $ctx)])], static fn ($t) => $t['studied']);
         $ids     = array_values(array_unique([...array_column($studied, 'topic_id'), ...$ids]));
 
         $currentIds = array_column($current, 'topic_id');
         $day        = $ctx['day'];
-        $new        = $day !== null && $day['type'] !== 'nuevo' ? [] : array_values(array_filter(
+        $reviews    = $day === null ? [] : array_filter($day['topics'], static fn ($t) => $t['role'] === 'repaso');
+        // A un día de repaso de unos temas también se le pueden sumar temas nuevos
+        $takesNew   = $day === null || $day['type'] === 'nuevo' || (in_array($day['type'], StudyPlanService::TOPIC_REVIEW_TYPES, true) && $reviews !== []);
+        $new        = ! $takesNew ? [] : array_values(array_filter(
             $ids,
             static fn ($id) => in_array($id, $currentIds, true)
                 || ($ctx['topics'][$id]['status'] === 'not_started' && empty($ctx['topics'][$id]['last_studied_at'])),
@@ -254,7 +259,7 @@ class DailySessionService
         if ($new !== $currentIds) {
             if ($day !== null) {
                 // Sin temas, el día queda saltado: si no, el calendario lo volvería a llenar
-                $result = service('studyPlan')->updateDay($userId, $ctx['today'], ['topic_ids' => $new, 'status' => $new === [] ? 'skipped' : 'auto']);
+                $result = service('studyPlan')->updateDay($userId, $ctx['today'], ['new_topic_ids' => $new, 'status' => $new === [] && $reviews === [] ? 'skipped' : 'auto']);
                 if (is_string($result)) {
                     return $result;
                 }
@@ -305,6 +310,12 @@ class DailySessionService
             }
         }
         $day = $state['calendar'];
+        // En los días solo de repaso ya sale el propio día
+        foreach ($day !== null && $day['type'] === 'nuevo' ? $state['review_topics'] : [] as $t) {
+            if (! $t['studied']) {
+                $items[] = 'Repasar ' . $label($t);
+            }
+        }
         if ($day !== null && ! $state['rest'] && $day['type'] !== 'nuevo' && $day['status'] !== 'done') {
             $items[] = $day['label'] . ($day['question_count'] ? ' (' . $day['question_count'] . ' preguntas)' : '');
         }
@@ -464,7 +475,8 @@ class DailySessionService
             $type === 'examen' => 0,
             $weekly !== []     => DailyReview::reviewDayBudget(
                 $ctx['minutes'],
-                $dayTest + array_sum(array_map(static fn ($t) => $t['test']['question_count'] ?? 0, $weekly)),
+                ($dayTest ?? (int) $day['question_count'] + self::TOPIC_TEST_QUESTIONS * count(array_filter($day['topics'], static fn ($t) => $t['role'] === 'nuevo')))
+                    + array_sum(array_map(static fn ($t) => $t['test']['question_count'] ?? 0, $weekly)),
             ),
             default            => DailyReview::budget($ctx['minutes'], $dayTest, count($topics)),
         };
@@ -577,20 +589,24 @@ class DailySessionService
         return array_values(array_diff(array_keys($unseen), $ctx['extra']));
     }
 
-    // Temas del repaso semanal o de bloque de hoy, cada uno con su test si hay varios con preguntas. El test del día,
+    // Temas de repaso de hoy (el semanal, el de bloque o los que acompañan a temas nuevos), cada uno con su test si hay varios con preguntas. El test del día,
     // que los mezcla, no los da por repasados: antes hay que releerlos y hacer el suyo.
     private function reviewTopics(int $userId, array $ctx): array
     {
         $day = $ctx['day'];
-        if ($day === null || ! in_array($day['type'], StudyPlanService::TOPIC_REVIEW_TYPES, true)) {
+        if ($day === null || ! in_array($day['type'], ['nuevo', ...StudyPlanService::TOPIC_REVIEW_TYPES], true)) {
             return [];
         }
         // Día marcado a mano como hecho o saltado: no queda nada que pedir
         if ($day['status_source'] === 'manual' && in_array($day['status'], ['done', 'skipped'], true)) {
             return [];
         }
-        $ids     = array_values(array_filter(array_column($day['topics'], 'topic_id'), static fn ($id) => isset($ctx['topics'][$id])));
-        $several = count(array_filter($ids, fn ($id) => $this->hasEnoughQuestions($ctx, $id))) > 1;
+        $inScope = array_filter($day['topics'], static fn ($t) => isset($ctx['topics'][$t['topic_id']]));
+        $ids     = array_column(array_filter($inScope, static fn ($t) => $t['role'] === 'repaso'), 'topic_id');
+        if ($ids === []) {
+            return [];
+        }
+        $several = count(array_filter(array_column($inScope, 'topic_id'), fn ($id) => $this->hasEnoughQuestions($ctx, $id))) > 1;
         $count   = count($ids) > self::REVIEW_LONG_TESTS_MAX_TOPICS ? self::REVIEW_SHORT_TEST_QUESTIONS : self::TOPIC_TEST_QUESTIONS;
         $notes   = $this->withNotes($userId, $ids);
         $result  = [];
