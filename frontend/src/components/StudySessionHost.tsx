@@ -44,7 +44,7 @@ export function StudySessionHost() {
   const { topicId, sessionId: currentId } = activeSession
   // Con preguntas, la nota sale de su test; solo se pone a mano si no las tiene
   const hasTest = today !== undefined
-    && [...today.new_topics, ...today.extra_topics].some((t) => t.topic_id === Number(topicId) && !t.self_rated)
+    && [...today.new_topics, ...today.review_topics, ...today.extra_topics].some((t) => t.topic_id === Number(topicId) && !t.self_rated)
 
   function handleFinish() {
     if (!hasTest) {

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useExams } from '../hooks/useExams'
 import { useTopics } from '../hooks/useTopics'
 import { useQuestions, useUpdateQuestion } from '../hooks/useQuestions'
+import { useAppStore } from '../store/appStore'
+import { useTestResultStore } from '../store/testResultStore'
 import { useTests, useAvailableQuestions, useCreateTest, useCompleteTest, useDeleteTest } from '../hooks/useTests'
 import { useSendFailuresToNotes } from '../hooks/useNotes'
 import { fetchTest } from '../services/tests'
@@ -915,6 +917,7 @@ function QuestionReview({ q, n, topics, inNotes, onSent }: {
 }
 
 function ResultsStep({ detail, topics, onBack }: { detail: TestDetail; topics: UserTopic[]; onBack: () => void }) {
+  const setSlot = useTestResultStore((s) => s.setSlot)
   const [onlyFailed, setOnlyFailed] = useState(false)
   // Preguntas que ya están en los apuntes (las que venían marcadas + las enviadas desde esta pantalla)
   const [inNotes, setInNotes] = useState<Set<number>>(() => new Set(detail.questions.filter((q) => q.in_notes).map((q) => Number(q.question_id))))
@@ -984,6 +987,9 @@ function ResultsStep({ detail, topics, onBack }: { detail: TestDetail; topics: U
         )}
         <p className="text-xs text-on-surface-variant">{t.question_count} preguntas · {penaltyLabel(t.penalty)}</p>
       </div>
+
+      {/* Con una sesión libre en marcha: pasar a otro tema o terminar */}
+      <div ref={setSlot} className="empty:hidden" />
 
       {/* Oppy: en qué has fallado y qué repasar */}
       <OppyTestCard testId={Number(t.id)} />
@@ -1260,7 +1266,17 @@ export function Tests() {
     return () => window.removeEventListener('popstate', handler)
   }, [])
 
-  const finish = useCallback((detail: TestDetail) => setView({ state: 'results', detail }), [])
+  const finish = useCallback((detail: TestDetail) => {
+    // En una sesión libre también vale un test del tema hecho por libre, no solo el que propone el temporizador
+    const { activeSession, updateFree } = useAppStore.getState()
+    const topicId = activeSession?.free?.topicId ?? null
+    if (topicId !== null && detail.questions.length > 0 && detail.questions.every((q) => Number(q.topic_id) === topicId)) {
+      updateFree({ testId: Number(detail.test.id), final: false })
+    }
+    setView({ state: 'results', detail })
+    // Se corrige desde el final del test: el resultado está arriba
+    window.scrollTo(0, 0)
+  }, [])
 
   async function openTest(test: TestAttempt) {
     setOpening(true)

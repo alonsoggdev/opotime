@@ -512,6 +512,7 @@ function dailySession(): DailySession {
     },
     manual_reviews: [],
     new_topics: topics.filter((t) => !seenBefore(t.topic_id)),
+    review_topics: [],
     extra_topics: topics.filter((t) => seenBefore(t.topic_id)),
     closing,
     mistakes: { count: mistakes.reduce((s, t) => s + t.count, 0), tests: mistakes },

@@ -1,4 +1,4 @@
-import type { DailySession, SessionTopic } from '../services/dailySession'
+import type { DailySession, SessionTopic, StudyTopic } from '../services/dailySession'
 
 // Tareas de la sesión de hoy en el orden en que las guía el modo concentración. Se deducen del estado que
 // calcula el servidor, así que avanza solo al corregir un test o puntuar un tema.
@@ -39,18 +39,12 @@ export function focusStages(session: DailySession, done: string[]): FocusStage[]
     if (!t.studied) stages.push(topicStage(1, t, null))
   }
 
-  if (day !== null && !session.rest && day.type !== 'nuevo' && day.status !== 'done' && day.status !== 'skipped') {
-    if (day.type === 'caso_practico') {
-      stages.push({ key: 'day', step: 2, kind: 'practice', title: day.label, minutes: minutes.new_topics })
-    } else if (day.test) {
-      stages.push({ key: 'day', step: 2, kind: 'day_test', title: day.label, minutes: null, openTestId: day.test.test_attempt_id })
-    }
-  }
   const fresh = session.new_topics.filter((t) => !t.studied)
-  const perTopic = minutes.new_topics === null || fresh.length === 0 ? null : Math.round(minutes.new_topics / fresh.length)
-  for (const t of [...session.new_topics, ...session.extra_topics]) {
+  const readers = session.review_topics.length > 0 ? session.review_topics.length : fresh.length
+  const perTopic = minutes.new_topics === null || readers === 0 ? null : Math.round(minutes.new_topics / readers)
+  const pushTopic = (t: StudyTopic, reading: number | null) => {
     // Con su test ya empezado, está leído
-    if (!t.studied && t.test?.status !== 'in_progress') stages.push(topicStage(2, t, fresh.includes(t) ? perTopic : null))
+    if (!t.studied && t.test?.status !== 'in_progress') stages.push(topicStage(2, t, reading))
     if (t.test !== null && t.test.status !== 'done') {
       stages.push({
         key: `test-${t.topic_id}`, step: 2, kind: 'topic_test', title: `Test del tema ${t.number}: ${t.title}`,
@@ -58,6 +52,17 @@ export function focusStages(session: DailySession, done: string[]): FocusStage[]
       })
     }
   }
+  // Repaso semanal o de bloque: apuntes y test de cada tema, y después el que los mezcla
+  for (const t of session.review_topics) pushTopic(t, perTopic)
+
+  if (day !== null && !session.rest && day.type !== 'nuevo' && day.status !== 'done' && day.status !== 'skipped') {
+    if (day.type === 'caso_practico') {
+      stages.push({ key: 'day', step: 2, kind: 'practice', title: day.label, minutes: minutes.new_topics })
+    } else if (day.test) {
+      stages.push({ key: 'day', step: 2, kind: 'day_test', title: session.review_topics.length > 1 ? `${day.label}: test de todos los temas` : day.label, minutes: null, openTestId: day.test.test_attempt_id })
+    }
+  }
+  for (const t of [...session.new_topics, ...session.extra_topics]) pushTopic(t, fresh.includes(t) ? perTopic : null)
 
   if (closing !== null && closing.status !== 'done') {
     stages.push({ key: 'closing', step: 3, kind: 'closing', title: 'Test de cierre', minutes: minutes.closing, openTestId: closing.open_test_id })
@@ -95,7 +100,7 @@ export function isBlockDone(session: DailySession, block: string, done: string[]
   if (block === 'review') return session.review.status === 'done'
   if (block === 'closing') return session.closing?.status === 'done'
   if (block === 'day') return session.calendar?.status === 'done'
-  const topic = [...session.new_topics, ...session.extra_topics].find((t) => block === `topic-${t.topic_id}`)
+  const topic = [...session.new_topics, ...session.review_topics, ...session.extra_topics].find((t) => block === `topic-${t.topic_id}`)
   if (topic) return (topic.studied || done.includes(block)) && (topic.test === null || topic.test.status === 'done')
   return session.manual_reviews.some((t) => block === `topic-${t.topic_id}`)
 }

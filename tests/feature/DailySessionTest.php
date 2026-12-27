@@ -326,6 +326,86 @@ final class DailySessionTest extends CIUnitTestCase
         $this->assertTrue(array_column($state['calendar']['checklist'], 'done', 'key')['test']);
     }
 
+    // Hoy es día de repaso de estos temas en el calendario
+    private function reviewDay(array $numbers, int $questions = 10): void
+    {
+        $this->call_('post', 'study-plan', ['start_date' => date('Y-m-d')]);
+        $this->call_('put', 'study-plan/days/' . date('Y-m-d'), [
+            'type' => 'repaso', 'topic_ids' => array_map(fn ($n) => $this->topicIds[$n], $numbers), 'question_count' => $questions,
+        ]);
+    }
+
+    public function testReviewDayGoesTopicByTopicBeforeItsFinalTest(): void
+    {
+        foreach ([1, 2, 9] as $n) {
+            $this->study($n, 1, 5);
+        }
+        $this->reviewDay([1, 2, 9]);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame([1, 2, 9], array_column($state['review_topics'], 'number'));
+        $this->assertSame([8, 8, null], array_map(static fn ($t) => $t['test']['question_count'] ?? null, $state['review_topics']));
+        // Se repasan en el paso 2, no en el mixto ni a mano
+        $this->assertSame([[], [], null], [$state['review']['topics'], $state['manual_reviews'], $state['closing']]);
+
+        // El test de un tema no completa el día
+        $this->solve($this->topicTest(1)['test_id']);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame([true, false, false], array_column($state['review_topics'], 'studied'));
+        $this->assertSame('pending', $state['calendar']['status']);
+
+        // El test final completa el día en el calendario, pero no sustituye al de cada tema
+        $final = $this->call_('post', 'study-plan/days/' . date('Y-m-d') . '/test');
+        $this->assertSame(10, $final['question_count']);
+        $this->assertSame($final['test_id'], $this->call_('post', 'study-plan/days/' . date('Y-m-d') . '/test')['test_id']);
+        $this->solve($final['test_id']);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame('done', $state['calendar']['status']);
+        $this->assertSame(['done', 'pending'], array_column(array_filter(array_column($state['review_topics'], 'test')), 'status'));
+        $this->assertFalse($state['done']);
+
+        $this->solve($this->topicTest(2)['test_id']);
+        $this->call_('post', 'topic-reviews', ['topic_id' => $this->topicIds[9], 'performance_score' => 8]);
+        $this->assertTrue($this->call_('get', 'daily-session')['done']);
+    }
+
+    public function testReviewDayLeavesTimeToRead(): void
+    {
+        foreach (range(1, 6) as $n) {
+            $this->study($n, 1, 5);
+        }
+        $this->preference('study_minutes', json_encode(array_fill_keys(range(1, 7), 120)));
+        $this->reviewDay([1, 2, 3]);
+        $state = $this->call_('get', 'daily-session');
+        // 34 preguntas del día = 41 min; de los 79 restantes, 18 de repaso mixto y el resto para los apuntes
+        $this->assertSame(15, $state['review']['question_count']);
+        $this->assertGreaterThanOrEqual(55, $state['minutes']['new_topics']);
+
+        // Con muchos temas, el test de cada uno es más corto
+        $this->call_('put', 'study-plan/days/' . date('Y-m-d'), ['topic_ids' => array_map(fn ($n) => $this->topicIds[$n], range(1, 6))]);
+        $this->assertSame(array_fill(0, 6, 5), array_column(array_column($this->call_('get', 'daily-session')['review_topics'], 'test'), 'question_count'));
+    }
+
+    public function testReviewDayWithOneTopicOnlyHasItsDayTest(): void
+    {
+        $this->study(1, 1, 5);
+        $this->reviewDay([1], 8);
+        $this->assertNull($this->call_('get', 'daily-session')['review_topics'][0]['test']);
+        $test = $this->topicTest(1);
+        $this->assertSame($test['test_id'], $this->call_('post', 'study-plan/days/' . date('Y-m-d') . '/test')['test_id']);
+        $this->solve($test['test_id']);
+        $this->assertTrue($this->call_('get', 'daily-session')['done']);
+    }
+
+    public function testReviewDayDoneByHandAsksForNothingElse(): void
+    {
+        $this->study(1, 1, 5);
+        $this->study(2, 1, 5);
+        $this->reviewDay([1, 2]);
+        $this->call_('put', 'study-plan/days/' . date('Y-m-d'), ['status' => 'done']);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame([[], true], [$state['review_topics'], $state['done']]);
+    }
+
     public function testSingleTopicOnlyHasTheClosingTest(): void
     {
         $this->topics([4]);

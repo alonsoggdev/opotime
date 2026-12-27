@@ -31,6 +31,7 @@ export interface DailySession {
     source: 'today' | 'weekday' | null
     review: number
     closing: number
+    // Para leer: temas nuevos o los apuntes de los que se repasan hoy
     new_topics: number | null
   }
   // Repaso mixto. question_count y topics son los del test en curso o del siguiente que se crearía
@@ -46,6 +47,8 @@ export interface DailySession {
   // Temas que tocan y no tienen preguntas: se repasan leyendo y se puntúan a mano
   manual_reviews: (SessionTopic & { studied: boolean })[]
   new_topics: StudyTopic[]
+  // Temas del repaso semanal o de bloque: apuntes y test de cada uno, antes del test del día que los mezcla
+  review_topics: StudyTopic[]
   extra_topics: StudyTopic[]
   closing: { status: 'pending' | 'in_progress' | 'done'; question_count: number; open_test_id: number | null; topic_ids: number[] } | null
   mistakes: { count: number; tests: { test_id: number; mode: TestMode; count: number; topic_number: number | null }[] }

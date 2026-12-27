@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.16",
+    "date": "Diciembre 2026",
+    "description": "Los días de repaso semanal y de bloque ahora van tema a tema: relees sus apuntes con calma, haces su test y pasas al siguiente. Cuando los tienes todos, un test final los mezcla. El repaso mixto de esos días es más corto para dejarte tiempo de lectura. Además, en la sesión libre, al corregir un test ves en la misma página los botones para pasar a otro tema o terminar."
+  },
+  {
     "version": "2.15",
     "date": "Diciembre 2026",
     "description": "La sesión libre ahora te guía: te pregunta qué tema vas a estudiar, abre sus apuntes y, cuando acabas, te hace un test de 20 preguntas. Después eliges el siguiente tema o terminas. Si has estudiado más de uno, antes de cerrar haces un test final con 10 preguntas de cada tema, hasta un máximo de 30 repartidas por igual."
