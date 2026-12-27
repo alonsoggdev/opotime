@@ -88,11 +88,7 @@ class QuestionModel extends Model
         } elseif (str_starts_with($filter, 'topic:')) {
             $this->where('questions.topic_id', (int) substr($filter, 6));
         } elseif (str_starts_with($filter, 'block:')) {
-            $blockId = (int) substr($filter, 6);
-            $this->groupStart()
-                ->groupStart()->where('questions.topic_id', null)->where('questions.category_id', $blockId)->groupEnd()
-                ->orGroupStart()->where('questions.topic_id IS NOT NULL', null, false)->where('topics.category_id', $blockId)->groupEnd()
-                ->groupEnd();
+            $this->whereBlock((int) substr($filter, 6));
         }
 
         $search = trim((string) ($filters['search'] ?? ''));
@@ -102,6 +98,79 @@ class QuestionModel extends Model
                 ->like('questions.statement', $search)
                 ->orWhere("EXISTS (SELECT 1 FROM question_options qo WHERE qo.question_id = questions.id AND qo.text LIKE '%{$like}%')", null, false)
                 ->groupEnd();
+        }
+    }
+
+    private function whereBlock(int $blockId): void
+    {
+        $this->groupStart()
+            ->groupStart()->where('questions.topic_id', null)->where('questions.category_id', $blockId)->groupEnd()
+            ->orGroupStart()->where('questions.topic_id IS NOT NULL', null, false)->where('topics.category_id', $blockId)->groupEnd()
+            ->groupEnd();
+    }
+
+    // Explicación vacía, y explicación con solo líneas "Fuente: …" (sin barras invertidas: vale en MySQL y MariaDB)
+    private const EMPTY_EXPLANATION_RE  = '^[[:space:]]*$';
+    private const SOURCE_EXPLANATION_RE = "^[[:space:]]*(Fuentes?[[:space:]]*:[^\r\n]*[[:space:]]*)+$";
+    // Una "Fuente: …" más larga lleva algo más que la referencia (add_questions la limita a 300 caracteres)
+    private const MAX_SOURCE_EXPLANATION = 400;
+
+    // Banco por question_id ascendente, para recorrerlo entero: a partir de $afterId (cursor), con sus opciones.
+    // $filters (opcional): topic_id, block_id, without_topic, explanation_status (all|missing|source_only), search (enunciado).
+    public function pageForUser(int $userId, array $filters, int $limit, int $afterId = 0): array
+    {
+        $this->applyListFilters($userId, $filters);
+
+        $questions = $this->select('questions.id, questions.statement, questions.explanation, questions.topic_id, topics.topic_number')
+            ->select('IF(questions.topic_id IS NULL, questions.category_id, topics.category_id) AS block_id', false)
+            ->join('topics', 'topics.id = questions.topic_id', 'left')
+            ->where('questions.id >', $afterId)
+            ->orderBy('questions.id', 'ASC')
+            ->findAll($limit);
+
+        return $this->attachOptions($questions);
+    }
+
+    // Nº de preguntas que cumplen los filtros de pageForUser (en todo el banco, sin contar el cursor)
+    public function countForList(int $userId, array $filters): int
+    {
+        $this->applyListFilters($userId, $filters);
+
+        return (int) $this->join('topics', 'topics.id = questions.topic_id', 'left')->countAllResults();
+    }
+
+    private function applyListFilters(int $userId, array $filters): void
+    {
+        $this->where('questions.user_id', $userId);
+
+        if (($filters['topic_id'] ?? null) !== null) {
+            $this->where('questions.topic_id', (int) $filters['topic_id']);
+        }
+        if (($filters['block_id'] ?? null) !== null) {
+            $this->whereBlock((int) $filters['block_id']);
+        }
+        if (! empty($filters['without_topic'])) {
+            $this->where('questions.topic_id', null);
+        }
+
+        $status = $filters['explanation_status'] ?? 'all';
+        if ($status !== 'all') {
+            $empty  = $this->db->escape(self::EMPTY_EXPLANATION_RE);
+            $source = $this->db->escape(self::SOURCE_EXPLANATION_RE);
+            $this->groupStart()
+                ->where('questions.explanation', null)
+                ->orWhere("questions.explanation REGEXP {$empty}", null, false);
+            if ($status === 'source_only') {
+                $this->orWhere('(CHAR_LENGTH(questions.explanation) <= ' . self::MAX_SOURCE_EXPLANATION
+                    . " AND questions.explanation REGEXP {$source})", null, false);
+            }
+            $this->groupEnd();
+        }
+
+        $search = trim((string) ($filters['search'] ?? ''));
+        if ($search !== '') {
+            // like() no escapa los comodines (usa ESCAPE '!')
+            $this->like('questions.statement', strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']));
         }
     }
 

@@ -130,7 +130,8 @@ export const FailureCard = Node.create({
       const mark = o.correct ? ' ✅' : o.selected ? ' ❌' : ''
       lines.push(`> - ${LETTERS[i]}) ${o.text}${mark}`)
     })
-    if (attrs.explanation) lines.push('>', `> *Explicación:* ${attrs.explanation}`)
+    // Con varios párrafos, cada línea lleva su «>» para no salirse de la cita
+    if (attrs.explanation) lines.push('>', ...`*Explicación:* ${attrs.explanation}`.split(/\r?\n/).map((l) => (l.trim() === '' ? '>' : `> ${l}`)))
     const why = helpers.renderChildren(node.content ?? [], '\n\n').trim()
     if (why) lines.push('>', ...why.split('\n').map((l) => (l.trim() === '' ? '>' : `> ${l}`)))
     return lines.join('\n')

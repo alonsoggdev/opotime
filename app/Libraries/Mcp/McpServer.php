@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Libraries\Mcp;
 
 use App\Models\OppyNoteModel;
+use App\Models\QuestionModel;
 use App\Models\TopicCategoryModel;
 use App\Services\ProcessService;
+use App\Services\QuestionService;
 use App\Models\UserTopicModel;
 use App\Services\StudyInsightsService;
 use App\Services\StudyPlanService;
@@ -15,10 +17,12 @@ use App\Services\StudyPlanService;
 // cada POST lleva un mensaje JSON-RPC 2.0 (o un lote) y se responde con JSON.
 //
 // Herramientas: leen los datos de estudio del usuario autenticado; las de escritura dejan mensajes de
-// Oppy, preparan tests, añaden preguntas, ajustan el calendario o modifican los apuntes (NoteTools).
+// Oppy, preparan tests, añaden preguntas o cambian su explicación, ajustan el calendario o modifican los apuntes (NoteTools).
 class McpServer
 {
     public const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+
+    private const EXPLANATION_STATUSES = ['all', 'missing', 'source_only'];
 
     private StudyInsightsService $insights;
 
@@ -85,7 +89,8 @@ class McpServer
                 . 'los que más falla y su temario. Úsalos para guiarle como un tutor: explica sus fallos, propón qué '
                 . 'repasar y, cuando tengas una recomendación concreta, déjasela con send_oppy_message para que '
                 . 'Oppy, la mascota de la app, se la muestre. Puedes prepararle simulacros con create_practice_test '
-                . 'y añadir a su banco preguntas que leas de otras webs con add_questions. Su calendario de estudio '
+                . 'y añadir a su banco preguntas que leas de otras webs con add_questions. Todo su banco se recorre con '
+                . 'list_questions y las explicaciones se reescriben con update_questions. Su calendario de estudio '
                 . '(qué toca cada día hasta el examen) está en get_calendar_plan y get_calendar_day, y su sesión de hoy en get_daily_session; ajústalo con '
                 . 'update_calendar_day, set_block_pace y add_calendar_exception. Sus apuntes de cada tema se listan con '
                 . 'list_notes, se leen en Markdown con get_notes (por ejemplo, para generar preguntas sobre ellos y '
@@ -242,6 +247,60 @@ class McpServer
                                     'explanation' => ['type' => 'string', 'description' => 'Explicación o artículo de referencia, si lo hay'],
                                 ],
                                 'required'             => ['statement', 'options'],
+                                'additionalProperties' => false,
+                            ],
+                        ],
+                    ],
+                    'required'             => ['questions'],
+                    'additionalProperties' => false,
+                ],
+                'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => true, 'openWorldHint' => false],
+            ],
+            [
+                'name'        => 'list_questions',
+                'title'       => 'Preguntas del banco',
+                'description' => 'Lista las preguntas del banco del opositor, incluidas las que nunca han salido en un test, con '
+                    . 'su tema, bloque, opciones, cuál es la correcta y la explicación completa. Con explanation_status: '
+                    . 'source_only encuentra las que no explican nada (vacías o solo «Fuente: …»), para reescribirlas con '
+                    . 'update_questions. Van por question_id ascendente: para seguir, repite la llamada con los mismos '
+                    . 'filtros y cursor = next_cursor, hasta que sea null. total cuenta todas las que cumplen el filtro.',
+                'inputSchema' => [
+                    'type'       => 'object',
+                    'properties' => [
+                        'topic_id'           => ['type' => 'integer', 'description' => 'Solo preguntas de este tema (ver list_topics)'],
+                        'block_id'           => ['type' => 'integer', 'description' => 'Solo preguntas de este bloque o de sus temas (ver list_topics)'],
+                        'without_topic'      => ['type' => 'boolean', 'description' => 'Solo preguntas sin tema asignado'],
+                        'explanation_status' => ['type' => 'string', 'enum' => self::EXPLANATION_STATUSES, 'description' => 'all: todas (por defecto); missing: sin explicación; source_only: sin explicación o solo con la fuente («Fuente: …»)'],
+                        'search'             => ['type' => 'string', 'description' => 'Texto que debe aparecer en el enunciado'],
+                        'limit'              => ['type' => 'integer', 'minimum' => 1, 'maximum' => 200, 'description' => 'Número de preguntas (por defecto 50)'],
+                        'cursor'             => ['type' => 'integer', 'minimum' => 0, 'description' => 'next_cursor de la llamada anterior'],
+                    ],
+                    'additionalProperties' => false,
+                ],
+                'annotations' => $readOnly,
+            ],
+            [
+                'name'        => 'update_questions',
+                'title'       => 'Reescribir explicaciones del banco',
+                'description' => 'Sustituye la explicación de preguntas que ya están en el banco del opositor (question_id de '
+                    . 'list_questions). Solo cambia la explicación: no toca el enunciado, las opciones, la respuesta correcta, el '
+                    . 'tema, las estadísticas ni los repasos. Se guarda tal cual, como texto sin formato (los saltos de línea se '
+                    . 'respetan), y reemplaza a la anterior: si quieres conservar la fuente, inclúyela al final. Las preguntas '
+                    . 'que no se pueden actualizar salen en errors y el resto se guarda. Máximo 100 por llamada.',
+                'inputSchema' => [
+                    'type'       => 'object',
+                    'properties' => [
+                        'questions' => [
+                            'type'     => 'array',
+                            'minItems' => 1,
+                            'maxItems' => QuestionService::MAX_UPDATE,
+                            'items'    => [
+                                'type'       => 'object',
+                                'properties' => [
+                                    'question_id' => ['type' => 'integer', 'description' => 'ID de la pregunta (ver list_questions)'],
+                                    'explanation' => ['type' => 'string', 'minLength' => 1, 'maxLength' => QuestionService::MAX_EXPLANATION, 'description' => 'Nueva explicación completa'],
+                                ],
+                                'required'             => ['question_id', 'explanation'],
                                 'additionalProperties' => false,
                             ],
                         ],
@@ -415,6 +474,8 @@ class McpServer
             'send_oppy_message'         => $this->sendOppyMessage($args),
             'create_practice_test'      => $this->createPracticeTest($args),
             'add_questions'             => $this->addQuestions($args),
+            'list_questions'            => $this->listQuestions($args),
+            'update_questions'          => $this->updateQuestions($args),
             'get_calendar_plan'         => $this->calendarPlan($args),
             'get_calendar_day'          => $this->plans()->day($this->userId, $this->dateArg($args, 'date') ?? $this->plans()->today()),
             'get_daily_session'         => service('dailySession')->state($this->userId),
@@ -673,6 +734,69 @@ class McpServer
             'block_id'   => $blockId,
             'total_in_bank' => (int) db_connect()->table('questions')->where('user_id', $this->userId)->countAllResults(),
         ];
+    }
+
+    private function listQuestions(array $args): array|string
+    {
+        $questionsService = service('questions');
+        $topicId          = $questionsService->nullableId($args['topic_id'] ?? null);
+        $blockId          = $questionsService->nullableId($args['block_id'] ?? null);
+        if (($error = $questionsService->validateLinks($this->userId, $topicId, $blockId)) !== null) {
+            return $error . '. Consulta list_topics.';
+        }
+        $withoutTopic = ! empty($args['without_topic']);
+        if ($withoutTopic && $topicId !== null) {
+            return 'Usa topic_id o without_topic, no los dos.';
+        }
+        $status = $args['explanation_status'] ?? 'all';
+        if (! in_array($status, self::EXPLANATION_STATUSES, true)) {
+            return 'explanation_status debe ser ' . implode(', ', self::EXPLANATION_STATUSES) . '.';
+        }
+        // Un cursor no válido es un error: empezar de cero en silencio repetiría preguntas
+        $cursor = filter_var($args['cursor'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        if ($cursor === false) {
+            return 'cursor no es válido: usa el next_cursor de la llamada anterior.';
+        }
+
+        $filters = [
+            'topic_id'           => $topicId,
+            'block_id'           => $blockId,
+            'without_topic'      => $withoutTopic,
+            'explanation_status' => $status,
+            'search'             => $args['search'] ?? '',
+        ];
+        $limit = $this->intArg($args, 'limit', 50, 1, 200);
+        $model = new QuestionModel();
+        $rows  = $model->pageForUser($this->userId, $filters, $limit + 1, $cursor);   // una de más para saber si hay otra página
+        $more  = count($rows) > $limit;
+        $rows  = array_slice($rows, 0, $limit);
+
+        return [
+            'questions' => array_map(static fn (array $q) => [
+                'question_id'  => (int) $q['id'],
+                'statement'    => $q['statement'],
+                'topic_id'     => $q['topic_id'] !== null ? (int) $q['topic_id'] : null,
+                'topic_number' => $q['topic_number'] !== null ? (int) $q['topic_number'] : null,
+                'block_id'     => $q['block_id'] !== null ? (int) $q['block_id'] : null,
+                'explanation'  => $q['explanation'],
+                'options'      => array_map(static fn (array $o) => [
+                    'text'       => $o['text'],
+                    'is_correct' => (int) $o['is_correct'] === 1,
+                ], $q['options']),
+            ], $rows),
+            'total'       => $model->countForList($this->userId, $filters),
+            'next_cursor' => $more ? (int) $rows[$limit - 1]['id'] : null,
+        ];
+    }
+
+    private function updateQuestions(array $args): array|string
+    {
+        $result = service('questions')->updateExplanations($this->userId, (array) ($args['questions'] ?? []));
+        if (is_string($result)) {
+            return $result . '.';
+        }
+
+        return ['updated_count' => count($result['updated_ids']), ...$result];
     }
 
     private function intArg(array $args, string $key, int $default, int $min, int $max): int

@@ -15,6 +15,9 @@ class QuestionService
 {
     public const MAX_OPTIONS = 10;
     public const MAX_IMPORT  = 1000;
+    public const MAX_UPDATE  = 100;
+    // La columna es TEXT (65.535 bytes): 10.000 caracteres caben siempre, aunque todos ocupen 4 bytes
+    public const MAX_EXPLANATION = 10000;
 
     // Importa un lote. $defaults: topic_id, category_id, exam_id para las preguntas que no los traigan.
     // Con $skipDuplicates no se insertan preguntas cuyo enunciado ya esté en el banco del usuario (ni repetidas en el lote).
@@ -100,6 +103,76 @@ class QuestionService
         (new QuestionOptionModel())->replaceForQuestion($id, (array) $data['options']);
 
         return $id;
+    }
+
+    // Cambia solo la explicación de preguntas del usuario. $items: [['question_id' => n, 'explanation' => '…'], …].
+    // La guarda tal cual. Los elementos no válidos van a 'errors' sin impedir el resto; repetir la llamada da lo mismo.
+    // Devuelve ['updated_ids' => [...], 'errors' => [...]] o un mensaje de error (no se cambia nada).
+    public function updateExplanations(int $userId, array $items): array|string
+    {
+        if ($items === []) {
+            return 'No hay preguntas que actualizar';
+        }
+        if (count($items) > self::MAX_UPDATE) {
+            return 'Máximo ' . self::MAX_UPDATE . ' preguntas por llamada; envíalas en varios lotes';
+        }
+
+        $ids = [];
+        foreach ($items as $item) {
+            $id = filter_var(((array) $item)['question_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($id !== false) {
+                $ids[] = $id;
+            }
+        }
+        $current = $ids === [] ? [] : array_column(
+            (new QuestionModel())->select('id, explanation')->where('user_id', $userId)->whereIn('id', $ids)->findAll(),
+            'explanation',
+            'id',
+        );
+
+        $updates = [];
+        $errors  = [];
+        foreach ($items as $item) {
+            $item        = (array) $item;
+            $rawId       = $item['question_id'] ?? null;
+            $id          = filter_var($rawId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $explanation = $item['explanation'] ?? null;
+
+            // Una pregunta ajena da el mismo motivo que una que no existe
+            $reason = match (true) {
+                $id === false                                            => 'question_id no es válido',
+                ! array_key_exists($id, $current)                        => 'La pregunta no existe',
+                ! is_string($explanation) || trim($explanation) === ''   => 'La explicación es obligatoria',
+                mb_strlen($explanation) > self::MAX_EXPLANATION          => 'La explicación supera los ' . self::MAX_EXPLANATION . ' caracteres',
+                array_key_exists($id, $updates)                          => 'La pregunta está repetida en el lote; se ha usado la primera explicación válida',
+                default                                                  => null,
+            };
+            if ($reason !== null) {
+                $errors[] = ['question_id' => $id !== false ? $id : $rawId, 'reason' => $reason];
+
+                continue;
+            }
+            $updates[$id] = $explanation;
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $db  = db_connect();
+        $db->transStart();
+        foreach ($updates as $id => $explanation) {
+            if ($current[$id] !== $explanation) {
+                (new QuestionModel())->set(['explanation' => $explanation, 'updated_at' => $now])
+                    ->where('user_id', $userId)
+                    ->where('id', $id)
+                    ->update();
+            }
+        }
+        $db->transComplete();
+
+        if ($db->transStatus() === false) {
+            return 'No se pudieron actualizar las preguntas';
+        }
+
+        return ['updated_ids' => array_keys($updates), 'errors' => $errors];
     }
 
     // Devuelve un mensaje de error o null si la pregunta es válida

@@ -375,7 +375,7 @@ final class OppyMcpTest extends CIUnitTestCase
 
         $row = $this->db->table('questions')->where('statement', '¿Cuántos artículos tiene la Constitución?')->get()->getRowArray();
         $this->assertSame($this->topicIds[1], (int) $row['topic_id']);
-        $this->assertStringContainsString('Fuente: https://ejemplo.test/test-5', $row['explanation']);
+        $this->assertSame("Del 1 al 169.\n\nFuente: https://ejemplo.test/test-5", $row['explanation']);   // la fuente, detrás
         $options = $this->db->table('question_options')->where('question_id', $row['id'])->orderBy('position')->get()->getResultArray();
         $this->assertSame(['169', '150'], array_column($options, 'text'));
         $this->assertSame('1', (string) $options[0]['is_correct']);
