@@ -217,7 +217,7 @@ function QuestionEditor({
           <textarea
             value={explanation}
             onChange={(e) => setExplanation(e.target.value)}
-            rows={2}
+            rows={(question?.explanation?.length ?? 0) > 150 ? 8 : 2}
             placeholder="Se muestra al corregir el test"
             className="w-full bg-surface border border-outline-variant rounded-xl px-4 py-2.5 text-sm text-on-surface resize-y focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary"
           />
