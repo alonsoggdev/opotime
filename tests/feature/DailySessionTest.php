@@ -396,6 +396,60 @@ final class DailySessionTest extends CIUnitTestCase
         $this->assertTrue($this->call_('get', 'daily-session')['done']);
     }
 
+    public function testDayMixesNewTopicsAndReviews(): void
+    {
+        $this->study(1, 1, 5);
+        $this->study(2, 1, 5);
+        $this->reviewDay([1, 2]);
+        $today = date('Y-m-d');
+        $roles = static fn (array $day): array => array_column($day['topics'], 'role', 'number');
+
+        // Mover un tema nuevo a hoy conserva el repaso
+        $from = $this->db->table('study_plan_day_topics dt')->select('d.date, dt.topic_id')->join('study_plan_days d', 'd.id = dt.day_id')
+            ->where('d.date >', $today)->where('dt.role', 'nuevo')->where('dt.topic_id', $this->topicIds[3])->get()->getRow();
+        $this->call_('put', "study-plan/days/{$from->date}", ['move_topic_ids' => [$this->topicIds[3]], 'move_to' => $today]);
+        $day = $this->call_('get', 'study-plan/days/today');
+        $this->assertSame(['nuevo', 'Temas nuevos y repaso', [1 => 'repaso', 2 => 'repaso', 3 => 'nuevo']], [$day['type'], $day['label'], $roles($day)]);
+
+        // Desde la sesión de hoy se quita el nuevo y vuelve a ser un repaso, y al revés
+        $state = $this->topics([]);
+        $this->assertSame(['repaso', 'pending', [1, 2]], [$state['calendar']['type'], $state['calendar']['status'], array_column($state['review_topics'], 'number')]);
+        $state = $this->topics([3]);
+        $this->assertSame([[3], [1, 2], []], [array_column($state['new_topics'], 'number'), array_column($state['review_topics'], 'number'), $state['extra_topics']]);
+        $this->assertSame([[], []], [$state['review']['topics'], $state['manual_reviews']]);
+        $this->assertEqualsCanonicalizing([$this->topicIds[1], $this->topicIds[2], $this->topicIds[3]], $state['closing']['topic_ids']);
+
+        // Cada tema tiene su test; el día se completa con el de cierre
+        foreach ([3, 1, 2] as $n) {
+            $this->solve($this->topicTest($n)['test_id']);
+        }
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame(['pending', 'pending', false], [$state['calendar']['status'], $state['closing']['status'], $state['done']]);
+        $this->solve($this->call_('post', 'daily-session/closing-test')['test_id']);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame(['done', 'done', true], [$state['calendar']['status'], $state['closing']['status'], $state['done']]);
+    }
+
+    public function testAddedTopicsAreNewOrReviewDependingOnTheirProgress(): void
+    {
+        $today = date('Y-m-d');
+        $put   = fn (array $changes): array => array_column($this->call_('put', "study-plan/days/{$today}", $changes)['topics'], 'role', 'number');
+        $this->call_('post', 'study-plan', ['start_date' => $today, 'start_from_scratch' => false]);
+        $this->study(1, 1, 5);
+        $ids = $this->topicIds;
+
+        // El 1 ya está visto: aunque el día sea de temas nuevos, entra como repaso
+        $this->assertSame([4 => 'nuevo'], $put(['type' => 'nuevo', 'topic_ids' => [$ids[4]]]));
+        $this->assertSame([4 => 'nuevo', 1 => 'repaso'], $put(['add_topic_ids' => [$ids[1]]]));
+        // Y se puede cambiar de papel
+        $this->assertSame([4 => 'nuevo', 1 => 'nuevo'], $put(['add_new_topic_ids' => [$ids[1]]]));
+        $this->assertSame([4 => 'nuevo', 1 => 'repaso'], $put(['add_review_topic_ids' => [$ids[1]]]));
+        // Quitado el nuevo queda un día de repaso, y uno sin empezar lo vuelve mixto
+        $this->assertSame([1 => 'repaso'], $put(['remove_topic_ids' => [$ids[4]]]));
+        $this->assertSame('repaso', $this->call_('get', 'study-plan/days/today')['type']);
+        $this->assertSame([1 => 'repaso', 5 => 'nuevo'], $put(['add_topic_ids' => [$ids[5]]]));
+    }
+
     public function testReviewDayDoneByHandAsksForNothingElse(): void
     {
         $this->study(1, 1, 5);

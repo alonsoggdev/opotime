@@ -326,7 +326,11 @@ class StudyPlanService
     // ── Edición de días ───────────────────────────────────────────────────────
 
     /**
-     * Cambios en un día. Los que cambian su contenido (type, topic_ids (la lista entera, en orden), add_topic_ids, remove_topic_ids, move_topic_ids +
+     * Un día puede mezclar temas nuevos y temas de repaso: entonces es de tipo 'nuevo' y cada tema lleva su papel (role).
+     *
+     * Cambios en un día. Los que cambian su contenido (type, topic_ids (la lista entera, en orden), new_topic_ids (la lista
+     * entera de los nuevos), add_topic_ids (nuevos o de repaso según el día y si ya se han visto), add_new_topic_ids,
+     * add_review_topic_ids, remove_topic_ids, move_topic_ids +
      * move_to, question_count) lo dejan bloqueado: la regeneración lo respeta. status, checklist y note no.
      * reset: true quita la edición manual y deja que el plan vuelva a decidir el día.
      */
@@ -348,7 +352,7 @@ class StudyPlanService
         $now     = date('Y-m-d H:i:s');
         $fields  = [];
         $reasons = [];
-        $structural = array_intersect(array_keys($changes), ['type', 'topic_ids', 'add_topic_ids', 'remove_topic_ids', 'move_topic_ids', 'move_to', 'question_count']) !== [];
+        $structural = array_intersect(array_keys($changes), ['type', 'topic_ids', 'new_topic_ids', 'add_topic_ids', 'add_new_topic_ids', 'add_review_topic_ids', 'remove_topic_ids', 'move_topic_ids', 'move_to', 'question_count']) !== [];
 
         if ($structural && $date < $this->today()) {
             return 'Los días pasados no se pueden reorganizar; solo marcarlos como hechos o no.';
@@ -409,23 +413,44 @@ class StudyPlanService
         }
 
         if (isset($changes['topic_ids'])) {
-            $topics                   = array_values(array_filter($topics, static fn ($t) => $t['role'] !== $role));
-            $changes['add_topic_ids'] = $changes['topic_ids'];
+            $topics = array_values(array_filter($topics, static fn ($t) => $t['role'] !== $role));
+        }
+        if (isset($changes['new_topic_ids'])) {
+            $topics = array_values(array_filter($topics, static fn ($t) => $t['role'] !== 'nuevo'));
         }
         foreach ((array) ($changes['remove_topic_ids'] ?? []) as $id) {
             $topics = array_values(array_filter($topics, static fn ($t) => $t['topic_id'] !== (int) $id));
         }
-        foreach ((array) ($changes['add_topic_ids'] ?? []) as $id) {
-            if (! isset($scope[(int) $id])) {
+        // Un tema ya visto otro día se añade como repaso a un día de temas nuevos, y uno sin empezar, como nuevo a uno de repaso
+        $covered = isset($changes['add_topic_ids']) ? $this->context($userId, $plan, Generator::settings(json_decode((string) $plan['settings'], true) ?: []))['covered'] : [];
+        $infer   = fn (int $id): string => match (true) {
+            $type === 'nuevo' => isset($covered[$id]) && $covered[$id] !== $this->today() ? 'repaso' : 'nuevo',
+            in_array($type, self::TOPIC_REVIEW_TYPES, true) && ! isset($changes['type']) && ($scope[$id]['status'] ?? null) === 'not_started' => 'nuevo',
+            default => $role,
+        };
+        $added = [
+            ...array_map(static fn ($id) => [(int) $id, $role], array_values((array) ($changes['topic_ids'] ?? []))),
+            ...array_map(static fn ($id) => [(int) $id, 'nuevo'], array_values((array) ($changes['new_topic_ids'] ?? []))),
+            ...array_map(static fn ($id) => [(int) $id, $infer((int) $id)], array_values((array) ($changes['add_topic_ids'] ?? []))),
+            ...array_map(static fn ($id) => [(int) $id, 'nuevo'], array_values((array) ($changes['add_new_topic_ids'] ?? []))),
+            ...array_map(static fn ($id) => [(int) $id, 'repaso'], array_values((array) ($changes['add_review_topic_ids'] ?? []))),
+        ];
+        foreach ($added as [$id, $as]) {
+            if (! isset($scope[$id])) {
                 return "El tema {$id} no está en tu temario. Consulta list_topics.";
             }
             if (in_array($type, self::REST_TYPES, true)) {
                 return 'No se pueden poner temas en un día de descanso: cambia antes su tipo.';
             }
-            $topics[] = ['topic_id' => (int) $id, 'role' => $role];
+            if ($as === 'nuevo' && $type !== 'nuevo' && ! in_array($type, self::TOPIC_REVIEW_TYPES, true)) {
+                return 'Los temas nuevos solo se pueden poner en días de temas nuevos o de repaso: cambia antes el tipo del día.';
+            }
+            // Si ya estaba, cambia de papel
+            $topics   = array_values(array_filter($topics, static fn ($t) => $t['topic_id'] !== $id));
+            $topics[] = ['topic_id' => $id, 'role' => $as];
         }
 
-        // Mover temas a otro día: el de destino pasa a ser de temas nuevos y queda bloqueado
+        // Mover temas a otro día: conservan su papel y el de destino, sus temas nuevos o de repaso. Queda bloqueado.
         $moveTo = $changes['move_to'] ?? null;
         if ($moveTo !== null) {
             $moveTo = (string) $moveTo;
@@ -445,19 +470,27 @@ class StudyPlanService
             }
             $topics = array_values(array_filter($topics, static fn ($t) => ! in_array($t['topic_id'], $ids, true)));
 
-            $targetTopics = $target['type'] === 'nuevo' ? $this->dayTopics((int) $target['id']) : [];
-            foreach ($moving as $t) {
-                $targetTopics[] = ['topic_id' => $t['topic_id'], 'role' => 'nuevo'];
-            }
+            $targetTopics = in_array($target['type'], ['nuevo', ...self::TOPIC_REVIEW_TYPES], true)
+                ? array_values(array_filter($this->dayTopics((int) $target['id']), static fn ($t) => ! in_array($t['topic_id'], $ids, true)))
+                : [];
+            array_push($targetTopics, ...$moving);
             $db->table('study_plan_days')->where('id', $target['id'])->update([
-                'type' => 'nuevo', 'block_ids' => null, 'question_count' => null, 'is_locked' => 1, 'updated_at' => $now,
+                ...$this->mixedDay('nuevo', $targetTopics), 'block_ids' => null, 'is_locked' => 1, 'updated_at' => $now,
             ]);
             $this->saveDayTopics((int) $target['id'], $targetTopics);
             $reasons[] = count($moving) . " tema(s) movidos al {$moveTo}";
         }
 
         if ($structural) {
-            $fields['type']      = $type;
+            $resolved = $this->mixedDay($type, $topics);
+            if ($resolved['type'] !== $type) {
+                $fields = [...$fields, ...$resolved, 'block_ids' => null];
+                if (isset($changes['question_count'])) {
+                    $fields['question_count'] = max(5, min(200, (int) $changes['question_count']));
+                }
+            } else {
+                $fields['type'] = $type;
+            }
             // Mover temas a otro día deja este en manos del plan (si no se ha cambiado nada más)
             $fields['is_locked'] = $moveTo !== null && array_diff(array_keys($changes), ['move_to', 'move_topic_ids']) === [] ? (int) $day['is_locked'] : 1;
             $this->saveDayTopics((int) $day['id'], $topics);
@@ -470,6 +503,26 @@ class StudyPlanService
         }
 
         return $this->day($userId, $date);
+    }
+
+    // Tipo de un día según los papeles de sus temas: con alguno nuevo es 'nuevo' (aunque también repase otros) y, si solo
+    // quedan de repaso, 'repaso'. Trae el nº de preguntas que le corresponde (null: el de los temas nuevos).
+    private function mixedDay(string $type, array $topics): array
+    {
+        $roles = array_column($topics, 'role');
+        if (in_array('nuevo', $roles, true) && in_array($type, self::TOPIC_REVIEW_TYPES, true)) {
+            $type = 'nuevo';
+        } elseif ($type === 'nuevo' && $roles !== [] && ! in_array('nuevo', $roles, true)) {
+            $type = 'repaso';
+        }
+
+        return ['type' => $type, 'question_count' => $type === 'nuevo' ? null : max(10, min(50, 5 * count($topics)))];
+    }
+
+    // Temas de un día con ese papel
+    private static function withRole(array $topics, string $role): array
+    {
+        return array_values(array_map(static fn ($t) => $t['topic_id'], array_filter($topics, static fn ($t) => $t['role'] === $role)));
     }
 
     // Crea en la app el test que toca ese día y lo enlaza al día. $fresh: aunque haya otro sin terminar (sus temas
@@ -497,7 +550,7 @@ class StudyPlanService
             }
         }
         $params = $day['test']['params'];
-        if (in_array($day['type'], self::TOPIC_REVIEW_TYPES, true) && count($params['topic_ids']) > 1) {
+        if (self::withRole($day['topics'], 'repaso') !== [] && in_array($day['type'], ['nuevo', ...self::TOPIC_REVIEW_TYPES], true) && count($params['topic_ids']) > 1) {
             // Viene después del test de cada tema: mejor preguntas que no acaben de salir
             $test   = service('dailySession')->createTopicsTest($userId, $this->today(), $params['topic_ids'], $params['question_count']);
             $result = is_string($test) ? $test : $test + ['app_url' => service('oauth')->frontendUrl() . '/tests?open=' . $test['test_id']];
@@ -580,7 +633,9 @@ class StudyPlanService
             if ($date < $fillFrom || $d['is_locked']) {
                 $fixed[$date] = [
                     'type'      => $d['type'],
-                    'topic_ids' => array_values(array_map(static fn ($t) => $t['topic_id'], array_filter($d['topics'], static fn ($t) => $t['role'] === 'nuevo'))),
+                    'topic_ids' => self::withRole($d['topics'], 'nuevo'),
+                    // Temas repasados en un día que también tiene nuevos
+                    'review_ids' => $d['type'] === 'nuevo' ? self::withRole($d['topics'], 'repaso') : [],
                     'block_ids' => $d['block_ids'],
                 ];
                 if ($date >= $today) {
@@ -967,8 +1022,8 @@ class StudyPlanService
             if ($d['type'] === 'nuevo' && $d['topics'] !== []) {
                 $temarioEnd = $date;
                 if ($date < $today) {
-                    foreach ($d['topics'] as $t) {
-                        $expected[$t['topic_id']] = true;
+                    foreach (self::withRole($d['topics'], 'nuevo') as $id) {
+                        $expected[$id] = true;
                     }
                 }
             }
@@ -1044,7 +1099,7 @@ class StudyPlanService
         $planned = 0;
         $future  = [];
         foreach ($days as $date => $d) {
-            $new = $d['type'] === 'nuevo' ? count($d['topics']) : 0;
+            $new = $d['type'] === 'nuevo' ? count(self::withRole($d['topics'], 'nuevo')) : 0;
             if ($date < $today) {
                 $planned += $date >= $from ? $new : 0;
             } elseif (! in_array($d['type'], self::REST_TYPES, true) && $d['phase'] !== 'taper') {
@@ -1143,7 +1198,11 @@ class StudyPlanService
                 'date'           => $date,
                 'weekday'        => $weekdays[(int) (new \DateTimeImmutable($date))->format('N')],
                 'type'           => $d['type'],
-                'label'          => $d['phase'] === 'taper' && $d['type'] === 'repaso' ? 'Repaso ligero' : self::TYPE_LABELS[$d['type']],
+                'label'          => match (true) {
+                    $d['phase'] === 'taper' && $d['type'] === 'repaso'                       => 'Repaso ligero',
+                    $d['type'] === 'nuevo' && self::withRole($d['topics'], 'repaso') !== [] => 'Temas nuevos y repaso',
+                    default                                                                 => self::TYPE_LABELS[$d['type']],
+                },
                 'phase'          => $d['phase'],
                 'is_today'       => $date === $this->today(),
                 'is_locked'      => $d['is_locked'],
@@ -1215,7 +1274,10 @@ class StudyPlanService
                 $result[$date] = ['status' => $d['manual_status'], 'source' => 'manual', 'tested' => $tested];
                 continue;
             }
-            $done = $d['type'] === 'nuevo' ? $topicIds !== [] && array_diff($topicIds, array_keys($ctx['covered'])) === [] : $tested;
+            // Si además repasa otros temas, hace falta el test que los mezcla
+            $done = $d['type'] === 'nuevo'
+                ? $topicIds !== [] && array_diff($topicIds, array_keys($ctx['covered'])) === [] && ($tested || self::withRole($d['topics'], 'repaso') === [])
+                : $tested;
             $result[$date] = [
                 'status' => $done ? 'done' : ($date < $today ? 'missed' : ($date === $today ? 'pending' : 'upcoming')),
                 'source' => 'auto',
@@ -1292,7 +1354,8 @@ class StudyPlanService
     // Sub-tareas del día
     private function checklist(array $day, array $topics): array
     {
-        $n     = count($topics);
+        $mixed = $day['type'] === 'nuevo' && self::withRole($topics, 'repaso') !== [];
+        $n     = $mixed ? count(self::withRole($topics, 'nuevo')) : count($topics);
         $temas = $n === 1 ? 'del tema' : 'de los temas';
 
         return match ($day['type']) {
@@ -1301,7 +1364,8 @@ class StudyPlanService
                 ['key' => 'esquema', 'label' => 'Esquema propio'],
                 ['key' => 'datos', 'label' => 'Memorizar los datos duros (artículos, plazos, cifras, fechas)'],
                 ['key' => 'estudiado', 'label' => 'Tema estudiado (se marca solo al puntuarlo o hacer su test)'],
-                ['key' => 'test', 'label' => "Test {$temas} en OpoTime"],
+                ...($mixed ? [['key' => 'repaso', 'label' => 'Releer los apuntes de cada tema de repaso y hacer su test']] : []),
+                ['key' => 'test', 'label' => $mixed ? 'Test final con todos los temas del día' : "Test {$temas} en OpoTime"],
             ],
             'repaso' => $day['phase'] === 'taper'
                 ? [

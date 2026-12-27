@@ -359,6 +359,18 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
     )
   }
 
+  // Temas de repaso del día; si también hay nuevos, el test que los mezcla todos es el de cierre
+  const mixed = !task && session.review_topics.length > 0
+  const reviewsDone = session.review_topics.every((t) => t.studied && (t.test === null || t.test.status === 'done'))
+  const reviewList = session.review_topics.length > 0 && (
+    <>
+      <p className="text-sm text-on-surface-variant">
+        Tema a tema: relee sus apuntes con calma y haz su test.{task && session.review_topics.length > 1 && ' Al final, un test los mezcla todos.'}
+      </p>
+      {session.review_topics.map((t) => row(t))}
+    </>
+  )
+
   return (
     <section className="mb-12" aria-label="Sesión de hoy">
       <div className="flex items-center gap-x-4 gap-y-3 mb-4 flex-wrap">
@@ -420,23 +432,23 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
           <Step
             number={2}
             current={stage?.step === 2}
-            title={task ? day.label : session.new_topics.length + session.extra_topics.length > 1 ? 'Temas de hoy' : 'Tema nuevo'}
+            title={task ? day.label : mixed ? 'Temas nuevos y repaso' : session.new_topics.length + session.extra_topics.length > 1 ? 'Temas de hoy' : 'Tema nuevo'}
             meta={session.minutes.new_topics ? `~${formatMinutes(session.minutes.new_topics)}` : undefined}
-            done={task ? day.status === 'done' && session.review_topics.every((t) => t.studied && (t.test === null || t.test.status === 'done')) : session.new_topics.length > 0 && session.new_topics.every((t) => t.studied)}
+            done={task ? day.status === 'done' && reviewsDone : session.new_topics.length > 0 && reviewsDone && session.new_topics.every((t) => t.studied)}
           >
-            {session.review_topics.length > 0 && (
-              <>
-                <p className="text-sm text-on-surface-variant">
-                  Tema a tema: relee sus apuntes con calma y haz su test.{session.review_topics.length > 1 && ' Al final, un test los mezcla todos.'}
-                </p>
-                {session.review_topics.map((t) => row(t))}
-              </>
-            )}
+            {task && reviewList}
             {task && <CalendarTask session={session} />}
             {[...session.new_topics, ...session.extra_topics].some((t) => t.test !== null) && (
               <p className="text-sm text-on-surface-variant">Al terminar cada tema, haz su test: de ahí sale su nota. En el cierre los repasas todos juntos.</p>
             )}
+            {mixed && <p className="text-xs font-semibold text-on-surface-variant">{session.new_topics.length === 1 ? 'Tema nuevo' : 'Temas nuevos'}</p>}
             {session.new_topics.map((t) => row(t, true))}
+            {mixed && (
+              <>
+                <p className="text-xs font-semibold text-on-surface-variant">Repaso</p>
+                {reviewList}
+              </>
+            )}
             {!task && !session.rest && session.new_topics.length === 0 && (
               <p className="text-sm text-on-surface-variant">Hoy no tienes tema nuevo. Si te apetece, añade uno.</p>
             )}

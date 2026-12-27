@@ -143,6 +143,9 @@ export interface DayChanges {
   reset?: boolean
   type?: Exclude<DayType, 'examen'>
   add_topic_ids?: number[]
+  // Un día puede tener temas nuevos y de repaso; si el tema ya está, cambia de papel
+  add_new_topic_ids?: number[]
+  add_review_topic_ids?: number[]
   remove_topic_ids?: number[]
   move_topic_ids?: number[]
   move_to?: string

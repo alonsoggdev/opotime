@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.17",
+    "date": "Diciembre 2026",
+    "description": "Un mismo día puede tener temas nuevos y temas de repaso. Si adelantas un tema nuevo a un día de repaso, se conservan las dos cosas: en «Hoy» ves por separado qué estudias y qué repasas, y el test de cierre lo mezcla todo. En el calendario puedes añadir temas a un día eligiendo «Como nuevo» o «Como repaso», y también pedírselo a tu asistente."
+  },
+  {
     "version": "2.16",
     "date": "Diciembre 2026",
     "description": "Los días de repaso semanal y de bloque ahora van tema a tema: relees sus apuntes con calma, haces su test y pasas al siguiente. Cuando los tienes todos, un test final los mezcla. El repaso mixto de esos días es más corto para dejarte tiempo de lectura. Además, en la sesión libre, al corregir un test ves en la misma página los botones para pasar a otro tema o terminar."

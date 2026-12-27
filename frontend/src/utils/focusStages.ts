@@ -40,7 +40,7 @@ export function focusStages(session: DailySession, done: string[]): FocusStage[]
   }
 
   const fresh = session.new_topics.filter((t) => !t.studied)
-  const readers = session.review_topics.length > 0 ? session.review_topics.length : fresh.length
+  const readers = session.review_topics.length + session.new_topics.length
   const perTopic = minutes.new_topics === null || readers === 0 ? null : Math.round(minutes.new_topics / readers)
   const pushTopic = (t: StudyTopic, reading: number | null) => {
     // Con su test ya empezado, está leído
@@ -52,8 +52,10 @@ export function focusStages(session: DailySession, done: string[]): FocusStage[]
       })
     }
   }
-  // Repaso semanal o de bloque: apuntes y test de cada tema, y después el que los mezcla
-  for (const t of session.review_topics) pushTopic(t, perTopic)
+  // Repaso semanal o de bloque: apuntes y test de cada tema, y después el que los mezcla. Si el día también tiene temas
+  // nuevos, van antes que los de repaso, y los mezcla el cierre.
+  const mixed = day?.type === 'nuevo'
+  if (!mixed) for (const t of session.review_topics) pushTopic(t, perTopic)
 
   if (day !== null && !session.rest && day.type !== 'nuevo' && day.status !== 'done' && day.status !== 'skipped') {
     if (day.type === 'caso_practico') {
@@ -62,7 +64,9 @@ export function focusStages(session: DailySession, done: string[]): FocusStage[]
       stages.push({ key: 'day', step: 2, kind: 'day_test', title: session.review_topics.length > 1 ? `${day.label}: test de todos los temas` : day.label, minutes: null, openTestId: day.test.test_attempt_id })
     }
   }
-  for (const t of [...session.new_topics, ...session.extra_topics]) pushTopic(t, fresh.includes(t) ? perTopic : null)
+  for (const t of session.new_topics) pushTopic(t, fresh.includes(t) ? perTopic : null)
+  if (mixed) for (const t of session.review_topics) pushTopic(t, perTopic)
+  for (const t of session.extra_topics) pushTopic(t, null)
 
   if (closing !== null && closing.status !== 'done') {
     stages.push({ key: 'closing', step: 3, kind: 'closing', title: 'Test de cierre', minutes: minutes.closing, openTestId: closing.open_test_id })
