@@ -50,6 +50,18 @@ class DailyReview
         return min(self::MAX_QUESTIONS, intdiv((int) $questions, 5) * 5);
     }
 
+    // En los días de repaso semanal o de bloque, el repaso mixto es corto: el tiempo es para releer los apuntes de los
+    // temas del día. $dayQuestions: las de los tests de cada tema más las del que los mezcla.
+    public static function reviewDayBudget(?int $minutes, int $dayQuestions): int
+    {
+        if ($minutes === null) {
+            return self::TEST_DAY_QUESTIONS;
+        }
+        $free = max(0, $minutes - self::minutes($dayQuestions));
+
+        return min(self::TEST_DAY_QUESTIONS, intdiv((int) ($free * self::REVIEW_SHARE / self::MINUTES_PER_QUESTION), 5) * 5);
+    }
+
     public static function minutes(int $questions): int
     {
         return (int) ceil($questions * self::MINUTES_PER_QUESTION);

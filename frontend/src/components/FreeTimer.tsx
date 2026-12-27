@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { FreeStudySession } from '../store/appStore'
 import { useAppStore } from '../store/appStore'
+import { useTestResultStore } from '../store/testResultStore'
 import { useCreateFreeTest } from '../hooks/useDailySession'
 import { useCreateReview, useEndSession } from '../hooks/useStudySession'
 import { useSessionClock } from '../hooks/useSessionClock'
@@ -22,6 +24,7 @@ const softOutline = `${timerButton} border-outline-variant text-on-surface hover
 // Sesión libre: elegir tema → apuntes → su test → otro tema o terminar. Con varios temas, acaba con un test que los mezcla.
 export function FreeTimer({ session, onEnd }: { session: FreeStudySession; onEnd: (savedMinutes: number | null) => void }) {
   const updateFree = useAppStore((s) => s.updateFree)
+  const resultSlot = useTestResultStore((s) => s.slot)
   const pathname = usePathname()
   const { data: topicsData, error: topicsError } = useTopics()
   const createTest = useCreateFreeTest()
@@ -124,7 +127,9 @@ export function FreeTimer({ session, onEnd }: { session: FreeStudySession; onEnd
         busy={busy}
         error={createTest.error ?? endSession.error ?? createReview.error ?? topicsError}
         onDiscard={discard}
-        asking={stage === 'tested'}
+        // En la pantalla de resultado ya se pregunta en la propia página
+        asking={stage === 'tested' && resultSlot === null}
+        context={`${stage}-${testId}`}
       >
         {stage === 'studying' && !reading && (questions !== undefined || questionsError) && (
           <button type="button" onClick={grade.run} disabled={busy} className={mainOutline}>{grade.label}</button>
@@ -143,6 +148,34 @@ export function FreeTimer({ session, onEnd }: { session: FreeStudySession; onEnd
           </button>
         )}
       </TimerPanel>
+
+      {stage === 'tested' && resultSlot !== null && createPortal(
+        <section aria-label="Sesión libre" className="rounded-2xl border-2 border-primary bg-surface-container-lowest p-5 space-y-4">
+          <div>
+            <h3 className="text-lg font-bold font-headline text-on-surface">{finished ? 'Has acabado la sesión libre' : '¿Estudias otro tema o terminas?'}</h3>
+            {withFinal && (
+              <p className="mt-1 text-sm text-on-surface-variant">Llevas {studied.length} temas. Si terminas, haces antes un test final que los mezcla.</p>
+            )}
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            {!finished && (
+              <button type="button" onClick={chooseNext.run} disabled={busy} className="flex-1 py-2.5 rounded-xl font-bold text-sm signature-gradient text-on-primary transition-all active:scale-95 disabled:opacity-60">
+                Pasar a otro tema
+              </button>
+            )}
+            <button type="button" onClick={finished ? save : finish} disabled={busy} className={`flex-1 ${finished ? mainOutline : softOutline}`}>
+              {createTest.isPending ? 'Preparando…' : endSession.isPending ? 'Guardando…' : finished ? 'Terminar y guardar' : withFinal ? 'Terminar con el test final' : 'Terminar sesión'}
+            </button>
+          </div>
+          {withFinal && (
+            <button type="button" onClick={save} disabled={busy} className="text-xs font-semibold text-on-surface-variant hover:text-on-surface hover:underline disabled:opacity-60">
+              Terminar sin test final
+            </button>
+          )}
+          {(createTest.error ?? endSession.error) && <p role="alert" className="text-sm text-error">{(createTest.error ?? endSession.error)?.message}</p>}
+        </section>,
+        resultSlot,
+      )}
 
       {clock.spotlight !== null && <PhaseSpotlight key={clock.spotlight} clock={clock} panelRef={panelRef} />}
       {dialog === 'topic' && topicsData && (

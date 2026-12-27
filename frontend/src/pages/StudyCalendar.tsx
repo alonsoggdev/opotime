@@ -323,7 +323,7 @@ function DayPanel({ day, today, examDate, onClose }: { day: PlanDay; today: stri
               </li>
             ))}
           </ul>
-          {day.type === 'nuevo' && day.is_today && (
+          {(day.type === 'nuevo' || day.type === 'repaso' || day.type === 'repaso_bloque') && day.is_today && (
             <button type="button" onClick={() => navigate('/dashboard')} className="mt-2 text-xs font-semibold text-primary hover:underline">
               Ir a la sesión de hoy →
             </button>

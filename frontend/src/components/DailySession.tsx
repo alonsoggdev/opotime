@@ -215,6 +215,9 @@ function CalendarTask({ session }: { session: Session }) {
   if (day === null) return null
   const done = day.status === 'done'
   const openId = day.test?.test_attempt_id
+  const topics = session.review_topics
+  // El test que mezcla los temas va después de repasar cada uno
+  const left = topics.filter((t) => !t.studied || (t.test !== null && t.test.status !== 'done')).length
 
   function start() {
     if (day === null) return
@@ -227,13 +230,17 @@ function CalendarTask({ session }: { session: Session }) {
       <div className="min-w-0 text-sm text-on-surface">
         <p>
           {day.blocks.length > 0 && <strong>{day.blocks.map((b) => b.name).join(', ')}. </strong>}
+          {topics.length > 1 && <strong>Test final con todos los temas. </strong>}
           {day.topics.length > 0 && `Temas ${day.topics.map((t) => t.number).join(', ')}. `}
           {day.question_count && plural(day.question_count, 'pregunta', 'preguntas') + '.'}
         </p>
+        {!done && left > 0 && topics.length > 1 && (
+          <p className="text-on-surface-variant mt-1">Hazlo al acabar los temas: {left === 1 ? 'te queda 1' : `te quedan ${left}`}.</p>
+        )}
         {createTest.error && <p className="text-error mt-1">{createTest.error.message}</p>}
       </div>
       {!done && day.test && (
-        <button type="button" onClick={start} disabled={createTest.isPending} className={`${primaryButton} shrink-0`}>
+        <button type="button" onClick={start} disabled={createTest.isPending} className={`${left > 0 ? secondaryButton : primaryButton} shrink-0 self-start sm:self-center`}>
           {createTest.isPending ? 'Preparando…' : openId ? 'Continuar test' : 'Hacer el test'}
         </button>
       )}
@@ -415,8 +422,16 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
             current={stage?.step === 2}
             title={task ? day.label : session.new_topics.length + session.extra_topics.length > 1 ? 'Temas de hoy' : 'Tema nuevo'}
             meta={session.minutes.new_topics ? `~${formatMinutes(session.minutes.new_topics)}` : undefined}
-            done={task ? day.status === 'done' : session.new_topics.length > 0 && session.new_topics.every((t) => t.studied)}
+            done={task ? day.status === 'done' && session.review_topics.every((t) => t.studied && (t.test === null || t.test.status === 'done')) : session.new_topics.length > 0 && session.new_topics.every((t) => t.studied)}
           >
+            {session.review_topics.length > 0 && (
+              <>
+                <p className="text-sm text-on-surface-variant">
+                  Tema a tema: relee sus apuntes con calma y haz su test.{session.review_topics.length > 1 && ' Al final, un test los mezcla todos.'}
+                </p>
+                {session.review_topics.map((t) => row(t))}
+              </>
+            )}
             {task && <CalendarTask session={session} />}
             {[...session.new_topics, ...session.extra_topics].some((t) => t.test !== null) && (
               <p className="text-sm text-on-surface-variant">Al terminar cada tema, haz su test: de ahí sale su nota. En el cierre los repasas todos juntos.</p>

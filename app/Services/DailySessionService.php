@@ -11,6 +11,7 @@ use App\Models\UserTopicModel;
 // Sesión de estudio de hoy: une el repaso espaciado (SM-2), las preguntas falladas y el calendario en un solo plan.
 //   1. Repaso mixto: un test con los temas que tocan, los más atrasados primero.
 //   2. Lo del día: los temas (o el test que toque en el calendario). Si hay varios, cada uno acaba con su test.
+//      En los repasos (semanal y de bloque), cada tema se relee y tiene su test, y al final va el del día, que los mezcla.
 //   3. Cierre: test de todos los temas de hoy y revisión de los fallos.
 // La nota de cada tema sale de sus tests; solo se la pone el opositor si no hay preguntas suficientes.
 // La usan la pantalla Hoy, el email diario y el servidor MCP.
@@ -22,6 +23,11 @@ class DailySessionService
 
     // Preguntas del test de cada tema cuando hoy hay varios
     private const TOPIC_TEST_QUESTIONS = 10;
+
+    // En un día de repaso con más temas que estos, el test de cada uno es más corto para dejar tiempo a los apuntes
+    private const REVIEW_LONG_TESTS_MAX_TOPICS = 5;
+
+    private const REVIEW_SHORT_TEST_QUESTIONS = 5;
 
     // Sesión libre: preguntas del test de cada tema y del final, que mezcla los estudiados a partes iguales
     private const FREE_TOPIC_QUESTIONS = 20;
@@ -47,10 +53,10 @@ class DailySessionService
         $open   = array_values(array_filter($daily, static fn ($a) => $a['status'] !== 'completed'))[0] ?? null;
         $done   = array_values(array_filter($daily, static fn ($a) => $a['status'] === 'completed'));
 
-        ['new' => $newTopics, 'extra' => $extraTopics, 'closing' => $closing] = $this->topicsOfToday($userId, $ctx);
+        ['new' => $newTopics, 'extra' => $extraTopics, 'review' => $reviewTopics, 'closing' => $closing] = $this->topicsOfToday($userId, $ctx);
 
         // Los hechos también cuentan: el tiempo de estudio no debe crecer al hacerlos
-        $topicTests = array_filter(array_column([...$newTopics, ...$extraTopics], 'test'));
+        $topicTests = array_filter(array_column([...$newTopics, ...$reviewTopics, ...$extraTopics], 'test'));
         $questions = $review['question_count'];
         $status    = match (true) {
             $open !== null   => 'in_progress',
@@ -63,6 +69,7 @@ class DailySessionService
 
         $reviewMinutes  = $status === 'none' ? 0 : DailyReview::minutes($open !== null ? (int) $open['question_count'] : $questions);
         $closingMinutes = $closing === null ? 0 : DailyReview::minutes($closing['question_count']);
+        $dayTestMinutes = $reviewTopics === [] ? 0 : DailyReview::minutes((int) ($ctx['day']['question_count'] ?? 0));
 
         return [
             'date'          => $today,
@@ -73,8 +80,9 @@ class DailySessionService
                 'source'     => $ctx['minutes_source'],
                 'review'     => $reviewMinutes,
                 'closing'    => $closingMinutes,
-                'new_topics' => $ctx['minutes'] !== null && ($newTopics !== [] || ($ctx['day']['type'] ?? null) === 'caso_practico')
-                    ? max(0, $ctx['minutes'] - $reviewMinutes - $closingMinutes - array_sum(array_column($topicTests, 'minutes')))
+                // Para leer: los temas nuevos o, en un día de repaso, los apuntes de los que se repasan
+                'new_topics' => $ctx['minutes'] !== null && ($newTopics !== [] || $reviewTopics !== [] || ($ctx['day']['type'] ?? null) === 'caso_practico')
+                    ? max(0, $ctx['minutes'] - $reviewMinutes - $closingMinutes - $dayTestMinutes - array_sum(array_column($topicTests, 'minutes')))
                     : null,
             ],
             'review'        => [
@@ -94,13 +102,15 @@ class DailySessionService
             ],
             'manual_reviews' => $manual,
             'new_topics'     => $newTopics,
+            // Temas del repaso semanal o de bloque: apuntes y test de cada uno, antes del test del día
+            'review_topics'  => $reviewTopics,
             'extra_topics'   => $extraTopics,
             'closing'        => $closing,
             'mistakes'       => $this->mistakes($userId, $ctx),
             'done'           => ! $ctx['rest']
                 && in_array($status, ['done', 'none'], true)
                 && array_filter($manual, static fn ($t) => ! $t['studied']) === []
-                && array_filter($newTopics, static fn ($t) => ! $t['studied']) === []
+                && array_filter([...$newTopics, ...$reviewTopics], static fn ($t) => ! $t['studied']) === []
                 && array_filter($topicTests, static fn ($t) => $t['status'] !== 'done') === []
                 && ($closing === null || $closing['status'] === 'done')
                 && ($dayStatus === null || in_array($dayStatus, ['done', 'skipped'], true)),
@@ -143,7 +153,7 @@ class DailySessionService
     {
         $ctx    = $this->context($userId);
         $today  = $this->topicsOfToday($userId, $ctx);
-        $topics = array_column([...$today['new'], ...$today['extra']], null, 'topic_id');
+        $topics = array_column([...$today['new'], ...$today['review'], ...$today['extra']], null, 'topic_id');
         $topic  = $topics[$topicId] ?? null;
         if ($topic === null) {
             return 'Ese tema no está en la sesión de hoy';
@@ -152,7 +162,10 @@ class DailySessionService
             return 'Ese tema no tiene preguntas suficientes para un test';
         }
         if ($topic['test'] === null) {
-            return $this->closingTest($userId, $ctx);
+            // En un día de repaso, el único tema con preguntas tiene ya el test del día
+            return in_array($topicId, array_column($today['review'], 'topic_id'), true)
+                ? service('studyPlan')->createDayTest($userId, $ctx['today'])
+                : $this->closingTest($userId, $ctx);
         }
         if ($topic['test']['open_test_id'] !== null) {
             return ['test_id' => $topic['test']['open_test_id'], 'question_count' => $topic['test']['question_count'], 'reused' => true];
@@ -200,11 +213,12 @@ class DailySessionService
     private function topicsOfToday(int $userId, array $ctx): array
     {
         $new     = $this->newTopics($userId, $ctx);
-        $extra   = $this->extraTopics($userId, $ctx, $new);
+        $review  = $this->reviewTopics($userId, $ctx);
+        $extra   = $this->extraTopics($userId, $ctx, [...$new, ...$review]);
         $closing = $this->closing($ctx, $new, $extra);
         $several = count($closing['topic_ids'] ?? []) > 1;
 
-        return ['new' => $this->withTests($ctx, $new, $several), 'extra' => $this->withTests($ctx, $extra, $several), 'closing' => $closing];
+        return ['new' => $this->withTests($ctx, $new, $several), 'review' => $review, 'extra' => $this->withTests($ctx, $extra, $several), 'closing' => $closing];
     }
 
     /**
@@ -427,6 +441,7 @@ class DailySessionService
     {
         $day      = $ctx['day'];
         $type     = $day['type'] ?? null;
+        $weekly   = $this->reviewTopics($userId, $ctx);
         $excluded = $day !== null && ($type === 'nuevo' || in_array($type, self::TOPIC_TEST_TYPES, true))
             ? array_column($day['topics'], 'topic_id')
             : [];
@@ -445,7 +460,14 @@ class DailySessionService
         );
 
         $dayTest = $ctx['rest'] || $type === null || $type === 'nuevo' ? null : (int) ($day['question_count'] ?? 0);
-        $budget  = $type === 'examen' ? 0 : DailyReview::budget($ctx['minutes'], $dayTest, count($topics));
+        $budget  = match (true) {
+            $type === 'examen' => 0,
+            $weekly !== []     => DailyReview::reviewDayBudget(
+                $ctx['minutes'],
+                $dayTest + array_sum(array_map(static fn ($t) => $t['test']['question_count'] ?? 0, $weekly)),
+            ),
+            default            => DailyReview::budget($ctx['minutes'], $dayTest, count($topics)),
+        };
         $result  = DailyReview::compose(array_keys($topics), $this->questionPool($userId, array_keys($topics)), $failed, $budget);
 
         $summary = [];
@@ -488,7 +510,8 @@ class DailySessionService
     // Temas que tocan y no tienen preguntas para un test: se repasan leyendo y se puntúan a mano
     private function manualReviews(array $ctx): array
     {
-        $excluded = ($ctx['day']['type'] ?? null) === 'nuevo' ? array_column($ctx['day']['topics'], 'topic_id') : [];
+        // Los del propio día se estudian en el paso 2
+        $excluded = in_array($ctx['day']['type'] ?? null, ['nuevo', ...StudyPlanService::TOPIC_REVIEW_TYPES], true) ? array_column($ctx['day']['topics'], 'topic_id') : [];
         $done     = [];
         foreach ($ctx['reviewed_today'] as $id => $r) {
             if (! $r['first'] && in_array('self', $r['sources'], true) && isset($ctx['topics'][$id])
@@ -554,10 +577,44 @@ class DailySessionService
         return array_values(array_diff(array_keys($unseen), $ctx['extra']));
     }
 
-    // Temas que el usuario ha añadido a mano a su sesión de hoy
-    private function extraTopics(int $userId, array $ctx, array $newTopics): array
+    // Temas del repaso semanal o de bloque de hoy, cada uno con su test si hay varios con preguntas. El test del día,
+    // que los mezcla, no los da por repasados: antes hay que releerlos y hacer el suyo.
+    private function reviewTopics(int $userId, array $ctx): array
     {
-        $ids    = array_values(array_filter(array_diff($ctx['extra'], array_column($newTopics, 'topic_id')), static fn ($id) => isset($ctx['topics'][$id])));
+        $day = $ctx['day'];
+        if ($day === null || ! in_array($day['type'], StudyPlanService::TOPIC_REVIEW_TYPES, true)) {
+            return [];
+        }
+        // Día marcado a mano como hecho o saltado: no queda nada que pedir
+        if ($day['status_source'] === 'manual' && in_array($day['status'], ['done', 'skipped'], true)) {
+            return [];
+        }
+        $ids     = array_values(array_filter(array_column($day['topics'], 'topic_id'), static fn ($id) => isset($ctx['topics'][$id])));
+        $several = count(array_filter($ids, fn ($id) => $this->hasEnoughQuestions($ctx, $id))) > 1;
+        $count   = count($ids) > self::REVIEW_LONG_TESTS_MAX_TOPICS ? self::REVIEW_SHORT_TEST_QUESTIONS : self::TOPIC_TEST_QUESTIONS;
+        $notes   = $this->withNotes($userId, $ids);
+        $result  = [];
+        foreach ($ids as $id) {
+            $tested   = $several ? $this->hasOwnTest($ctx, $id) : $this->testedToday($ctx, $id);
+            $result[] = $this->topicInfo($ctx['topics'][$id], $ctx) + [
+                'studied'   => $tested || in_array('self', $ctx['reviewed_today'][$id]['sources'] ?? [], true),
+                'has_notes' => isset($notes[$id]),
+            ];
+        }
+
+        return $this->withTests($ctx, $result, $several, $count, true);
+    }
+
+    // Hoy se ha corregido un test solo de este tema
+    private function hasOwnTest(array $ctx, int $topicId): bool
+    {
+        return array_filter($ctx['tests'], static fn ($a) => $a['status'] === 'completed' && $a['topics'] === [$topicId]) !== [];
+    }
+
+    // Temas que el usuario ha añadido a mano a su sesión de hoy. $dayTopics: los que ya están por ser los del día
+    private function extraTopics(int $userId, array $ctx, array $dayTopics): array
+    {
+        $ids    = array_values(array_filter(array_diff($ctx['extra'], array_column($dayTopics, 'topic_id')), static fn ($id) => isset($ctx['topics'][$id])));
         $notes  = $this->withNotes($userId, $ids);
         $result = [];
         foreach ($ids as $id) {
@@ -605,19 +662,19 @@ class DailySessionService
     }
 
     // Añade a cada tema su test, que se hace al terminar de estudiarlo. null si no le toca: no tiene preguntas
-    // suficientes o es el único de hoy, que ya tiene el de cierre.
-    private function withTests(array $ctx, array $topics, bool $several): array
+    // suficientes o es el único de hoy, que ya tiene el de cierre. $own: solo vale uno que sea de ese tema nada más
+    private function withTests(array $ctx, array $topics, bool $several, int $questions = self::TOPIC_TEST_QUESTIONS, bool $own = false): array
     {
-        return array_map(function (array $t) use ($ctx, $several): array {
+        return array_map(function (array $t) use ($ctx, $several, $questions, $own): array {
             if (! $several || $t['self_rated']) {
                 return $t + ['test' => null];
             }
-            $done = $this->testedToday($ctx, $t['topic_id']);
+            $done = $own ? $this->hasOwnTest($ctx, $t['topic_id']) : $this->testedToday($ctx, $t['topic_id']);
             $open = $done ? null : (array_values(array_filter(
                 $ctx['tests'],
                 static fn ($a) => $a['status'] !== 'completed' && $a['topics'] === [$t['topic_id']],
             ))[0] ?? null);
-            $count = $open !== null ? (int) $open['question_count'] : min(self::TOPIC_TEST_QUESTIONS, $t['available_questions']);
+            $count = $open !== null ? (int) $open['question_count'] : min($questions, $t['available_questions']);
 
             return $t + ['test' => [
                 'status'         => $done ? 'done' : ($open !== null ? 'in_progress' : 'pending'),
@@ -637,7 +694,7 @@ class DailySessionService
 
     // Crea un test de esos temas a partes iguales. Primero las falladas que toca repetir y después las que hace más
     // que no salen, para que el cierre no repita las del test de cada tema mientras haya otras.
-    private function createTopicsTest(int $userId, string $today, array $topicIds, int $count): array
+    public function createTopicsTest(int $userId, string $today, array $topicIds, int $count): array|string
     {
         $due    = service('questionSchedule')->due($userId, $today);
         $groups = $this->questionPool($userId, $topicIds);
@@ -654,6 +711,9 @@ class DailySessionService
                     $ids[] = $group[$i]['id'];
                 }
             }
+        }
+        if ($ids === []) {
+            return 'Esos temas no tienen preguntas en tu banco';
         }
         shuffle($ids);
         $test = service('tests')->createFromQuestions($userId, 'topics', $ids)['test'];

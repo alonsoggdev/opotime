@@ -29,6 +29,9 @@ class StudyPlanService
         'examen'            => 'Examen',
     ];
 
+    // Días que repasan unos temas: cada uno con sus apuntes y su test, y al final el del día, que los mezcla
+    public const TOPIC_REVIEW_TYPES = ['repaso', 'repaso_bloque'];
+
     public const REST_TYPES = ['descanso', 'festivo', 'examen'];
 
     // Repasos que cuentan como estudio de un tema. Un test solo cuenta si es del tema nuevo de ese día (ver context)
@@ -493,7 +496,14 @@ class StudyPlanService
                 ];
             }
         }
-        $result = service('tests')->createPractice($userId, $day['test']['params']);
+        $params = $day['test']['params'];
+        if (in_array($day['type'], self::TOPIC_REVIEW_TYPES, true) && count($params['topic_ids']) > 1) {
+            // Viene después del test de cada tema: mejor preguntas que no acaben de salir
+            $test   = service('dailySession')->createTopicsTest($userId, $this->today(), $params['topic_ids'], $params['question_count']);
+            $result = is_string($test) ? $test : $test + ['app_url' => service('oauth')->frontendUrl() . '/tests?open=' . $test['test_id']];
+        } else {
+            $result = service('tests')->createPractice($userId, $params);
+        }
         if (is_string($result)) {
             return $result;
         }
@@ -1233,7 +1243,7 @@ class StudyPlanService
                 'simulacro_parcial' => in_array($t['mode'], ['full', 'exam'], true),
                 'repaso_fallos'     => in_array($t['mode'], ['failed', 'review'], true),
                 // El test del día mezcla sus temas: el de uno solo no basta si hay más
-                'nuevo'             => $topicIds !== [] && count(array_intersect($topicIds, $t['topic_ids'])) >= min(2, count($topicIds)),
+                'nuevo', 'repaso', 'repaso_bloque' => ($topicIds !== [] || $day['type'] !== 'nuevo') && count(array_intersect($topicIds, $t['topic_ids'])) >= min(2, count($topicIds)),
                 default             => $topicIds === [] || array_intersect($topicIds, $t['topic_ids']) !== [],
             };
             if ($ok) {
@@ -1300,8 +1310,8 @@ class StudyPlanService
                     ['key' => 'logistica', 'label' => 'Preparar documentación y logística del examen'],
                 ]
                 : [
-                    ['key' => 'esquemas', 'label' => 'Releer los esquemas de los temas de la semana'],
-                    ['key' => 'test', 'label' => 'Test de repaso de la semana'],
+                    ['key' => 'esquemas', 'label' => 'Releer los apuntes de cada tema y hacer su test'],
+                    ['key' => 'test', 'label' => 'Test final con todos los temas de la semana'],
                     ['key' => 'fallos', 'label' => 'Revisar los fallos y pasarlos a los apuntes'],
                 ],
             'simulacro_bloque' => [
@@ -1310,8 +1320,8 @@ class StudyPlanService
                 ['key' => 'apuntes', 'label' => 'Llevar los fallos a los apuntes y anotar los temas flojos'],
             ],
             'repaso_bloque' => [
-                ['key' => 'esquemas', 'label' => 'Releer los esquemas del bloque'],
-                ['key' => 'test', 'label' => 'Test del bloque'],
+                ['key' => 'esquemas', 'label' => 'Releer los apuntes de cada tema y hacer su test'],
+                ['key' => 'test', 'label' => 'Test final con todos los temas del repaso'],
                 ['key' => 'fallos', 'label' => 'Repasar los fallos del bloque'],
             ],
             'simulacro_parcial' => [
