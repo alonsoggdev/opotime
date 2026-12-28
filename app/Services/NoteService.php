@@ -394,6 +394,23 @@ class NoteService
         return (new QuestionScheduleService())->progress($userId, array_values(array_unique([...$this->questionIds($doc), ...$this->calloutQuestionIds($doc)])));
     }
 
+    // Temas cuyos apuntes tienen una tarjeta o un recuadro de estas preguntas: [question_id => [topic_id, …]]
+    public function topicsWithQuestions(int $userId, array $questionIds): array
+    {
+        if ($questionIds === []) {
+            return [];
+        }
+        $topics = [];
+        foreach ((new TopicNoteModel())->select('topic_id, content')->where('user_id', $userId)->like('content', '"questionId')->findAll() as $row) {
+            $doc = (array) json_decode((string) $row['content'], true);
+            foreach (array_intersect($questionIds, [...$this->questionIds($doc), ...$this->calloutQuestionIds($doc)]) as $id) {
+                $topics[$id][] = (int) $row['topic_id'];
+            }
+        }
+
+        return $topics;
+    }
+
     // Quita los recuadros cuyas preguntas están todas aprendidas (con una pendiente, el recuadro sigue haciendo falta)
     public function removeLearnedCallouts(array $node, array $learnedIds): array
     {

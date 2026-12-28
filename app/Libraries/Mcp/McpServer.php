@@ -90,7 +90,8 @@ class McpServer
                 . 'repasar y, cuando tengas una recomendación concreta, déjasela con send_oppy_message para que '
                 . 'Oppy, la mascota de la app, se la muestre. Puedes prepararle simulacros con create_practice_test '
                 . 'y añadir a su banco preguntas que leas de otras webs con add_questions. Todo su banco se recorre con '
-                . 'list_questions y las explicaciones se reescriben con update_questions. Su calendario de estudio '
+                . 'list_questions y se corrige con update_questions (explicación, enunciado, opciones, respuesta correcta o tema); '
+                . 'pídele confirmación antes de cambiar una respuesta correcta. Su calendario de estudio '
                 . '(qué toca cada día hasta el examen) está en get_calendar_plan y get_calendar_day, y su sesión de hoy en get_daily_session; ajústalo con '
                 . 'update_calendar_day, set_block_pace y add_calendar_exception. Sus apuntes de cada tema se listan con '
                 . 'list_notes, se leen en Markdown con get_notes (por ejemplo, para generar preguntas sobre ellos y '
@@ -260,7 +261,7 @@ class McpServer
                 'name'        => 'list_questions',
                 'title'       => 'Preguntas del banco',
                 'description' => 'Lista las preguntas del banco del opositor, incluidas las que nunca han salido en un test, con '
-                    . 'su tema, bloque, opciones, cuál es la correcta y la explicación completa. Con explanation_status: '
+                    . 'su tema, bloque, opciones (con su option_id), cuál es la correcta y la explicación completa. Con explanation_status: '
                     . 'source_only encuentra las que no explican nada (vacías o solo «Fuente: …»), para reescribirlas con '
                     . 'update_questions. Van por question_id ascendente: para seguir, repite la llamada con los mismos '
                     . 'filtros y cursor = next_cursor, hasta que sea null. total cuenta todas las que cumplen el filtro.',
@@ -281,12 +282,18 @@ class McpServer
             ],
             [
                 'name'        => 'update_questions',
-                'title'       => 'Reescribir explicaciones del banco',
-                'description' => 'Sustituye la explicación de preguntas que ya están en el banco del opositor (question_id de '
-                    . 'list_questions). Solo cambia la explicación: no toca el enunciado, las opciones, la respuesta correcta, el '
-                    . 'tema, las estadísticas ni los repasos. Se guarda tal cual, como texto sin formato (los saltos de línea se '
-                    . 'respetan), y reemplaza a la anterior: si quieres conservar la fuente, inclúyela al final. Las preguntas '
-                    . 'que no se pueden actualizar salen en errors y el resto se guarda. Máximo 100 por llamada.',
+                'title'       => 'Corregir preguntas del banco',
+                'description' => 'Corrige preguntas que ya están en el banco del opositor (question_id de list_questions): la '
+                    . 'explicación, el enunciado, las opciones, la respuesta correcta o el tema. Envía solo lo que cambia: lo omitido '
+                    . 'queda igual. ANTES DE CAMBIAR LA RESPUESTA CORRECTA enséñale al opositor la actual, la nueva y en qué te basas, y '
+                    . 'espera a que lo confirme. Al cambiarla, los tests ya hechos conservan su nota y el repaso espaciado de la '
+                    . 'pregunta empieza de nuevo; los demás cambios no tocan los repasos. options es la lista completa y en su orden: '
+                    . 'incluye también las que no cambian, con su option_id, para no romper el historial; las que falten se quitan, '
+                    . 'salvo que aparezcan en tests ya hechos (da error). Los textos se guardan tal cual, sin formato, y reemplazan a '
+                    . 'los anteriores: si quieres conservar la fuente de la explicación, inclúyela al final. updated dice, por '
+                    . 'pregunta, qué ha cambiado (changed vacío = ya estaba así); si trae notes_to_review, los apuntes de esos temas '
+                    . 'tienen una tarjeta o un recuadro de la pregunta con la respuesta antigua: ofrécele corregirlos. Cada pregunta '
+                    . 'se guarda entera o no se guarda: las que fallan salen en errors y el resto se guarda. Máximo 100 por llamada.',
                 'inputSchema' => [
                     'type'       => 'object',
                     'properties' => [
@@ -295,12 +302,31 @@ class McpServer
                             'minItems' => 1,
                             'maxItems' => QuestionService::MAX_UPDATE,
                             'items'    => [
-                                'type'       => 'object',
-                                'properties' => [
+                                'type'          => 'object',
+                                'minProperties' => 2,
+                                'properties'    => [
                                     'question_id' => ['type' => 'integer', 'description' => 'ID de la pregunta (ver list_questions)'],
                                     'explanation' => ['type' => 'string', 'minLength' => 1, 'maxLength' => QuestionService::MAX_EXPLANATION, 'description' => 'Nueva explicación completa'],
+                                    'statement'   => ['type' => 'string', 'minLength' => 1, 'maxLength' => QuestionService::MAX_STATEMENT, 'description' => 'Nuevo enunciado completo. No puede ser el de otra pregunta del banco'],
+                                    'topic_id'    => ['type' => 'integer', 'description' => 'Tema al que se mueve (ver list_topics). Su bloque pasa a ser el de ese tema'],
+                                    'options'     => [
+                                        'type'        => 'array',
+                                        'minItems'    => 2,
+                                        'maxItems'    => QuestionService::MAX_OPTIONS,
+                                        'description' => 'Todas las opciones, con al menos una correcta',
+                                        'items'       => [
+                                            'type'       => 'object',
+                                            'properties' => [
+                                                'option_id'  => ['type' => 'integer', 'description' => 'ID de la opción si ya existía (ver list_questions); sin él, es nueva'],
+                                                'text'       => ['type' => 'string', 'minLength' => 1, 'maxLength' => QuestionService::MAX_OPTION, 'description' => 'Texto de la opción, sin la letra'],
+                                                'is_correct' => ['type' => 'boolean'],
+                                            ],
+                                            'required'             => ['text', 'is_correct'],
+                                            'additionalProperties' => false,
+                                        ],
+                                    ],
                                 ],
-                                'required'             => ['question_id', 'explanation'],
+                                'required'             => ['question_id'],
                                 'additionalProperties' => false,
                             ],
                         ],
@@ -308,7 +334,7 @@ class McpServer
                     'required'             => ['questions'],
                     'additionalProperties' => false,
                 ],
-                'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => true, 'openWorldHint' => false],
+                'annotations' => ['readOnlyHint' => false, 'destructiveHint' => true, 'idempotentHint' => true, 'openWorldHint' => false],
             ],
             ...$this->calendarTools(),
             ...NoteTools::definitions(),
@@ -780,6 +806,7 @@ class McpServer
                 'block_id'     => $q['block_id'] !== null ? (int) $q['block_id'] : null,
                 'explanation'  => $q['explanation'],
                 'options'      => array_map(static fn (array $o) => [
+                    'option_id'  => (int) $o['id'],
                     'text'       => $o['text'],
                     'is_correct' => (int) $o['is_correct'] === 1,
                 ], $q['options']),
@@ -791,7 +818,7 @@ class McpServer
 
     private function updateQuestions(array $args): array|string
     {
-        $result = service('questions')->updateExplanations($this->userId, (array) ($args['questions'] ?? []));
+        $result = service('questions')->updateQuestions($this->userId, (array) ($args['questions'] ?? []));
         if (is_string($result)) {
             return $result . '.';
         }

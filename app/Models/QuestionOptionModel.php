@@ -33,6 +33,24 @@ class QuestionOptionModel extends Model
             ->findAll();
     }
 
+    // Deja la pregunta con estas opciones ({ id (null = nueva), text, is_correct, position }) conservando los IDs que ya existían
+    public function syncForQuestion(int $questionId, array $rows): void
+    {
+        $keep  = array_filter(array_column($rows, 'id'));
+        $query = $this->db->table('question_options')->where('question_id', $questionId);
+        if ($keep !== []) {
+            $query->whereNotIn('id', $keep);
+        }
+        $query->delete();
+
+        foreach ($rows as $row) {
+            $data = array_diff_key($row, ['id' => true]);
+            $row['id'] !== null
+                ? $this->db->table('question_options')->where('id', $row['id'])->where('question_id', $questionId)->update($data)
+                : $this->db->table('question_options')->insert([...$data, 'question_id' => $questionId]);
+        }
+    }
+
     // Sustituye todas las opciones de una pregunta
     public function replaceForQuestion(int $questionId, array $options): void
     {

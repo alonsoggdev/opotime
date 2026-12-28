@@ -238,7 +238,7 @@ class TestController extends BaseController
         }
 
         $rows = $db->query(
-            "SELECT taa.question_id, taa.selected_option_ids, taa.possible_option_ids, taa.result
+            "SELECT taa.question_id, taa.selected_option_ids, taa.possible_option_ids, taa.past_correct_option_ids, taa.result
              FROM test_attempt_answers taa
              JOIN test_attempts ta ON ta.id = taa.test_attempt_id
              WHERE ta.user_id = ? AND ta.status = 'completed'
@@ -274,7 +274,9 @@ class TestController extends BaseController
                 $buckets[$n]['correct']++;
             }
             if ($possible !== []) {
-                $correctIds = $correctByQuestion[(int) $row['question_id']] ?? [];
+                $correctIds = $row['past_correct_option_ids'] !== null
+                    ? array_map('intval', (array) json_decode((string) $row['past_correct_option_ids'], true))
+                    : $correctByQuestion[(int) $row['question_id']] ?? [];
                 if ($correctIds !== [] && array_diff($correctIds, $candidates) === []) {
                     $buckets[$n]['in_candidates']++;
                 }

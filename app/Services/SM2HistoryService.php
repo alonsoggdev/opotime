@@ -261,7 +261,8 @@ class SM2HistoryService
     private function testScores(int $userId): array
     {
         $rows = db_connect()->table('test_attempt_answers taa')
-            ->select('ta.completed_at, q.topic_id, taa.result')
+            // El tema que tenía la pregunta entonces: moverla después no cambia los repasos ya hechos
+            ->select('ta.completed_at, COALESCE(taa.past_topic_id, q.topic_id) AS topic_id, taa.result')
             ->join('test_attempts ta', 'ta.id = taa.test_attempt_id')
             ->join('questions q', 'q.id = taa.question_id')
             ->where('ta.user_id', $userId)

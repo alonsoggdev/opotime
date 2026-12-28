@@ -5,7 +5,7 @@ use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
 
 /**
- * Revisión del banco por MCP: list_questions lo recorre entero y update_questions reescribe explicaciones.
+ * Revisión del banco por MCP: list_questions lo recorre entero y update_questions corrige preguntas.
  *
  * @internal
  */
@@ -55,7 +55,7 @@ final class QuestionBankMcpTest extends CIUnitTestCase
 
         $this->assertTrue($tools['list_questions']['annotations']['readOnlyHint']);
         $this->assertFalse($tools['update_questions']['annotations']['readOnlyHint']);
-        $this->assertFalse($tools['update_questions']['annotations']['destructiveHint']);
+        $this->assertTrue($tools['update_questions']['annotations']['destructiveHint']);
         $this->assertTrue($tools['update_questions']['annotations']['idempotentHint']);
     }
 
@@ -73,7 +73,7 @@ final class QuestionBankMcpTest extends CIUnitTestCase
                 'topic_number' => 7,
                 'block_id'     => $this->blockId,
                 'explanation'  => $long,
-                'options'      => [['text' => 'Buena', 'is_correct' => true], ['text' => 'Mala', 'is_correct' => false]],
+                'options'      => [['option_id' => $this->optionIds($id)[0], 'text' => 'Buena', 'is_correct' => true], ['option_id' => $this->optionIds($id)[1], 'text' => 'Mala', 'is_correct' => false]],
             ]],
             'total'       => 1,
             'next_cursor' => null,
@@ -191,7 +191,9 @@ final class QuestionBankMcpTest extends CIUnitTestCase
         // Repetir la llamada da la misma respuesta y no cambia nada
         $this->db->table('questions')->where('id', $a)->update(['updated_at' => '2026-01-01 00:00:00']);
         $before = $this->row($a);
-        $this->assertSame($result, $this->tool('update_questions', $args)['structuredContent']);
+        $again = $this->tool('update_questions', $args)['structuredContent'];
+        $this->assertSame([[], []], array_column($again['updated'], 'changed'));
+        $this->assertSame(array_diff_key($result, ['updated' => 1]), array_diff_key($again, ['updated' => 1]));
         $this->assertSame($before, $this->row($a));
     }
 
@@ -228,18 +230,219 @@ final class QuestionBankMcpTest extends CIUnitTestCase
         $before   = $snapshot();
         $question = $this->row($id);
 
-        // Los campos de más se ignoran
-        $result = $this->tool('update_questions', ['questions' => [[
-            'question_id' => $id, 'explanation' => 'Art. 1 CE.', 'statement' => 'Otro', 'topic_id' => null,
-            'options'     => [['text' => 'Z', 'is_correct' => true]],
-        ]]])['structuredContent'];
-        $this->assertSame([$id], $result['updated_ids']);
+        $result = $this->tool('update_questions', ['questions' => [['question_id' => $id, 'explanation' => 'Art. 1 CE.']]])['structuredContent'];
+        $this->assertSame([1, [$id], []], [$result['updated_count'], $result['updated_ids'], $result['errors']]);
+        $this->assertSame([['question_id' => $id, 'changed' => ['explanation'], 'correct_answer_changed' => false, 'review_restarted' => false]], $result['updated']);
 
         $after = $this->row($id);
         $this->assertSame('Art. 1 CE.', $after['explanation']);
         unset($question['explanation'], $question['updated_at'], $after['explanation'], $after['updated_at']);
         $this->assertSame($question, $after);
         $this->assertSame($before, $snapshot());
+    }
+
+    public function testChangingTheCorrectAnswerRestartsReviewAndKeepsPastTests(): void
+    {
+        $id           = $this->question('¿Plazo?', null, ['topic_id' => $this->topicId]);
+        [$old, $new]  = $this->optionIds($id);
+        $testId       = $this->completedTest([$id => [$old]]);
+        $this->db->table('question_schedules')->insert(['user_id' => $this->userId, 'question_id' => $id, 'step' => 4, 'due_date' => null, 'lapses' => 2, 'updated_at' => '2026-06-01 10:00:00']);
+        $box = ['type' => 'callout', 'attrs' => ['icon' => '⚠️', 'tone' => 'idea', 'questionIds' => [$id]], 'content' => [['type' => 'paragraph']]];
+        (new \App\Services\NoteService())->save($this->userId, $this->topicId, ['type' => 'doc', 'content' => [$box]], 0);
+        $past = fn () => [
+            $this->db->table('test_attempts')->get()->getResultArray(),
+            $this->db->table('test_attempt_answers')->select('question_id, selected_option_ids, result')->get()->getResultArray(),
+        ];
+        $before = $past();
+
+        // Cambiar solo textos u orden, o añadir una incorrecta, no reinicia nada
+        $result = $this->update($id, ['options' => [
+            ['option_id' => $new, 'text' => 'Mala corregida', 'is_correct' => false], ['text' => 'Buena', 'is_correct' => true], ['text' => 'Extra', 'is_correct' => false],
+        ]]);
+        $this->assertSame([['options'], false, false], [$result['changed'], $result['correct_answer_changed'], $result['review_restarted']]);
+        $this->assertSame([$new, $old], array_slice($this->optionIds($id), 0, 2));
+        $this->assertNull($this->schedule($id)['due_date']);
+        $this->assertNull($this->db->table('test_attempt_answers')->get()->getRow()->past_correct_option_ids);
+
+        $result = $this->update($id, ['options' => [
+            ['option_id' => $old, 'text' => 'Buena', 'is_correct' => false], ['option_id' => $new, 'text' => 'Mala corregida', 'is_correct' => true],
+        ]]);
+        $this->assertSame([['options'], true, true, [$this->topicId]], [$result['changed'], $result['correct_answer_changed'], $result['review_restarted'], $result['notes_to_review']]);
+        $this->assertSame([$old, $new], $this->optionIds($id));
+        $this->assertSame(['0', date('Y-m-d', strtotime('+1 day')), '2'], array_map('strval', array_values($this->schedule($id))));
+        $this->assertSame($before, $past());
+
+        // El test antiguo se ve como se corrigió; el banco, con la correcta nueva
+        $service = service('tests');
+        $shown   = $service->detail($this->db->table('test_attempts')->where('id', $testId)->get()->getRowArray())['questions'][0];
+        $this->assertSame([$old], $this->correctIds($shown['options'], 'id'));
+        $this->assertArrayNotHasKey('past_correct_option_ids', $shown);
+        $listed = $this->tool('list_questions', [])['structuredContent']['questions'][0]['options'];
+        $this->assertSame([$new], $this->correctIds($listed, 'option_id'));
+
+        // Un segundo cambio conserva lo que era correcto en el primer test
+        $this->update($id, ['options' => [['option_id' => $old, 'text' => 'Buena', 'is_correct' => true], ['option_id' => $new, 'text' => 'Mala', 'is_correct' => true]]]);
+        $this->assertSame([$old], json_decode($this->db->table('test_attempt_answers')->get()->getRow()->past_correct_option_ids));
+    }
+
+    public function testRestartOnlyIfTheQuestionWasAnswered(): void
+    {
+        $swap = fn (int $id) => ['options' => array_map(static fn ($o, $i) => ['option_id' => $o, 'text' => "T{$i}", 'is_correct' => $i === 1], $this->optionIds($id), [0, 1])];
+        $new  = $this->question('Nunca ha salido', null);
+        $this->assertSame([true, false], array_values(array_intersect_key($this->update($new, $swap($new)), ['correct_answer_changed' => 1, 'review_restarted' => 1])));
+        $this->assertNull($this->schedule($new));
+
+        // Acertada siempre: no tenía repaso programado, pero lo acertado era la respuesta antigua
+        $right = $this->question('Siempre acertada', null);
+        $this->completedTest([$right => [$this->optionIds($right)[0]]]);
+        $this->assertTrue($this->update($right, $swap($right))['review_restarted']);
+        $this->assertSame(date('Y-m-d', strtotime('+1 day')), $this->schedule($right)['due_date']);
+    }
+
+    public function testMovingAQuestionChangesItsBlockButNotPastReviews(): void
+    {
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('topic_categories')->insert(['name' => 'Bloque B', 'created_at' => $now, 'updated_at' => $now]);
+        $blockB = (int) $this->db->insertID();
+        $topics = [];
+        foreach (['Mío', 'Ajeno'] as $title) {
+            $this->db->table('topics')->insert(['title' => $title, 'topic_number' => 9, 'category_id' => $blockB, 'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
+            $topics[] = (int) $this->db->insertID();
+        }
+        [$target, $foreign] = $topics;
+        $this->db->table('user_topics')->insert(['user_id' => $this->userId, 'topic_id' => $target, 'created_at' => $now, 'updated_at' => $now]);
+
+        // Tres preguntas en un test: el mínimo para que cuente como repaso del tema
+        $ids = array_map(fn ($s) => $this->question($s, null, ['topic_id' => $this->topicId, 'category_id' => $this->blockId]), ['A', 'B', 'C']);
+        $this->completedTest(array_combine($ids, array_map(fn ($id) => [$this->optionIds($id)[0]], $ids)));
+        $this->db->table('question_schedules')->insert(['user_id' => $this->userId, 'question_id' => $ids[0], 'step' => 2, 'due_date' => '2030-01-01', 'updated_at' => $now]);
+        $scores = fn () => (new ReflectionMethod(\App\Services\SM2HistoryService::class, 'testScores'))->invoke(new \App\Services\SM2HistoryService(), $this->userId);
+        $before = [$scores(), $this->schedule($ids[0])];
+        $this->assertArrayHasKey($this->topicId, reset($before[0]));
+
+        $result = $this->update($ids[0], ['topic_id' => $target]);
+        $this->assertSame([['topic_id'], false], [$result['changed'], $result['review_restarted']]);
+        $this->assertSame([(string) $target, null], [(string) $this->row($ids[0])['topic_id'], $this->row($ids[0])['category_id']]);
+        $this->assertSame([$ids[0]], $this->listIds(['block_id' => $blockB]));
+        $this->assertSame($before, [$scores(), $this->schedule($ids[0])]);
+
+        foreach ([[$foreign, 'El tema no existe'], [999999, 'El tema no existe'], [null, 'topic_id no es válido'], ['x', 'topic_id no es válido']] as [$bad, $reason]) {
+            $this->assertSame($reason, $this->updateError($ids[1], ['topic_id' => $bad]));
+            $this->assertSame((string) $this->topicId, (string) $this->row($ids[1])['topic_id']);
+        }
+    }
+
+    public function testInvalidOptionsAreRejected(): void
+    {
+        $id          = $this->question('P', 'Antes');
+        $other       = $this->optionIds($this->question('Q', null))[0];
+        [$a, $b]     = $this->optionIds($id);
+        $ok          = ['option_id' => $a, 'text' => 'Buena', 'is_correct' => true];
+        $wrong       = ['option_id' => $b, 'text' => 'Mala', 'is_correct' => false];
+        $before      = $this->db->table('question_options')->get()->getResultArray();
+        foreach ([
+            'una sola'         => [$ok],
+            'once'             => array_fill(0, 11, ['text' => 'x', 'is_correct' => true]),
+            'texto vacío'      => [$ok, ['text' => '  ', 'is_correct' => false]],
+            'ninguna correcta' => [['is_correct' => false] + $ok, $wrong],
+            'sin is_correct'   => [$ok, ['text' => 'x']],
+            'false de texto'   => [$ok, ['text' => 'x', 'is_correct' => 'false']],
+            'id de otra'       => [$ok, ['option_id' => $other] + $wrong],
+            'id repetido'      => [$ok, $ok],
+            'no es lista'      => 'x',
+        ] as $case => $options) {
+            // El resto de cambios de esa pregunta tampoco se guarda
+            $this->assertNotSame('', $this->updateError($id, ['explanation' => 'Después', 'options' => $options]), $case);
+        }
+        $this->assertSame('Antes', $this->row($id)['explanation']);
+        $this->assertSame($before, $this->db->table('question_options')->get()->getResultArray());
+        $this->assertStringContainsString('al menos un campo', $this->updateError($id, []));
+
+        // Una opción que sale en un test hecho no se puede quitar; si no ha salido, sí
+        $third = ['text' => 'Tercera', 'is_correct' => false];
+        $this->assertSame(['options'], $this->update($id, ['options' => [$ok, $third]])['changed']);
+        $this->completedTest([$id => [$this->optionIds($id)[1]]]);
+        $this->assertStringContainsString('tests ya hechos', $this->updateError($id, ['options' => [$ok, ['text' => 'Otra', 'is_correct' => false]]]));
+        $this->assertStringContainsString('tests ya hechos', $this->updateError($id, ['options' => [$third, ['text' => 'Otra', 'is_correct' => true]]]));
+    }
+
+    public function testDuplicateStatementsAndMixedBatch(): void
+    {
+        $a       = $this->question('Primera pregunta', null);
+        $b       = $this->question('Segunda', null);
+        $c       = $this->question('Tercera', null);
+        $foreign = $this->question('Ajena', null, [], $this->otherId);
+
+        $result = $this->tool('update_questions', ['questions' => [
+            ['question_id' => $a, 'statement' => ' Primera pregunta corregida '],
+            ['question_id' => $b, 'statement' => '3.  PRIMERA   pregunta corregida', 'explanation' => 'No se guarda'],
+            ['question_id' => $foreign, 'statement' => 'Robada', 'options' => [['text' => 'x', 'is_correct' => true], ['text' => 'y', 'is_correct' => false]]],
+            ['question_id' => $c, 'statement' => 'Primera pregunta', 'explanation' => 'Libre: A ya no se llama así'],
+            ['question_id' => $c, 'statement' => 'Repetida'],
+            ['question_id' => $b, 'statement' => 'Ajena'],
+        ]])['structuredContent'];
+
+        $this->assertSame([$a, $c, $b], $result['updated_ids']);
+        $this->assertSame([['statement'], ['explanation', 'statement'], ['statement']], array_column($result['updated'], 'changed'));
+        $this->assertSame([$b, $foreign, $c], array_column($result['errors'], 'question_id'));
+        $this->assertStringContainsString("question_id {$a}", $result['errors'][0]['reason']);
+        $this->assertSame('La pregunta no existe', $result['errors'][1]['reason']);
+        $this->assertSame(['Primera pregunta corregida', 'Ajena', 'Primera pregunta', 'Ajena'], array_map(fn ($id) => $this->row($id)['statement'], [$a, $b, $c, $foreign]));
+        $this->assertNull($this->row($b)['explanation']);
+        $this->assertCount(2, $this->optionIds($foreign));
+        $this->assertSame([], $this->update($a, ['statement' => 'Primera pregunta corregida'])['changed']);
+    }
+
+    private function update(int $id, array $changes): array
+    {
+        $result = $this->tool('update_questions', ['questions' => [['question_id' => $id, ...$changes]]])['structuredContent'];
+        $this->assertSame([], $result['errors']);
+
+        return $result['updated'][0];
+    }
+
+    private function updateError(int $id, array $changes): string
+    {
+        $result = $this->tool('update_questions', ['questions' => [['question_id' => $id, ...$changes]]])['structuredContent'];
+        $this->assertSame([], $result['updated']);
+
+        return $result['errors'][0]['reason'];
+    }
+
+    // Test corregido con estas respuestas: [question_id => [option_id, …]]
+    private function completedTest(array $answers): int
+    {
+        $now = '2026-06-01 10:00:00';
+        $this->db->table('test_attempts')->insert([
+            'user_id' => $this->userId, 'mode' => 'full', 'question_count' => count($answers), 'penalty' => 0, 'status' => 'in_progress',
+            'started_at' => $now, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $id = (int) $this->db->insertID();
+        foreach (array_keys($answers) as $i => $questionId) {
+            $this->db->table('test_attempt_answers')->insert(['test_attempt_id' => $id, 'question_id' => $questionId, 'position' => $i, 'created_at' => $now]);
+        }
+        service('tests')->complete(
+            $this->userId,
+            $this->db->table('test_attempts')->where('id', $id)->get()->getRowArray(),
+            array_map(static fn ($q, $o) => ['question_id' => $q, 'option_ids' => $o], array_keys($answers), $answers),
+        );
+
+        return $id;
+    }
+
+    private function optionIds(int $questionId): array
+    {
+        return array_map('intval', array_column($this->db->table('question_options')->where('question_id', $questionId)->orderBy('position')->get()->getResultArray(), 'id'));
+    }
+
+    private function correctIds(array $options, string $key): array
+    {
+        return array_values(array_map(static fn ($o) => (int) $o[$key], array_filter($options, static fn ($o) => (bool) $o['is_correct'])));
+    }
+
+    private function schedule(int $questionId): ?array
+    {
+        return $this->db->table('question_schedules')->select('step, due_date, lapses')->where('question_id', $questionId)->get()->getRowArray();
     }
 
     private function createUser(string $email): int
