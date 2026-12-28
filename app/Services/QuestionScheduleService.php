@@ -58,6 +58,27 @@ class QuestionScheduleService
         $this->save($userId, $changed);
     }
 
+    // La respuesta correcta ha cambiado: lo aprendido ya no vale y la pregunta vuelve a tocar mañana desde el primer plazo.
+    // Entra también la que se había acertado siempre (con la respuesta antigua). Si nunca ha salido en un test, no hay nada
+    // que reiniciar y devuelve false.
+    public function restart(int $userId, int $questionId, string $date): bool
+    {
+        $db    = db_connect();
+        $state = $db->table('question_schedules')->where('question_id', $questionId)->get()->getRowArray();
+        if ($state === null && $db->table('test_attempt_answers taa')
+            ->join('test_attempts ta', 'ta.id = taa.test_attempt_id')
+            ->where('taa.question_id', $questionId)->where('ta.status', 'completed')->countAllResults() === 0) {
+            return false;
+        }
+        $this->save($userId, [$questionId => [
+            'step'     => 0,
+            'due_date' => Dates::addDays($date, self::INTERVALS[0]),
+            'lapses'   => (int) ($state['lapses'] ?? 0),
+        ]]);
+
+        return true;
+    }
+
     // Vuelve a calcular el calendario de todas las preguntas a partir de los tests corregidos. Es idempotente.
     public function rebuildAll(): void
     {

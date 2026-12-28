@@ -759,7 +759,7 @@ class DailySessionService
     private function attemptsToday(int $userId, string $today, ?array $modes): array
     {
         $query = db_connect()->table('test_attempts ta')
-            ->select('ta.*, (SELECT GROUP_CONCAT(DISTINCT q.topic_id) FROM test_attempt_answers taa
+            ->select('ta.*, (SELECT GROUP_CONCAT(DISTINCT COALESCE(taa.past_topic_id, q.topic_id)) FROM test_attempt_answers taa
                 JOIN questions q ON q.id = taa.question_id WHERE taa.test_attempt_id = ta.id) AS topic_ids', false)
             ->where('ta.user_id', $userId)
             ->where('ta.created_at >=', $today . ' 00:00:00')->where('ta.created_at <=', $today . ' 23:59:59')

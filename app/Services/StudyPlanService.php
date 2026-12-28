@@ -1238,7 +1238,7 @@ class StudyPlanService
         // Tests corregidos en el rango, con los temas de sus preguntas
         $tests = [];
         $rows  = $db->query(
-            "SELECT ta.id, ta.mode, DATE(ta.completed_at) AS d, GROUP_CONCAT(DISTINCT q.topic_id) AS topic_ids
+            "SELECT ta.id, ta.mode, DATE(ta.completed_at) AS d, GROUP_CONCAT(DISTINCT COALESCE(taa.past_topic_id, q.topic_id)) AS topic_ids
              FROM test_attempts ta
              JOIN test_attempt_answers taa ON taa.test_attempt_id = ta.id
              JOIN questions q ON q.id = taa.question_id

@@ -85,7 +85,7 @@ function Modal({ title, onClose, children, wide = false }: { title: string; onCl
 
 // ─── Editor de pregunta ───────────────────────────────────────────────────────
 
-interface OptionDraft { key: string; text: string; is_correct: boolean }
+interface OptionDraft { key: string; option_id?: number; text: string; is_correct: boolean }
 
 function uid() {
   return Math.random().toString(36).slice(2)
@@ -113,7 +113,7 @@ function QuestionEditor({
   })
   const [options, setOptions] = useState<OptionDraft[]>(() =>
     question
-      ? question.options.map((o) => ({ key: uid(), text: o.text, is_correct: Number(o.is_correct) === 1 }))
+      ? question.options.map((o) => ({ key: uid(), option_id: Number(o.id), text: o.text, is_correct: Number(o.is_correct) === 1 }))
       : Array.from({ length: defaultOptions }, () => ({ key: uid(), text: '', is_correct: false })),
   )
   const [error, setError] = useState('')
@@ -137,7 +137,7 @@ function QuestionEditor({
       explanation: explanation.trim() || null,
       topic_id: link.topic_id,
       category_id: link.category_id,
-      options: filled.map((o) => ({ text: o.text.trim(), is_correct: o.is_correct })),
+      options: filled.map((o) => ({ option_id: o.option_id, text: o.text.trim(), is_correct: o.is_correct })),
     }
     setError('')
     try {

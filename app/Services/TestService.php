@@ -444,6 +444,12 @@ class TestService
         $attemptId = (int) $attempt['id'];
         $inNotes   = $this->questionsInNotes((int) $attempt['user_id'], array_map(static fn ($q) => (int) $q['question_id'], $questions));
         $questions = array_map(function (array $q) use ($completed, $attemptId, $inNotes): array {
+            // Un test corregido muestra la respuesta que era correcta entonces, aunque luego se haya cambiado
+            if ($completed && $q['past_correct_option_ids'] !== null) {
+                $correct      = array_map('intval', (array) json_decode((string) $q['past_correct_option_ids'], true));
+                $q['options'] = array_map(static fn (array $o) => [...$o, 'is_correct' => in_array((int) $o['id'], $correct, true) ? 1 : 0], $q['options']);
+            }
+            unset($q['past_correct_option_ids'], $q['past_topic_id']);
             $q['in_notes'] = isset($inNotes[(int) $q['question_id']]);
             $q['options'] = $this->shuffleOptions($q['options'], $attemptId, (int) $q['question_id']);
             foreach (['selected_option_ids', 'possible_option_ids'] as $field) {

@@ -2,6 +2,8 @@ import { apiFetch } from './api'
 import type { Question, QuestionSummary } from '../types'
 
 export interface QuestionOptionInput {
+  // La opción que ya existía: conserva su ID, del que dependen los tests hechos
+  option_id?: number
   text: string
   is_correct: boolean
 }
