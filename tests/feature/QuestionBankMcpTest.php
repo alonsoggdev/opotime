@@ -285,6 +285,51 @@ final class QuestionBankMcpTest extends CIUnitTestCase
         $this->assertSame([$old], json_decode($this->db->table('test_attempt_answers')->get()->getRow()->past_correct_option_ids));
     }
 
+    // El editor de la app (PUT /api/questions/:id) cuida el historial igual que update_questions
+    public function testAppEditorKeepsHistory(): void
+    {
+        $id          = $this->question('P', 'Antes', ['topic_id' => $this->topicId]);
+        [$old, $new] = $this->optionIds($id);
+        $testId      = $this->completedTest([$id => [$old]]);
+
+        $edit = fn (array $options, ?int $topicId) => $this->put($id, ['statement' => 'P2', 'explanation' => null, 'topic_id' => $topicId, 'category_id' => null, 'options' => $options]);
+        $this->assertSame(200, $edit([['option_id' => $old, 'text' => 'Bien', 'is_correct' => true], ['option_id' => $new, 'text' => 'Mal', 'is_correct' => false]], $this->topicId)->getStatusCode());
+        $this->assertSame([$old, $new], $this->optionIds($id));
+        $this->assertNull($this->schedule($id));
+        $answer = $this->db->table('test_attempt_answers')->get()->getRow();
+        $this->assertSame([null, null], [$answer->past_correct_option_ids, $answer->past_topic_id]);
+
+        // Quitar la que se marcó en un test: no se guarda nada
+        $response = $edit([['option_id' => $new, 'text' => 'Mal', 'is_correct' => true], ['text' => 'Otra', 'is_correct' => false]], null);
+        $this->assertSame(400, $response->getStatusCode());
+        $this->assertStringContainsString('«Bien» aparece en tests ya hechos', json_decode((string) $response->getBody(), true)['messages']['error']);
+        $this->assertSame((string) $this->topicId, (string) $this->row($id)['topic_id']);
+
+        $this->assertSame(200, $edit([['option_id' => $old, 'text' => 'Bien', 'is_correct' => false], ['option_id' => $new, 'text' => 'Mal', 'is_correct' => true]], null)->getStatusCode());
+        $this->assertNull($this->row($id)['topic_id']);
+        $this->assertSame(date('Y-m-d', strtotime('+1 day')), $this->schedule($id)['due_date']);
+        $this->assertSame((string) $this->topicId, (string) $this->db->table('test_attempt_answers')->get()->getRow()->past_topic_id);
+        $shown = service('tests')->detail($this->db->table('test_attempts')->where('id', $testId)->get()->getRowArray())['questions'][0];
+        $this->assertSame([$old], $this->correctIds($shown['options'], 'id'));
+
+        // Sin options, las opciones no se tocan
+        $this->assertSame(200, $this->put($id, ['explanation' => 'Nueva'])->getStatusCode());
+        $this->assertSame([$old, $new], $this->optionIds($id));
+        $this->assertSame(404, $this->put($this->question('Ajena', null, [], $this->otherId), ['statement' => 'x'])->getStatusCode());
+    }
+
+    private function put(int $id, array $body): \CodeIgniter\HTTP\ResponseInterface
+    {
+        $request = \Config\Services::incomingrequest(null, false);
+        $request->setBody(json_encode($body));
+        $request->setHeader('Content-Type', 'application/json');
+        $request->user = ['id' => $this->userId];
+        $controller    = new \App\Controllers\Api\QuestionController();
+        $controller->initController($request, \Config\Services::response(null, false), \Config\Services::logger());
+
+        return $controller->update($id);
+    }
+
     public function testRestartOnlyIfTheQuestionWasAnswered(): void
     {
         $swap = fn (int $id) => ['options' => array_map(static fn ($o, $i) => ['option_id' => $o, 'text' => "T{$i}", 'is_correct' => $i === 1], $this->optionIds($id), [0, 1])];

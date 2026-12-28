@@ -51,7 +51,7 @@ class QuestionOptionModel extends Model
         }
     }
 
-    // Sustituye todas las opciones de una pregunta
+    // Sustituye todas las opciones de una pregunta, con IDs nuevos: solo para preguntas nuevas (ver syncForQuestion)
     public function replaceForQuestion(int $questionId, array $options): void
     {
         $this->where('question_id', $questionId)->delete();

@@ -234,8 +234,41 @@ class QuestionService
             }
         }
 
+        return $this->saveChanges($userId, $question, $changes, $options);
+    }
+
+    // Guarda desde el editor de la app: $changes son columnas ya validadas y $options, la lista completa (null = no se tocan).
+    // Mismo cuidado con el historial que updateQuestions. Devuelve un mensaje de error o null.
+    public function updateFromEditor(int $userId, int $id, array $changes, ?array $options): ?string
+    {
+        $db = db_connect();
+        $db->transBegin();
+        try {
+            $question = $db->query('SELECT * FROM questions WHERE id = ? AND user_id = ? FOR UPDATE', [$id, $userId])->getRowArray();
+            $plan     = $question === null ? 'La pregunta no existe' : ($options === null ? null : $this->planOptions($id, $options));
+            if (is_string($plan)) {
+                $db->transRollback();
+
+                return $plan;
+            }
+            $this->saveChanges($userId, $question, $changes, $plan);
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            throw $e;
+        }
+
+        return null;
+    }
+
+    // $changes: columnas de la pregunta; $options: resultado de planOptions (null = no se tocan). Va dentro de una transacción.
+    private function saveChanges(int $userId, array $question, array $changes, ?array $options): array
+    {
+        $db = db_connect();
+        $id = (int) $question['id'];
+
         // Los tests ya corregidos recuerdan cómo era la pregunta
-        if (isset($changes['topic_id'])) {
+        if (array_key_exists('topic_id', $changes) && (int) $changes['topic_id'] !== (int) $question['topic_id']) {
             $this->rememberInTests($id, 'past_topic_id', (int) $question['topic_id']);
         }
         $correctChanged = $options !== null && $options['correct_before'] !== null;
@@ -311,8 +344,8 @@ class QuestionService
         $before  = array_keys(array_filter($current, static fn (array $o) => (int) $o['is_correct'] === 1));
         foreach (array_diff_key($current, $used) as $optionId => $option) {
             if (isset($inTests['options'][$optionId]) || ($inTests['answered'] && in_array($optionId, $before, true))) {
-                return "La opción {$optionId} («" . mb_strimwidth((string) $option['text'], 0, 60, '…') . '») aparece en tests ya hechos '
-                    . 'y no se puede quitar. Inclúyela con su option_id; su texto sí se puede cambiar';
+                return 'La respuesta «' . mb_strimwidth((string) $option['text'], 0, 60, '…') . '» aparece en tests ya hechos '
+                    . 'y no se puede quitar, pero sí puedes cambiar su texto';
             }
         }
 

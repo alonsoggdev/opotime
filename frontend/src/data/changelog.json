@@ -2,7 +2,7 @@
   {
     "version": "2.18",
     "date": "Diciembre 2026",
-    "description": "Tu Claude o ChatGPT conectado ya puede corregir las preguntas de tu banco: además de la explicación, el enunciado, las opciones, la respuesta correcta y el tema. Antes de cambiar una respuesta correcta te pedirá confirmación. Los tests que ya hiciste conservan su nota y se ven como se corrigieron, y esa pregunta vuelve a tus repasos desde el principio."
+    "description": "Tu Claude o ChatGPT conectado ya puede corregir las preguntas de tu banco: además de la explicación, el enunciado, las opciones, la respuesta correcta y el tema. Antes de cambiar una respuesta correcta te pedirá confirmación. Los tests que ya hiciste conservan su nota y se ven como se corrigieron, y esa pregunta vuelve a tus repasos desde el principio. Lo mismo ocurre ahora al editar una pregunta desde la app."
   },
   {
     "version": "2.17",

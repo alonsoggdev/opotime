@@ -6,7 +6,6 @@ namespace App\Controllers\Api;
 
 use App\Controllers\BaseController;
 use App\Models\QuestionModel;
-use App\Models\QuestionOptionModel;
 use CodeIgniter\API\ResponseTrait;
 use CodeIgniter\HTTP\ResponseInterface;
 
@@ -68,7 +67,7 @@ class QuestionController extends BaseController
         return $this->respondCreated(['question' => $this->loadOne($userId, $id)]);
     }
 
-    // PUT /api/questions/:id — actualización parcial; si llegan 'options' se sustituyen todas
+    // PUT /api/questions/:id — actualización parcial; 'options' es la lista completa, con option_id en las que ya existían
     public function update(int $id): ResponseInterface
     {
         $userId = (int) $this->request->user['id'];
@@ -98,16 +97,14 @@ class QuestionController extends BaseController
             'exam_id'     => $this->nullableId($merged['exam_id']),
             'topic_id'    => $this->nullableId($merged['topic_id']),
             'category_id' => $this->nullableId($merged['category_id']),
-            'updated_at'  => date('Y-m-d H:i:s'),
         ];
         if (array_key_exists('explanation', $data)) {
             $update['explanation'] = $this->nullableText($data['explanation']);
         }
 
-        $model->update($id, $update);
-
-        if (isset($data['options'])) {
-            (new QuestionOptionModel())->replaceForQuestion($id, (array) $data['options']);
+        $error = service('questions')->updateFromEditor($userId, $id, $update, isset($data['options']) ? (array) $data['options'] : null);
+        if ($error !== null) {
+            return $this->fail($error);
         }
 
         return $this->respond(['question' => $this->loadOne($userId, $id)]);
