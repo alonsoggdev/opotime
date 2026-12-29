@@ -106,10 +106,29 @@ export interface PlanDayTopic {
   studied: boolean
 }
 
+// Algo que hacer un día: un día puede juntar varias (temas nuevos, un simulacro de bloque, un caso práctico…)
+export interface DayActivity {
+  type: DayType
+  label: string
+  blocks: { block_id: number; name: string | null }[]
+  question_count: number | null
+  done: boolean
+  // null: no lleva test o lo cubre el que mezcla los temas del día
+  test: DayTest | null
+}
+
+export interface DayTest {
+  params: { mode: string; question_count: number; topic_ids: number[]; block_ids: number[] }
+  test_attempt_id: number | null
+  test_url: string | null
+}
+
 export interface PlanDay {
   date: string
   weekday: string
+  // Tipo principal; types los trae todos. Solo descanso, festivo y examen van siempre solos
   type: DayType
+  types: DayType[]
   label: string
   phase: 'temario' | 'consolidacion' | 'taper'
   is_today: boolean
@@ -119,13 +138,11 @@ export interface PlanDay {
   holiday: string | null
   topics: PlanDayTopic[]
   blocks: { block_id: number; name: string | null }[]
+  // La primera es la del tipo principal. Vacío en los días de descanso y en el examen
+  activities: DayActivity[]
   question_count: number | null
-  checklist: { key: string; label: string; done: boolean }[]
-  test: {
-    params: { mode: string; question_count: number; topic_ids: number[]; block_ids: number[] }
-    test_attempt_id: number | null
-    test_url: string | null
-  } | null
+  checklist: { key: string; type: DayType; label: string; done: boolean }[]
+  test: DayTest | null
   note: string | null
   app_url: string
 }
@@ -141,7 +158,10 @@ export interface DayChanges {
   checklist?: Record<string, boolean>
   note?: string
   reset?: boolean
-  type?: Exclude<DayType, 'examen'>
+  // Todos los tipos del día
+  types?: DayType[]
+  blocks?: Partial<Record<'repaso_bloque' | 'simulacro_bloque', number[]>>
+  question_counts?: Partial<Record<DayType, number>>
   add_topic_ids?: number[]
   // Un día puede tener temas nuevos y de repaso; si el tema ya está, cambia de papel
   add_new_topic_ids?: number[]
@@ -198,6 +218,6 @@ export function updatePlanDay(date: string, changes: DayChanges): Promise<PlanDa
   return apiFetch<PlanDay>(`/study-plan/days/${date}`, { method: 'PUT', body: JSON.stringify(changes) })
 }
 
-export function createDayTest(date: string): Promise<{ test_id: number; app_url: string }> {
-  return apiFetch<{ test_id: number; app_url: string }>(`/study-plan/days/${date}/test`, { method: 'POST' })
+export function createDayTest(date: string, type: DayType): Promise<{ test_id: number; app_url: string }> {
+  return apiFetch<{ test_id: number; app_url: string }>(`/study-plan/days/${date}/test`, { method: 'POST', body: JSON.stringify({ type }) })
 }

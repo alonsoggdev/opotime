@@ -13,6 +13,7 @@ use App\Models\UserTopicModel;
 //   2. Lo del día: los temas (o el test que toque en el calendario). Si hay varios, cada uno acaba con su test.
 //      En los repasos (semanal y de bloque), cada tema se relee y tiene su test, y al final va el del día, que los mezcla.
 //      Un día puede tener temas nuevos y de repaso: entonces los mezcla todos el test de cierre.
+//      Y puede juntar más cosas (simulacro o repaso de bloque, caso práctico…), cada una con su test (calendar.activities).
 //   3. Cierre: test de todos los temas de hoy y revisión de los fallos.
 // La nota de cada tema sale de sus tests; solo se la pone el opositor si no hay preguntas suficientes.
 // La usan la pantalla Hoy, el email diario y el servidor MCP.
@@ -71,6 +72,7 @@ class DailySessionService
         $reviewMinutes  = $status === 'none' ? 0 : DailyReview::minutes($open !== null ? (int) $open['question_count'] : $questions);
         $closingMinutes = $closing === null ? 0 : DailyReview::minutes($closing['question_count']);
         $dayTestMinutes = $reviewTopics === [] || $ctx['day']['type'] === 'nuevo' ? 0 : DailyReview::minutes((int) ($ctx['day']['question_count'] ?? 0));
+        $dayTestMinutes += DailyReview::minutes($this->extraQuestions($ctx));
 
         return [
             'date'          => $today,
@@ -82,7 +84,7 @@ class DailySessionService
                 'review'     => $reviewMinutes,
                 'closing'    => $closingMinutes,
                 // Para leer: los temas nuevos o, en un día de repaso, los apuntes de los que se repasan
-                'new_topics' => $ctx['minutes'] !== null && ($newTopics !== [] || $reviewTopics !== [] || ($ctx['day']['type'] ?? null) === 'caso_practico')
+                'new_topics' => $ctx['minutes'] !== null && ($newTopics !== [] || $reviewTopics !== [] || in_array('caso_practico', $ctx['day']['types'] ?? [], true))
                     ? max(0, $ctx['minutes'] - $reviewMinutes - $closingMinutes - $dayTestMinutes - array_sum(array_column($topicTests, 'minutes')))
                     : null,
             ],
@@ -259,7 +261,7 @@ class DailySessionService
         if ($new !== $currentIds) {
             if ($day !== null) {
                 // Sin temas, el día queda saltado: si no, el calendario lo volvería a llenar
-                $result = service('studyPlan')->updateDay($userId, $ctx['today'], ['new_topic_ids' => $new, 'status' => $new === [] && $reviews === [] ? 'skipped' : 'auto']);
+                $result = service('studyPlan')->updateDay($userId, $ctx['today'], ['new_topic_ids' => $new, 'status' => $new === [] && $reviews === [] && StudyPlanService::extraActivities($day) === [] ? 'skipped' : 'auto']);
                 if (is_string($result)) {
                     return $result;
                 }
@@ -316,8 +318,11 @@ class DailySessionService
                 $items[] = 'Repasar ' . $label($t);
             }
         }
-        if ($day !== null && ! $state['rest'] && $day['type'] !== 'nuevo' && $day['status'] !== 'done') {
-            $items[] = $day['label'] . ($day['question_count'] ? ' (' . $day['question_count'] . ' preguntas)' : '');
+        foreach ($day['activities'] ?? [] as $a) {
+            // Un repaso sin test propio ya sale con sus temas
+            if ($a['type'] !== 'nuevo' && ! $a['done'] && ($a['type'] === $day['type'] || $a['test'] !== null || $a['type'] === 'caso_practico')) {
+                $items[] = $a['label'] . ($a['question_count'] ? ' (' . $a['question_count'] . ' preguntas)' : '');
+            }
         }
 
         return $items;
@@ -358,8 +363,11 @@ class DailySessionService
             'minutes_source' => $source,
             'question_counts' => $this->questionCounts($userId),
             'reviewed_today' => $this->reviewedToday($userId, $today),
-            // Tests por temas de hoy, sin el repaso mixto
-            'tests'          => $this->attemptsToday($userId, $today, ['topics']),
+            // Tests por temas de hoy, sin el repaso mixto ni los de las demás actividades del día (un simulacro de bloque…)
+            'tests'          => array_values(array_filter(
+                $this->attemptsToday($userId, $today, ['topics']),
+                static fn ($a) => ! in_array((int) $a['id'], array_map(static fn ($x) => $x['test']['test_attempt_id'] ?? null, StudyPlanService::extraActivities($day)), true),
+            )),
         ];
     }
 
@@ -445,6 +453,12 @@ class DailySessionService
         return $reviewed;
     }
 
+    // Preguntas de los tests de las demás actividades del día
+    private function extraQuestions(array $ctx): int
+    {
+        return (int) array_sum(array_column(StudyPlanService::extraActivities($ctx['day']), 'question_count'));
+    }
+
     // ── Pasos ─────────────────────────────────────────────────────────────────
 
     // Reparto del repaso mixto. Fuera los temas que ya se trabajan hoy en el calendario.
@@ -471,12 +485,19 @@ class DailySessionService
         );
 
         $dayTest = $ctx['rest'] || $type === null || $type === 'nuevo' ? null : (int) ($day['question_count'] ?? 0);
+        $extra   = $this->extraQuestions($ctx);
         $budget  = match (true) {
             $type === 'examen' => 0,
             $weekly !== []     => DailyReview::reviewDayBudget(
                 $ctx['minutes'],
                 ($dayTest ?? (int) $day['question_count'] + self::TOPIC_TEST_QUESTIONS * count(array_filter($day['topics'], static fn ($t) => $t['role'] === 'nuevo')))
-                    + array_sum(array_map(static fn ($t) => $t['test']['question_count'] ?? 0, $weekly)),
+                    + array_sum(array_map(static fn ($t) => $t['test']['question_count'] ?? 0, $weekly)) + $extra,
+            ),
+            // Con más tests en el día queda menos tiempo para el repaso
+            $extra > 0         => DailyReview::budget(
+                $ctx['minutes'] === null ? null : max(0, $ctx['minutes'] - DailyReview::minutes($extra)),
+                $ctx['minutes'] === null ? (int) $dayTest + $extra : $dayTest,
+                count($topics),
             ),
             default            => DailyReview::budget($ctx['minutes'], $dayTest, count($topics)),
         };

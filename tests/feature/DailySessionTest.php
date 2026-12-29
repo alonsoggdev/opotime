@@ -602,4 +602,28 @@ final class DailySessionTest extends CIUnitTestCase
         $this->assertSame('Repaso mixto: 8 preguntas de 1 tema', $summary[0]);
         $this->assertSame('Tema nuevo: T1. Tema 1', $summary[1]);
     }
+
+    public function testDayWithNewTopicAndBlockMock(): void
+    {
+        $today = date('Y-m-d');
+        $this->call_('post', 'study-plan', ['start_date' => $today, 'start_from_scratch' => false]);
+        $this->call_('put', "study-plan/days/{$today}", ['types' => ['nuevo', 'simulacro_bloque'], 'topic_ids' => [$this->topicIds[1]], 'question_counts' => ['simulacro_bloque' => 5]]);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame([1], array_column($state['new_topics'], 'number'));
+        $this->assertStringContainsString('Simulacro de bloque (5 preguntas)', implode("\n", service('dailySession')->summary($this->userId)));
+
+        // El simulacro no vale como cierre de los temas, ni al revés
+        $this->solve($this->call_('post', "study-plan/days/{$today}/test", ['type' => 'simulacro_bloque'])['test_id']);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertTrue(array_column($state['calendar']['activities'], 'done', 'type')['simulacro_bloque']);
+        $this->assertSame(['pending', false], [$state['closing']['status'], $state['done']]);
+        $this->solve($this->call_('post', 'daily-session/closing-test')['test_id']);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame(['done', 'done', true], [$state['calendar']['status'], $state['closing']['status'], $state['done']]);
+
+        // Quitar el tema de hoy no salta el simulacro
+        $this->call_('put', "study-plan/days/{$today}", ['types' => ['nuevo', 'caso_practico'], 'topic_ids' => [$this->topicIds[5]]]);
+        $state = $this->topics([]);
+        $this->assertSame([['caso_practico'], 'pending', false], [$state['calendar']['types'], $state['calendar']['status'], $state['done']]);
+    }
 }

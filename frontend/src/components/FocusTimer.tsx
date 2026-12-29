@@ -95,7 +95,7 @@ export function FocusTimer({ session, onEnd }: { session: DailyStudySession; onE
         const onSuccess = (test: { test_id: number }) => openTestInApp(test.test_id)
         return {
           label: kind === 'review' ? 'Empezar repaso' : 'Hacer el test',
-          run: () => kind === 'day_test' ? createDayTest.mutate(session.daily.date, { onSuccess }) : createTest.mutate(target, { onSuccess }),
+          run: () => stage.kind === 'day_test' ? createDayTest.mutate({ date: session.daily.date, type: stage.type }, { onSuccess }) : createTest.mutate(target, { onSuccess }),
         }
       }
       case 'practice':
