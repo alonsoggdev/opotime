@@ -47,16 +47,16 @@ class StudyPlanController extends BaseController
         return $this->result($plans->day($this->userId(), $date));
     }
 
-    // PUT /api/study-plan/days/(fecha) — { status?, checklist?, note?, reset?, type?, add_topic_ids?, ... }
+    // PUT /api/study-plan/days/(fecha) — { status?, checklist?, note?, reset?, types?, blocks?, add_topic_ids?, ... }
     public function updateDay(string $date): ResponseInterface
     {
         return $this->result($this->plans()->updateDay($this->userId(), $date, $this->payload()));
     }
 
-    // POST /api/study-plan/days/(fecha)/test — crea (o reutiliza) el test del día
+    // POST /api/study-plan/days/(fecha)/test — { type? }: crea (o reutiliza) el test del día o el de una de sus actividades
     public function dayTest(string $date): ResponseInterface
     {
-        return $this->result($this->plans()->createDayTest($this->userId(), $date), 201);
+        return $this->result($this->plans()->createDayTest($this->userId(), $date, isset($this->payload()['type']) ? (string) $this->payload()['type'] : null), 201);
     }
 
     // POST /api/study-plan — { start_date?, start_from_scratch?, settings? }

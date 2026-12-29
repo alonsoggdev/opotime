@@ -13,7 +13,7 @@ import {
   updatePlanDay,
   updatePlanSettings,
 } from '../services/studyPlan'
-import type { Comfort, CreatePlanPayload, DayChanges, StudyPlanSettings } from '../services/studyPlan'
+import type { Comfort, CreatePlanPayload, DayChanges, DayType, StudyPlanSettings } from '../services/studyPlan'
 
 // Cualquier cambio puede recolocar el resto del plan: se recargan el estado, los meses y el día de hoy
 function invalidatePlan(queryClient: QueryClient) {
@@ -100,7 +100,7 @@ export function useUpdatePlanDay() {
 export function useCreateDayTest() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (date: string) => createDayTest(date),
+    mutationFn: ({ date, type }: { date: string; type: DayType }) => createDayTest(date, type),
     onSuccess: () => {
       invalidatePlan(queryClient)
       void queryClient.invalidateQueries({ queryKey: ['tests'] })

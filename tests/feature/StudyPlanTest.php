@@ -354,4 +354,145 @@ final class StudyPlanTest extends CIUnitTestCase
         $this->assertSame('2027-06-14', $this->db->table('exams')->where('id', $this->examId)->get()->getRow()->exam_date);
         $this->assertSame('caso_practico', $this->mcp($token, 'get_calendar_day', ['date' => '2027-01-14'])['structuredContent']['type']);
     }
+
+    private function change(string $date, array $changes): array
+    {
+        $response = $this->api()->put("api/study-plan/days/{$date}", $changes);
+        $response->assertOK();
+
+        return $this->json($response);
+    }
+
+    // Tests creados y corregidos ese día
+    private function solve(int $testId, string $date): void
+    {
+        $this->db->table('test_attempts')->where('id', $testId)->update(['status' => 'completed', 'completed_at' => "{$date} 12:00:00"]);
+    }
+
+    public function testDayCanMixSeveralTypes(): void
+    {
+        $this->createPlan();
+        [$date, $blockA, $blockB] = ['2027-01-12', $this->blockIds['Bloque A'], $this->blockIds['Bloque B']];
+        $new = $this->days()[$date]['topics'];
+
+        // El simulacro y el caso se suman a los temas nuevos; sin decir nada, es del bloque del día
+        $day = $this->change($date, ['types' => ['caso_practico', 'nuevo', 'simulacro_bloque']]);
+        $this->assertSame(['nuevo', ['nuevo', 'simulacro_bloque', 'caso_practico']], [$day['type'], $day['types']]);
+        $this->assertSame('Temas nuevos + Simulacro de bloque + Caso práctico', $day['label']);
+        $this->assertSame($new, $day['topics']);
+        $this->assertTrue($day['is_locked']);
+        $activities = array_column($day['activities'], null, 'type');
+        $this->assertSame([$blockA], array_column($activities['simulacro_bloque']['blocks'], 'block_id'));
+        $this->assertContains('simulacro_bloque:simulacro', array_column($day['checklist'], 'key'));
+
+        // Otro bloque y otro nº de preguntas
+        $day        = $this->change($date, ['blocks' => ['simulacro_bloque' => [$blockB]], 'question_counts' => ['simulacro_bloque' => 25]]);
+        $activities = array_column($day['activities'], null, 'type');
+        $this->assertSame([[$blockB], 25], [$activities['simulacro_bloque']['test']['params']['block_ids'], $activities['simulacro_bloque']['question_count']]);
+
+        // Se conserva al recalcular
+        $this->api()->post('api/study-plan/regenerate', [])->assertOK();
+        $this->assertSame($day, $this->days()[$date]);
+
+        // Cada actividad tiene su test, y el día está hecho cuando lo están todas
+        service('studyPlan')->setToday($date);
+        $sim   = $this->json($this->api()->post("api/study-plan/days/{$date}/test", ['type' => 'simulacro_bloque']));
+        $again = $this->json($this->api()->post("api/study-plan/days/{$date}/test", ['type' => 'simulacro_bloque']));
+        $topic = $this->json($this->api()->post("api/study-plan/days/{$date}/test"));
+        $this->assertSame($sim['test_id'], $again['test_id']);
+        $this->assertNotSame($sim['test_id'], $topic['test_id']);
+        $done = fn (): array => array_column($this->days()[$date]['activities'], 'done', 'type');
+        $this->assertSame(['nuevo' => false, 'simulacro_bloque' => false, 'caso_practico' => false], $done());
+        $this->solve($sim['test_id'], $date);
+        $this->assertSame(['nuevo' => false, 'simulacro_bloque' => true, 'caso_practico' => false], $done());
+        $this->db->table('topic_reviews')->insert([
+            'user_id' => $this->userId, 'topic_id' => $new[0]['topic_id'], 'reviewed_at' => "{$date} 10:00:00", 'performance_score' => 8,
+            'source' => 'self', 'new_interval_days' => 1, 'new_ease_factor' => 2.5, 'created_at' => "{$date} 10:00:00",
+        ]);
+        $this->assertSame('pending', $this->days()[$date]['status']);
+        $this->db->table('practice_sessions')->insert([
+            'user_id' => $this->userId, 'exam_id' => $this->examId, 'kind' => 'caso_practico', 'practiced_at' => "{$date} 18:00:00", 'created_at' => "{$date} 18:00:00",
+        ]);
+        $this->assertSame(['done', ['nuevo' => true, 'simulacro_bloque' => true, 'caso_practico' => true]], [$this->days()[$date]['status'], $done()]);
+    }
+
+    public function testRestDaysDoNotMix(): void
+    {
+        $this->createPlan();
+        foreach ([['nuevo', 'descanso'], ['festivo', 'caso_practico'], ['examen'], ['examen', 'nuevo'], []] as $types) {
+            $this->api()->put('api/study-plan/days/2027-01-13', ['types' => $types])->assertStatus(400);
+        }
+        // Pasar a descanso quita todo lo demás
+        $this->change('2027-01-13', ['types' => ['nuevo', 'repaso_fallos']]);
+        $day = $this->change('2027-01-13', ['types' => ['descanso']]);
+        $this->assertSame([['descanso'], [], []], [$day['types'], $day['topics'], $day['activities']]);
+        // Y de descanso se puede volver a juntar varias cosas
+        $this->assertSame(['repaso_fallos', 'caso_practico'], $this->change('2027-01-13', ['types' => ['repaso_fallos', 'caso_practico']])['types']);
+    }
+
+    public function testNewTopicsCanBeAddedToAnyStudyDay(): void
+    {
+        $this->createPlan();
+        $sim = array_values(array_filter($this->days(), static fn ($d) => $d['type'] === 'simulacro_bloque'))[0];
+
+        // El plan pone los temas nuevos y el simulacro sigue siendo del mismo bloque
+        $day = $this->change($sim['date'], ['types' => ['simulacro_bloque', 'nuevo']]);
+        $this->assertSame(['nuevo', 'simulacro_bloque'], $day['types']);
+        $this->assertNotEmpty($day['topics']);
+        $this->assertSame(['nuevo'], array_values(array_unique(array_column($day['topics'], 'role'))));
+        $this->assertSame($sim['blocks'], array_column($day['activities'], 'blocks', 'type')['simulacro_bloque']);
+        $this->assertCount(32, array_unique(array_merge(...array_map(
+            static fn ($d) => array_column(array_filter($d['topics'], static fn ($t) => $t['role'] === 'nuevo'), 'topic_id'),
+            array_values($this->days()),
+        ))));
+
+        // Al quitar sus temas nuevos queda el simulacro, y añadir uno a mano los vuelve a juntar
+        $day = $this->change($sim['date'], ['remove_topic_ids' => array_column($day['topics'], 'topic_id')]);
+        $this->assertSame([['simulacro_bloque'], $sim['blocks']], [$day['types'], $day['blocks']]);
+        $day = $this->change($sim['date'], ['add_new_topic_ids' => [$this->topicIds[30]]]);
+        $this->assertSame([['nuevo', 'simulacro_bloque'], [30]], [$day['types'], array_column($day['topics'], 'number')]);
+
+        // Mover un tema a un día con otra cosa no la quita
+        $this->change('2027-01-15', ['types' => ['caso_practico']]);
+        $this->change('2027-01-12', ['move_to' => '2027-01-15']);
+        $this->assertSame(['nuevo', 'caso_practico'], $this->days()['2027-01-15']['types']);
+    }
+
+    public function testWeeklyReviewJoinsNewTopicsWithTheRecentOnes(): void
+    {
+        $this->createPlan();
+        $before = $this->days();
+        $recent = array_merge(...array_map(static fn ($d) => array_column($before[$d]['topics'], 'topic_id'), ['2027-01-12', '2027-01-13', '2027-01-14']));
+
+        $day   = $this->change('2027-01-15', ['types' => ['nuevo', 'repaso']]);
+        $roles = array_column($day['topics'], 'role', 'topic_id');
+        $this->assertSame([['nuevo', 'repaso'], 'Temas nuevos y repaso'], [$day['types'], $day['label']]);
+        $this->assertSame($recent, array_keys($roles, 'repaso', true));
+        $this->assertNotEmpty(array_keys($roles, 'nuevo', true));
+        // El sábado ya solo repasa lo del viernes
+        $this->assertSame(array_keys($roles, 'nuevo', true), array_column($this->days()['2027-01-16']['topics'], 'topic_id'));
+
+        // Quitar el repaso deja los temas nuevos, y al revés: el día de repaso admite temas nuevos sin perder los suyos
+        $this->assertSame(array_keys($roles, 'nuevo', true), array_column($this->change('2027-01-15', ['types' => ['nuevo']])['topics'], 'topic_id'));
+        $saturday = $this->days()['2027-01-16'];
+        $mixed    = $this->change('2027-01-16', ['types' => ['repaso', 'nuevo']]);
+        $this->assertEqualsCanonicalizing(
+            array_column($saturday['topics'], 'topic_id'),
+            array_column(array_filter($mixed['topics'], static fn ($t) => $t['role'] === 'repaso'), 'topic_id'),
+        );
+        $this->assertContains('nuevo', array_column($mixed['topics'], 'role'));
+    }
+
+    public function testBlockReviewWithNewTopics(): void
+    {
+        $this->createPlan();
+        $day = $this->change('2027-01-12', ['types' => ['nuevo', 'repaso_bloque'], 'blocks' => ['repaso_bloque' => [$this->blockIds['Bloque B']]]]);
+        $this->assertSame([['nuevo', 'repaso_bloque'], 1], [$day['types'], count($day['topics'])]);
+        $this->assertSame([$this->blockIds['Bloque B']], $day['activities'][1]['test']['params']['block_ids']);
+
+        // Con temas de ese bloque para repasar, se repasa tema a tema y lo cierra el test de todos
+        $day = $this->change('2027-01-12', ['add_review_topic_ids' => [$this->topicIds[20], $this->topicIds[21]]]);
+        $this->assertSame([['nuevo', 'repaso_bloque'], null], [$day['types'], $day['activities'][1]['test']]);
+        $this->assertCount(3, $day['test']['params']['topic_ids']);
+    }
 }

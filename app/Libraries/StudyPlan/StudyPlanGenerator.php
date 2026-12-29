@@ -59,6 +59,7 @@ class StudyPlanGenerator
      *   fixed_days: array<date, {type:string, topic_ids:list<int>, block_ids:list<int>}> (no se tocan),
      *   exceptions: array<date, 'festivo'|'descanso'>,
      *   forced_slots: array<date, 'nuevo'|'repaso'> (días cambiados a mano cuyo contenido decide el plan),
+     *   forced_kept: array<date, {review_ids:list<int>, block_ids:list<int>}> (lo que además se repasa en esos días),
      *   paces: array<block_id, {comfort:string, topics_per_day:?int}>,
      *   accuracy: array<block_id, int> (% de aciertos en tests, solo bloques con datos suficientes),
      * }
@@ -179,13 +180,17 @@ class StudyPlanGenerator
             if (isset($fixed[$date])) {
                 $f = $fixed[$date];
                 if ($f['type'] === 'nuevo') {
-                    $buffer = array_values(array_diff($buffer, $f['review_ids'] ?? []));
+                    $buffer = array_values(array_diff($buffer, $f['review_ids'] ?? [], $this->topicsOf($f['block_ids'], $blockTopics)));
                     array_push($buffer, ...$f['topic_ids']);
                 } elseif (in_array($f['type'], self::REVIEW_TYPES, true)) {
                     $buffer = [];
                     $completed = array_values(array_diff($completed, $f['block_ids']));
                 }
                 $this->markCompleted($date, $blockLastDate, $completed);
+                if ($f['type'] === 'nuevo') {
+                    // Ese mismo día ya hay un simulacro o repaso de esos bloques
+                    $completed = array_values(array_diff($completed, $f['block_ids']));
+                }
                 continue;
             }
 
@@ -193,8 +198,11 @@ class StudyPlanGenerator
             $inFinal = $lastNewDate === null || $date > $lastNewDate;
 
             if (isset($days[$date])) {
+                $kept   = $input['forced_kept'][$date] ?? ['review_ids' => [], 'block_ids' => []];
+                $buffer = array_values(array_diff($buffer, $kept['review_ids'], $this->topicsOf($kept['block_ids'], $blockTopics)));
                 array_push($buffer, ...$days[$date]['topic_ids']);
                 $this->markCompleted($date, $blockLastDate, $completed);
+                $completed = array_values(array_diff($completed, $kept['block_ids']));
                 continue;
             }
 
@@ -407,6 +415,12 @@ class StudyPlanGenerator
         }
 
         return $parts;
+    }
+
+    // Temas de unos bloques
+    private function topicsOf(array $blocks, array $blockTopics): array
+    {
+        return array_merge(...array_map(static fn ($b) => $blockTopics[$b] ?? [], $blocks));
     }
 
     private function markCompleted(string $date, array $blockLastDate, array &$completed): void

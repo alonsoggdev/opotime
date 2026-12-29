@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.19",
+    "date": "Diciembre 2026",
+    "description": "Un día del calendario ya puede juntar varias cosas: temas nuevos y, además, un repaso o un simulacro de bloque, un repaso de fallos o un caso práctico. En «Cambiar este día» marca todo lo que quieras hacer y elige el bloque. Cada cosa tiene su test, en «Hoy» las ves una detrás de otra y el día queda hecho cuando las terminas todas. Solo el descanso, los festivos y el examen van solos. También puedes pedírselo a tu asistente."
+  },
+  {
     "version": "2.18",
     "date": "Diciembre 2026",
     "description": "Tu Claude o ChatGPT conectado ya puede corregir las preguntas de tu banco: además de la explicación, el enunciado, las opciones, la respuesta correcta y el tema. Antes de cambiar una respuesta correcta te pedirá confirmación. Los tests que ya hiciste conservan su nota y se ven como se corrigieron, y esa pregunta vuelve a tus repasos desde el principio. Lo mismo ocurre ahora al editar una pregunta desde la app."

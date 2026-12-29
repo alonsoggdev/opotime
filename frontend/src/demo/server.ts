@@ -596,12 +596,19 @@ function buildDay(offset: number, day: PlannedDay): PlanDay {
   const linked = state.tests.find((t) => t.test.mode === 'review' && stampDay(t.test.created_at) === date)
   const questions = offset < 0 ? [] : dayTestQuestions(day)
   const autoDone = offset < 0 || (offset === 0 && day.topics.length > 0 && day.topics.every(reviewedToday))
+  const rest = day.type === 'descanso' || day.type === 'examen'
+  const status = day.type === 'examen' ? 'exam' : rest ? 'rest' : own?.status ?? (autoDone ? 'done' : offset === 0 ? 'pending' : 'upcoming')
+  const label = day.type === 'nuevo' && day.topics.length === 1 ? 'Tema nuevo' : DAY_LABEL[day.type]
+  const blocks = day.block === null ? [] : [{ block_id: day.block, name: blockName(day.block) }]
+  const test = questions.length === 0 ? null : {
+    params: { mode: 'review', question_count: questions.length, topic_ids: [], block_ids: [] },
+    test_attempt_id: openId(linked), test_url: null,
+  }
   const phase = offset >= DAYS_TO_EXAM - 3 ? 'taper' : offset > 0 && day.topics.length === 0 && offset > lastNewTopicDay() ? 'consolidacion' : 'temario'
   return {
-    date, weekday: dateAt(offset).toLocaleDateString('es-ES', { weekday: 'long' }), type: day.type,
-    label: day.type === 'nuevo' && day.topics.length === 1 ? 'Tema nuevo' : DAY_LABEL[day.type],
-    phase, is_today: offset === 0, is_locked: false,
-    status: day.type === 'examen' ? 'exam' : day.type === 'descanso' ? 'rest' : own?.status ?? (autoDone ? 'done' : offset === 0 ? 'pending' : 'upcoming'),
+    date, weekday: dateAt(offset).toLocaleDateString('es-ES', { weekday: 'long' }), type: day.type, types: [day.type],
+    label, phase, is_today: offset === 0, is_locked: false,
+    status,
     status_source: own?.status ? 'manual' : 'auto', holiday: null,
     topics: day.topics.map((id) => {
       const t = topicData.get(id)!
@@ -610,12 +617,9 @@ function buildDay(offset: number, day: PlannedDay): PlanDay {
         role: offset === 0 && seenBefore(id) ? 'repaso' : 'nuevo', studied: offset < 0 || (offset === 0 && reviewedToday(id)),
       }
     }),
-    blocks: day.block === null ? [] : [{ block_id: day.block, name: blockName(day.block) }],
-    question_count: questions.length || null, checklist: [],
-    test: questions.length === 0 ? null : {
-      params: { mode: 'review', question_count: questions.length, topic_ids: [], block_ids: [] },
-      test_attempt_id: openId(linked), test_url: null,
-    },
+    blocks,
+    activities: rest ? [] : [{ type: day.type, label, blocks, question_count: questions.length || null, done: status === 'done' || status === 'skipped', test }],
+    question_count: questions.length || null, checklist: [], test,
     note: own?.note ?? null, app_url: '',
   }
 }

@@ -354,7 +354,7 @@ class McpServer
                 'description' => 'Calendario de estudio del opositor hasta el examen: resumen (temas cubiertos y pendientes, '
                     . 'si va adelantado o atrasado, fin del temario, ritmo de cada bloque, festivos) y los días entre from y to, '
                     . 'cada uno con su tipo (nuevo, repaso, simulacro_bloque, repaso_bloque, simulacro_parcial, repaso_fallos, '
-                    . 'caso_practico, descanso, festivo, examen), temas, nº de preguntas y estado (done, pending, missed, upcoming). '
+                    . 'caso_practico, descanso, festivo, examen; si junta varios, todos están en types y activities), temas, nº de preguntas y estado (done, pending, missed, upcoming). '
                     . 'Por defecto, de hoy a 14 días. El plan se recalcula solo si cambia la fecha del examen o el progreso real.',
                 'inputSchema' => [
                     'type'       => 'object',
@@ -378,8 +378,9 @@ class McpServer
             [
                 'name'        => 'get_calendar_day',
                 'title'       => 'Día del calendario',
-                'description' => 'Qué toca un día concreto del calendario: tipo, temas con su bloque, checklist, estado y los '
-                    . 'argumentos de create_practice_test para preparar el test de ese día. Sin date, hoy.',
+                'description' => 'Qué toca un día concreto del calendario: tipos (types: puede juntar varios), temas con su bloque, '
+                    . 'checklist, estado y, en activities, cada cosa que hay que hacer con su bloque, si está hecha y los argumentos de '
+                    . 'create_practice_test para preparar su test. Sin date, hoy.',
                 'inputSchema' => [
                     'type'                 => 'object',
                     'properties'           => ['date' => $date],
@@ -407,9 +408,10 @@ class McpServer
                 'name'        => 'update_calendar_day',
                 'title'       => 'Cambiar un día del calendario',
                 'description' => 'Cambia un día del calendario. status marca el día como hecho (done), pendiente, saltado '
-                    . '(skipped) o vuelve al estado automático (auto). Un mismo día puede tener temas nuevos y temas de repaso: añade cada '
-                    . 'uno con add_new_topic_ids o add_review_topic_ids, sin cambiar type (cambiarlo quita los temas del otro tipo); si el tema ya '
-                    . 'está en el día, cambia de nuevo a repaso o al revés. Los cambios de contenido (type, add_topic_ids, add_new_topic_ids, add_review_topic_ids, '
+                    . '(skipped) o vuelve al estado automático (auto). Un mismo día puede juntar varios tipos, por ejemplo temas nuevos, un '
+                    . 'simulacro de bloque y un caso práctico: pasa en types la lista completa (los que falten se quitan). Solo descanso y '
+                    . 'festivo van solos. Los temas se añaden con add_new_topic_ids o add_review_topic_ids, sin cambiar types; si el tema ya '
+                    . 'está en el día, cambia de nuevo a repaso o al revés. Los cambios de contenido (types, type, blocks, question_counts, add_topic_ids, add_new_topic_ids, add_review_topic_ids, '
                     . 'remove_topic_ids, move_topic_ids con move_to, question_count) dejan el día fijo y el resto del plan se '
                     . 'reorganiza alrededor; reset lo devuelve al plan automático. Los días pasados solo admiten status, '
                     . 'checklist y note.',
@@ -418,14 +420,22 @@ class McpServer
                     'properties' => [
                         'date'             => $date,
                         'status'           => ['type' => 'string', 'enum' => ['done', 'pending', 'skipped', 'auto']],
-                        'type'             => ['type' => 'string', 'enum' => $types, 'description' => 'Nuevo tipo de día'],
+                        'type'             => ['type' => 'string', 'enum' => $types, 'description' => 'Único tipo del día (quita los demás). Para juntar varios, types'],
+                        'types'            => ['type' => 'array', 'items' => ['type' => 'string', 'enum' => $types], 'minItems' => 1, 'maxItems' => count($types), 'description' => 'Todos los tipos del día'],
+                        'blocks'           => [
+                            'type'                 => 'object',
+                            'properties'           => array_fill_keys(['repaso_bloque', 'simulacro_bloque'], ['type' => 'array', 'items' => ['type' => 'integer'], 'minItems' => 1]),
+                            'additionalProperties' => false,
+                            'description'          => 'Bloques (block_id de list_topics) del repaso o del simulacro de bloque del día',
+                        ],
+                        'question_counts'  => ['type' => 'object', 'additionalProperties' => ['type' => 'integer', 'minimum' => 5, 'maximum' => 200], 'description' => 'Nº de preguntas de cada tipo del día (tipo → nº)'],
                         'add_topic_ids'    => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 10, 'description' => 'Temas que añadir (topic_id de list_topics). Los ya vistos otro día entran como repaso; los que no, según el tipo del día'],
                         'add_new_topic_ids'    => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 10, 'description' => 'Temas que añadir para estudiarlos como nuevos'],
                         'add_review_topic_ids' => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 10, 'description' => 'Temas que añadir para repasarlos'],
                         'remove_topic_ids' => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 10],
                         'move_topic_ids'   => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 10, 'description' => 'Temas que pasar a move_to (por defecto, todos los nuevos del día)'],
                         'move_to'          => [...$date, 'description' => 'Día al que mover los temas (YYYY-MM-DD)'],
-                        'question_count'   => ['type' => 'integer', 'minimum' => 5, 'maximum' => 200],
+                        'question_count'   => ['type' => 'integer', 'minimum' => 5, 'maximum' => 200, 'description' => 'Preguntas del test del tipo principal (type)'],
                         'checklist'        => ['type' => 'object', 'additionalProperties' => ['type' => 'boolean'], 'description' => 'Tareas de la checklist marcadas (clave → true/false)'],
                         'note'             => ['type' => 'string', 'maxLength' => 500],
                         'reset'            => ['type' => 'boolean', 'description' => 'Quitar la edición manual del día'],

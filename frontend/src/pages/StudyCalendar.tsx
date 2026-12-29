@@ -15,7 +15,7 @@ import {
   useUpdatePlanSettings,
 } from '../hooks/useStudyPlan'
 import { DAY_TYPE_STYLE } from '../utils/calendarStyles'
-import type { BlockPace, Comfort, DayType, PatternType, PlanDay, StudyPlan, TargetExam } from '../services/studyPlan'
+import type { BlockPace, Comfort, DayActivity, DayType, PatternType, PlanDay, StudyPlan, TargetExam } from '../services/studyPlan'
 
 // Calendario de estudio: plan día a día hasta el examen. Lo genera el servidor a partir del temario,
 // los tests y el progreso, y se recoloca solo si cambia la fecha del examen o si vas adelantado/atrasado.
@@ -34,6 +34,10 @@ const TYPE_OPTIONS: { value: Exclude<DayType, 'examen'>; label: string }[] = [
   { value: 'descanso', label: 'Descanso' },
   { value: 'festivo', label: 'Festivo' },
 ]
+
+// Estos van solos; los demás se pueden juntar en un mismo día
+const REST_TYPES: DayType[] = ['descanso', 'festivo', 'examen']
+const BLOCK_TYPES = ['repaso_bloque', 'simulacro_bloque'] as const
 
 const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
 const WEEKDAYS_LONG = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
@@ -220,18 +224,22 @@ function DayCell({ date, day, inMonth, isToday, selected, onSelect }: {
       </div>
       {style && day && (
         <>
-          <span className="hidden sm:flex items-center gap-1 text-[11px] font-semibold leading-tight">
-            <span className="material-symbols-outlined text-sm">{style.icon}</span>
-            {day.type === 'repaso' && day.phase === 'taper' ? 'Ligero' : style.short}
+          {day.types.map((t) => (
+            <span key={t} className="hidden sm:flex items-center gap-1 text-[11px] font-semibold leading-tight">
+              <span className="material-symbols-outlined text-sm">{DAY_TYPE_STYLE[t].icon}</span>
+              {t === 'repaso' && day.phase === 'taper' ? 'Ligero' : DAY_TYPE_STYLE[t].short}
+            </span>
+          ))}
+          <span className="sm:hidden flex flex-wrap gap-0.5">
+            {day.types.map((t) => <span key={t} className={`w-2 h-2 rounded-full ${DAY_TYPE_STYLE[t].dot}`} />)}
           </span>
-          <span className={`sm:hidden w-2 h-2 rounded-full ${style.dot}`} />
           {numbers.length > 0 && (
             <span className="text-[11px] font-medium leading-tight opacity-80 truncate">{numbers.join(' · ')}</span>
           )}
-          {numbers.length === 0 && day.blocks.length > 0 && day.type !== 'nuevo' && (
+          {day.types.length === 1 && numbers.length === 0 && day.blocks.length > 0 && day.type !== 'nuevo' && (
             <span className="hidden sm:block text-[11px] leading-tight opacity-70 truncate">{day.blocks.map((b) => b.name).join(', ')}</span>
           )}
-          {day.question_count && ['simulacro_bloque', 'simulacro_parcial', 'repaso_bloque', 'repaso_fallos'].includes(day.type) && (
+          {day.types.length === 1 && day.question_count && ['simulacro_bloque', 'simulacro_parcial', 'repaso_bloque', 'repaso_fallos'].includes(day.type) && (
             <span className="hidden sm:block text-[11px] leading-tight opacity-70">{day.question_count} preg.</span>
           )}
           {day.holiday && <span className="hidden sm:block text-[11px] leading-tight opacity-70 truncate">{day.holiday}</span>}
@@ -264,21 +272,38 @@ function DayPanel({ day, today, examDate, onClose }: { day: PlanDay; today: stri
   const style = DAY_TYPE_STYLE[day.type]
   const isPast = day.date < today
   const isRest = day.type === 'descanso' || day.type === 'festivo'
+  const several = day.activities.length > 1
 
   const change = (changes: Parameters<typeof update.mutate>[0]['changes']) => update.mutate({ date: day.date, changes })
 
-  function startTest() {
-    if (day.test?.test_attempt_id && day.status !== 'done') {
-      navigate(`/tests?open=${day.test.test_attempt_id}`)
+  function startTest(activity: DayActivity) {
+    if (activity.test?.test_attempt_id && !activity.done) {
+      navigate(`/tests?open=${activity.test.test_attempt_id}`)
       return
     }
-    createTest.mutate(day.date, { onSuccess: (test) => navigate(`/tests?open=${test.test_id}`) })
+    createTest.mutate({ date: day.date, type: activity.type }, { onSuccess: (test) => navigate(`/tests?open=${test.test_id}`) })
   }
+
+  // Descanso y festivo sustituyen a todo; los demás se suman o se quitan
+  function toggleType(type: DayType) {
+    if (REST_TYPES.includes(type)) {
+      if (day.type !== type) change({ types: [type] })
+      return
+    }
+    const study = day.types.filter((t) => !REST_TYPES.includes(t))
+    const types = study.includes(type) ? study.filter((t) => t !== type) : [...study, type]
+    if (types.length > 0) change({ types })
+  }
+
+  // Bloques del temario, para elegir de cuál es el repaso o el simulacro
+  const blocks = new Map((topicsData?.topics ?? []).flatMap((t) => t.category_id === null || t.category_id === undefined ? [] : [[Number(t.category_id), t.category ?? '']]))
 
   const newTopics = day.topics.filter((t) => t.role === 'nuevo')
   // Un día puede tener temas nuevos y de repaso
   const mixed = newTopics.length > 0 && newTopics.length < day.topics.length
-  const takesTopics = day.type === 'nuevo' || day.type === 'repaso' || day.type === 'repaso_bloque'
+  const takesTopics = !isRest && day.type !== 'examen'
+  // Los temas de un simulacro de bloque son los suyos: no se quitan de uno en uno
+  const editsTopics = day.type === 'nuevo' || day.type === 'repaso' || day.type === 'repaso_bloque'
 
   return (
     <div className="bg-surface-container-lowest border border-outline-variant/40 rounded-2xl p-5 space-y-5">
@@ -294,7 +319,7 @@ function DayPanel({ day, today, examDate, onClose }: { day: PlanDay; today: stri
             {day.status_source === 'manual' && day.status !== 'rest' ? ' (a mano)' : ''}
             {day.phase === 'consolidacion' ? ' · fase final' : day.phase === 'taper' ? ' · últimos días' : ''}
             {day.is_locked ? ' · editado a mano' : ''}
-            {day.question_count ? ` · ${day.question_count} preguntas` : ''}
+            {!several && day.question_count ? ` · ${day.question_count} preguntas` : ''}
           </p>
           {day.holiday && <p className="text-sm text-on-surface-variant mt-1">{day.holiday}</p>}
         </div>
@@ -305,7 +330,29 @@ function DayPanel({ day, today, examDate, onClose }: { day: PlanDay; today: stri
 
       <ErrorBox error={update.error ?? createTest.error} />
 
-      {day.blocks.length > 0 && day.type !== 'nuevo' && (
+      {several && (
+        <div>
+          <p className={labelClass}>Qué toca</p>
+          <ul className="space-y-1.5">
+            {day.activities.map((a) => (
+              <li key={a.type} className="flex items-start gap-2 text-sm">
+                <span className={`material-symbols-outlined text-base rounded-md border p-0.5 ${DAY_TYPE_STYLE[a.type].cell}`}>{DAY_TYPE_STYLE[a.type].icon}</span>
+                <span className="flex-1 pt-0.5">
+                  <span className="font-semibold text-on-surface">{a.label}</span>
+                  {(a.type !== 'nuevo' && a.blocks.length > 0 || a.question_count) && (
+                    <span className="block text-xs text-on-surface-variant">
+                      {[a.type === 'nuevo' ? null : a.blocks.map((b) => b.name).join(', '), a.question_count ? `${a.question_count} preguntas` : null].filter(Boolean).join(' · ')}
+                    </span>
+                  )}
+                </span>
+                {a.done && <span className="material-symbols-outlined text-base mt-0.5 text-emerald-600 dark:text-emerald-400" title="Hecho">check_circle</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {!several && day.blocks.length > 0 && day.type !== 'nuevo' && (
         <div className="flex flex-wrap gap-1.5">
           {day.blocks.map((b) => (
             <span key={b.block_id} className="px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container text-xs font-semibold">{b.name}</span>
@@ -328,7 +375,7 @@ function DayPanel({ day, today, examDate, onClose }: { day: PlanDay; today: stri
                     <span className="block text-xs text-on-surface-variant">{[mixed ? (t.role === 'nuevo' ? 'Nuevo' : 'Repaso') : null, t.block].filter(Boolean).join(' · ')}</span>
                   )}
                 </span>
-                {editing && takesTopics && (
+                {editing && editsTopics && (
                   <button type="button" onClick={() => change({ remove_topic_ids: [t.topic_id] })} disabled={update.isPending}
                     aria-label={`Quitar el tema ${t.number} de este día`} title="Quitar de este día" className="flex p-1 text-on-surface-variant hover:text-on-surface disabled:opacity-50">
                     <span className="material-symbols-outlined text-base">close</span>
@@ -337,7 +384,7 @@ function DayPanel({ day, today, examDate, onClose }: { day: PlanDay; today: stri
               </li>
             ))}
           </ul>
-          {(day.type === 'nuevo' || day.type === 'repaso' || day.type === 'repaso_bloque') && day.is_today && (
+          {editsTopics && day.is_today && (
             <button type="button" onClick={() => navigate('/dashboard')} className="mt-2 text-xs font-semibold text-primary hover:underline">
               Ir a la sesión de hoy →
             </button>
@@ -349,8 +396,11 @@ function DayPanel({ day, today, examDate, onClose }: { day: PlanDay; today: stri
         <div>
           <p className={labelClass}>Checklist</p>
           <ul className="space-y-1">
-            {day.checklist.map((item) => (
+            {day.checklist.map((item, i) => (
               <li key={item.key}>
+                {several && item.type !== day.checklist[i - 1]?.type && (
+                  <p className={`text-xs font-bold text-on-surface ${i > 0 ? 'mt-3' : ''}`}>{day.activities.find((a) => a.type === item.type)?.label}</p>
+                )}
                 <label className="flex items-start gap-2.5 text-sm cursor-pointer py-0.5">
                   <input
                     type="checkbox"
@@ -368,14 +418,15 @@ function DayPanel({ day, today, examDate, onClose }: { day: PlanDay; today: stri
       )}
 
       <div className="flex flex-wrap gap-2">
-        {day.test && (
-          <button type="button" onClick={startTest} disabled={createTest.isPending}
+        {day.activities.map((a) => a.test && (
+          <button key={a.type} type="button" onClick={() => startTest(a)} disabled={createTest.isPending}
             className="signature-gradient text-on-primary font-bold px-4 py-2.5 rounded-xl text-sm flex items-center gap-1.5 disabled:opacity-60">
             <span className="material-symbols-outlined text-base">play_arrow</span>
-            {createTest.isPending ? 'Preparando…' : day.test.test_attempt_id && day.status !== 'done' ? 'Continuar test' : `Hacer el test (${day.test.params.question_count})`}
+            {createTest.isPending && createTest.variables?.type === a.type ? 'Preparando…'
+              : `${a.test.test_attempt_id && !a.done ? 'Continuar test' : several ? 'Test' : 'Hacer el test'}${several ? `: ${a.label.toLowerCase()}` : ''}${a.test.test_attempt_id && !a.done ? '' : ` (${a.test.params.question_count})`}`}
           </button>
-        )}
-        {day.type === 'caso_practico' && (
+        ))}
+        {day.types.includes('caso_practico') && (
           <button type="button" onClick={() => navigate('/practica')}
             className="px-4 py-2.5 rounded-xl text-sm font-semibold bg-surface-container-high text-on-surface hover:bg-surface-container-highest flex items-center gap-1.5">
             <span className="material-symbols-outlined text-base">cases</span>
@@ -426,12 +477,39 @@ function DayPanel({ day, today, examDate, onClose }: { day: PlanDay; today: stri
           ) : (
             <div className="space-y-4">
               <p className="text-xs text-on-surface-variant">Los cambios dejan el día fijo: el resto del plan se recoloca alrededor.</p>
-              <div>
-                <label className={labelClass}>Tipo de día</label>
-                <select value={day.type} onChange={(e) => change({ type: e.target.value as Exclude<DayType, 'examen'> })} className={inputClass} disabled={update.isPending}>
-                  {TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
-              </div>
+              <fieldset disabled={update.isPending}>
+                <legend className={labelClass}>Qué toca este día</legend>
+                <div className="flex flex-wrap gap-1.5">
+                  {TYPE_OPTIONS.map((o) => {
+                    const active = day.types.includes(o.value)
+                    // Siempre tiene que quedar algo
+                    const last = active && day.types.length === 1
+                    return (
+                      <button key={o.value} type="button" aria-pressed={active} aria-disabled={last} onClick={() => { if (!last) toggleType(o.value) }}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-all disabled:opacity-60 ${
+                          active ? `${DAY_TYPE_STYLE[o.value].cell} ring-1 ring-current` : 'bg-surface border-outline-variant text-on-surface-variant hover:bg-surface-container'
+                        }`}>
+                        <span className="material-symbols-outlined text-sm">{active ? 'check' : DAY_TYPE_STYLE[o.value].icon}</span>
+                        {o.label}
+                      </button>
+                    )
+                  })}
+                </div>
+                <p className="mt-1.5 text-xs text-on-surface-variant">Marca todo lo que quieras hacer ese día. Descanso y festivo van solos.</p>
+              </fieldset>
+              {BLOCK_TYPES.filter((t) => day.types.includes(t) && blocks.size > 0).map((t) => {
+                const current = day.activities.find((a) => a.type === t)?.blocks ?? []
+                return (
+                  <div key={t}>
+                    <label className={labelClass} htmlFor={`day-${t}`}>{t === 'repaso_bloque' ? 'Bloque que repasas' : 'Bloque del simulacro'}</label>
+                    <select id={`day-${t}`} value={current.length === 1 ? current[0].block_id : ''} disabled={update.isPending} className={inputClass}
+                      onChange={(e) => change({ blocks: { [t]: [Number(e.target.value)] } })}>
+                      {current.length !== 1 && <option value="" disabled>{current.length === 0 ? 'Elegir bloque…' : current.map((b) => b.name).join(', ')}</option>}
+                      {[...blocks].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                    </select>
+                  </div>
+                )
+              })}
               {takesTopics && (
                 <div>
                   <label className={labelClass} htmlFor="day-add-topic">Añadir un tema</label>

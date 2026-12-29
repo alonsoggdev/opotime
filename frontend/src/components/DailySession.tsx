@@ -4,6 +4,7 @@ import type { UserTopic } from '../types'
 import type { DailySession as Session, SessionTestTarget, SessionTopic, StudyTopic } from '../services/dailySession'
 import { useCreateSessionTest, useSetSessionTopics, useUpdateSessionPreference } from '../hooks/useDailySession'
 import { useCreateDayTest } from '../hooks/useStudyPlan'
+import type { DayActivity } from '../services/studyPlan'
 import { DAY_TYPE_STYLE } from '../utils/calendarStyles'
 import { formatMinutes } from '../utils/examFormat'
 import { openTestInApp } from '../utils/practice'
@@ -209,43 +210,52 @@ function ReviewStep({ session, current, onStart, isStarting, row }: {
 
 // ── Paso 2: lo del día ───────────────────────────────────────────────────────
 
-function CalendarTask({ session }: { session: Session }) {
+// Una de las cosas que toca hoy en el calendario, aparte de los temas. extra: acompaña al tipo principal del día
+function CalendarTask({ session, activity, extra = false }: { session: Session; activity: DayActivity; extra?: boolean }) {
   const createTest = useCreateDayTest()
   const day = session.calendar
   if (day === null) return null
-  const done = day.status === 'done'
-  const openId = day.test?.test_attempt_id
-  const topics = session.review_topics
+  const done = activity.done
+  const openId = activity.test?.test_attempt_id
+  const topics = extra ? [] : session.review_topics
   // El test que mezcla los temas va después de repasar cada uno
   const left = topics.filter((t) => !t.studied || (t.test !== null && t.test.status !== 'done')).length
 
   function start() {
     if (day === null) return
     if (openId && !done) openTestInApp(openId)
-    else createTest.mutate(day.date, { onSuccess: (test) => openTestInApp(test.test_id) })
+    else createTest.mutate({ date: day.date, type: activity.type }, { onSuccess: (test) => openTestInApp(test.test_id) })
   }
 
   return (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
       <div className="min-w-0 text-sm text-on-surface">
+        {day.activities.length > 1 && (
+          <p className="font-bold flex items-center gap-1.5">
+            <span className={`material-symbols-outlined text-base ${done ? 'text-emerald-600 dark:text-emerald-400' : 'text-on-surface-variant'}`} title={done ? 'Hecho' : undefined}>
+              {done ? 'check_circle' : DAY_TYPE_STYLE[activity.type].icon}
+            </span>
+            {activity.label}
+          </p>
+        )}
         <p>
-          {day.blocks.length > 0 && <strong>{day.blocks.map((b) => b.name).join(', ')}. </strong>}
+          {activity.blocks.length > 0 && <strong>{activity.blocks.map((b) => b.name).join(', ')}. </strong>}
           {topics.length > 1 && <strong>Test final con todos los temas. </strong>}
-          {day.topics.length > 0 && `Temas ${day.topics.map((t) => t.number).join(', ')}. `}
-          {day.question_count && plural(day.question_count, 'pregunta', 'preguntas') + '.'}
+          {!extra && day.topics.length > 0 && `Temas ${day.topics.map((t) => t.number).join(', ')}. `}
+          {activity.question_count && plural(activity.question_count, 'pregunta', 'preguntas') + '.'}
         </p>
         {!done && left > 0 && topics.length > 1 && (
           <p className="text-on-surface-variant mt-1">Hazlo al acabar los temas: {left === 1 ? 'te queda 1' : `te quedan ${left}`}.</p>
         )}
         {createTest.error && <p className="text-error mt-1">{createTest.error.message}</p>}
       </div>
-      {!done && day.test && (
+      {!done && activity.test && (
         <button type="button" onClick={start} disabled={createTest.isPending} className={`${left > 0 ? secondaryButton : primaryButton} shrink-0 self-start sm:self-center`}>
           {createTest.isPending ? 'Preparando…' : openId ? 'Continuar test' : 'Hacer el test'}
         </button>
       )}
-      {!done && day.type === 'caso_practico' && (
-        <button type="button" onClick={() => navigate('/practica')} className={`${primaryButton} shrink-0`}>Ir a Práctica</button>
+      {!done && activity.type === 'caso_practico' && (
+        <button type="button" onClick={() => navigate('/practica')} className={`${primaryButton} shrink-0 self-start sm:self-center`}>Ir a Práctica</button>
       )}
     </div>
   )
@@ -265,7 +275,7 @@ function ClosingStep({ session, current, onStart, isStarting }: { session: Sessi
             Test de {plural(closing.question_count, 'pregunta', 'preguntas')}{' '}
             {closing.topic_ids.length > 1
               ? `que mezcla los ${closing.topic_ids.length} temas de hoy. La nota de cada uno es la mejor entre este y su propio test.`
-              : 'de lo que has estudiado hoy. Su nota decide cuándo vuelves a verlo y marca el día como hecho.'}
+              : `de lo que has estudiado hoy. Su nota decide cuándo vuelves a verlo${(session.calendar?.activities.length ?? 0) > 1 ? '' : ' y marca el día como hecho'}.`}
           </p>
           <button type="button" onClick={onStart} disabled={isStarting} className={`${primaryButton} shrink-0 self-start sm:self-center`}>
             {isStarting ? 'Preparando…' : closing.status === 'in_progress' ? 'Continuar test' : 'Hacer el test'}
@@ -312,6 +322,9 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
   const byId = new Map(topics.map((t) => [Number(t.topic_id), t]))
   const day = session.calendar
   const task = day !== null && !session.rest && day.type !== 'nuevo'
+  const mainTask = task ? day.activities.find((a) => a.type === day.type) : undefined
+  // Lo demás que junta el día. Un repaso sin test propio se hace con sus temas
+  const extraTasks = session.rest ? [] : (day?.activities ?? []).filter((a) => a.type !== day?.type && (a.test !== null || a.type === 'caso_practico'))
   const starting = createTest.isPending ? createTest.variables : null
 
   // Tareas pendientes; en modo concentración, la primera es la que se está haciendo
@@ -432,12 +445,12 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
           <Step
             number={2}
             current={stage?.step === 2}
-            title={task ? day.label : mixed ? 'Temas nuevos y repaso' : session.new_topics.length + session.extra_topics.length > 1 ? 'Temas de hoy' : 'Tema nuevo'}
+            title={task || extraTasks.length > 0 ? day?.label ?? '' : mixed ? 'Temas nuevos y repaso' : session.new_topics.length + session.extra_topics.length > 1 ? 'Temas de hoy' : 'Tema nuevo'}
             meta={session.minutes.new_topics ? `~${formatMinutes(session.minutes.new_topics)}` : undefined}
-            done={task ? day.status === 'done' && reviewsDone : session.new_topics.length > 0 && reviewsDone && session.new_topics.every((t) => t.studied)}
+            done={task ? day.status === 'done' && reviewsDone : session.new_topics.length > 0 && reviewsDone && session.new_topics.every((t) => t.studied) && extraTasks.every((a) => a.done)}
           >
             {task && reviewList}
-            {task && <CalendarTask session={session} />}
+            {mainTask && <CalendarTask session={session} activity={mainTask} />}
             {[...session.new_topics, ...session.extra_topics].some((t) => t.test !== null) && (
               <p className="text-sm text-on-surface-variant">Al terminar cada tema, haz su test: de ahí sale su nota. En el cierre los repasas todos juntos.</p>
             )}
@@ -449,9 +462,10 @@ export function DailySession({ session, topics, studyByBlocks, activeSession, on
                 {reviewList}
               </>
             )}
-            {!task && !session.rest && session.new_topics.length === 0 && (
+            {!task && !session.rest && extraTasks.length === 0 && session.new_topics.length === 0 && (
               <p className="text-sm text-on-surface-variant">Hoy no tienes tema nuevo. Si te apetece, añade uno.</p>
             )}
+            {extraTasks.map((a) => <CalendarTask key={a.type} session={session} activity={a} extra />)}
             {session.extra_topics.length > 0 && (
               <>
                 <p className="text-xs font-semibold text-on-surface-variant">Añadidos por ti</p>
