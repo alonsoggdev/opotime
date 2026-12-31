@@ -918,7 +918,9 @@ function QuestionReview({ q, n, topics, inNotes, onSent }: {
 
 function ResultsStep({ detail, topics, onBack }: { detail: TestDetail; topics: UserTopic[]; onBack: () => void }) {
   const setSlot = useTestResultStore((s) => s.setSlot)
-  const [onlyFailed, setOnlyFailed] = useState(false)
+  // Filtros de la corrección: sin ninguno se ven todas; con los dos, fallos y blancos + acertadas con dudas
+  const [showFailed, setShowFailed] = useState(false)
+  const [showDoubtedCorrect, setShowDoubtedCorrect] = useState(false)
   // Preguntas que ya están en los apuntes (las que venían marcadas + las enviadas desde esta pantalla)
   const [inNotes, setInNotes] = useState<Set<number>>(() => new Set(detail.questions.filter((q) => q.in_notes).map((q) => Number(q.question_id))))
   const sendAll = useSendFailuresToNotes()
@@ -934,7 +936,11 @@ function ResultsStep({ detail, topics, onBack }: { detail: TestDetail; topics: U
 
   const shown = detail.questions
     .map((q, i) => ({ q, n: i + 1 }))
-    .filter(({ q }) => !onlyFailed || q.result !== 'correct')
+    .filter(({ q }) => {
+      if (!showFailed && !showDoubtedCorrect) return true
+      if (q.result !== 'correct') return showFailed
+      return showDoubtedCorrect && (q.possible_option_ids ?? []).length > 0
+    })
 
   // Fallos y blancos con tema que aún no están en los apuntes
   const sendable = detail.questions.filter((q) => q.statement !== null && q.result !== 'correct' && !!q.topic_id && !inNotes.has(Number(q.question_id)))
@@ -1029,12 +1035,20 @@ function ResultsStep({ detail, topics, onBack }: { detail: TestDetail; topics: U
         </div>
       )}
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <p className="text-sm font-semibold text-on-surface">Corrección</p>
-        <label className="flex items-center gap-2 text-sm text-on-surface-variant cursor-pointer select-none">
-          <input type="checkbox" checked={onlyFailed} onChange={() => setOnlyFailed(!onlyFailed)} className="w-4 h-4 accent-primary" />
-          Solo fallos y blancos
-        </label>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <label className="flex items-center gap-2 text-sm text-on-surface-variant cursor-pointer select-none">
+            <input type="checkbox" checked={showFailed} onChange={() => setShowFailed(!showFailed)} className="w-4 h-4 accent-primary" />
+            Solo fallos y blancos
+          </label>
+          {doubtedCorrect > 0 && (
+            <label className="flex items-center gap-2 text-sm text-on-surface-variant cursor-pointer select-none">
+              <input type="checkbox" checked={showDoubtedCorrect} onChange={() => setShowDoubtedCorrect(!showDoubtedCorrect)} className="w-4 h-4 accent-primary" />
+              Solo acertadas con dudas ({doubtedCorrect})
+            </label>
+          )}
+        </div>
       </div>
 
       {(sendable.length > 0 || bulkMessage) && (
