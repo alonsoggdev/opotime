@@ -252,14 +252,16 @@ final class DailySessionTest extends CIUnitTestCase
         $this->assertSame('none', $state['review']['status']);
         $this->assertSame([$this->topicIds[3], $this->topicIds[5]], $state['closing']['topic_ids']);
 
-        // Hecho el cierre, un tema añadido después solo necesita su propio test
+        // Hecho el cierre, un tema añadido después necesita su propio test y otro cierre que los lleve todos
         $this->solve($this->call_('post', 'daily-session/closing-test')['test_id']);
         $state = $this->topics([2]);
         $this->assertSame([3, 2], array_column($state['new_topics'], 'number'));
         $this->assertSame([5], array_column($state['extra_topics'], 'number'));
-        $this->assertSame(['done', false], [$state['closing']['status'], $state['done']]);
+        $this->assertSame(['pending', false], [$state['closing']['status'], $state['done']]);
         $this->assertSame(['done', 'pending'], array_column(array_column($state['new_topics'], 'test'), 'status'));
         $this->solve($this->topicTest(2)['test_id']);
+        $this->assertSame('pending', $this->call_('get', 'daily-session')['closing']['status']);
+        $this->solve($this->call_('post', 'daily-session/closing-test')['test_id']);
         // Los estudiados hoy no se pueden quitar
         $this->assertTrue($this->topics([])['done']);
         $this->assertSame([3, 2], array_column($this->topics([])['new_topics'], 'number'));
@@ -501,6 +503,166 @@ final class DailySessionTest extends CIUnitTestCase
         $this->assertSame([], $this->call_('get', 'daily-session')['new_topics']);
         $this->assertTrue($state['done']);
         $this->assertSame('pending', $this->topics([1])['calendar']['status']);
+    }
+
+    private function mcp(string $name, array $args): array
+    {
+        $token    = service('oauth')->createPersonalToken($this->userId, 'Claude')['token'];
+        $response = $this->withHeaders(['Authorization' => 'Bearer ' . $token])->withBodyFormat('json')
+            ->post('mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => $name, 'arguments' => $args]]);
+
+        return json_decode($response->getJSON(), true)['result'];
+    }
+
+    private function ids(int ...$numbers): array
+    {
+        return array_map(fn ($n) => $this->topicIds[$n], $numbers);
+    }
+
+    private function topicRow(int $number): array
+    {
+        return $this->db->table('user_topics')->where('topic_id', $this->topicIds[$number])->get()->getRowArray();
+    }
+
+    public function testClosingNeedsATestWithEveryTopicOfTheDay(): void
+    {
+        $today = date('Y-m-d');
+        $this->call_('post', 'study-plan', ['start_date' => $today]);
+        $this->call_('put', "study-plan/days/{$today}", ['type' => 'nuevo', 'topic_ids' => $this->ids(1, 2, 3)]);
+        $checks = static fn (array $state): bool => array_column($state['calendar']['checklist'], 'done', 'key')['test'];
+
+        // Un test de dos de los tres temas no es el cierre
+        $this->solve($this->mcp('create_practice_test', ['topic_ids' => $this->ids(1, 2), 'question_count' => 10, 'balanced' => true])['structuredContent']['test_id']);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame(['pending', false], [$state['closing']['status'], $checks($state)]);
+
+        // Uno preparado por el asistente con todos, sí
+        $this->solve($this->mcp('create_practice_test', $state['calendar']['test']['create_practice_test_args'])['structuredContent']['test_id']);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame(['done', true], [$state['closing']['status'], $checks($state)]);
+    }
+
+    public function testClosingIgnoresTopicsWithoutQuestions(): void
+    {
+        $today = date('Y-m-d');
+        $this->call_('post', 'study-plan', ['start_date' => $today]);
+        $this->call_('put', "study-plan/days/{$today}", ['type' => 'nuevo', 'topic_ids' => $this->ids(1, 2, 9)]);
+        $this->solve($this->call_('post', 'daily-session/closing-test')['test_id']);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame(['done', true], [$state['closing']['status'], array_column($state['calendar']['checklist'], 'done', 'key')['test']]);
+    }
+
+    public function testReviewDayTestNeedsEveryTopic(): void
+    {
+        foreach ([1, 2, 3] as $n) {
+            $this->study($n, 1, 5);
+        }
+        $this->reviewDay([1, 2]);
+        $this->solve($this->call_('post', 'study-plan/days/' . date('Y-m-d') . '/test')['test_id']);
+        $this->assertSame('done', $this->call_('get', 'study-plan/days/today')['status']);
+
+        // Con otro tema, el test enlazado ya no los lleva todos
+        $this->call_('put', 'study-plan/days/' . date('Y-m-d'), ['add_review_topic_ids' => $this->ids(3)]);
+        $this->assertSame('pending', $this->call_('get', 'study-plan/days/today')['status']);
+    }
+
+    public function testMarkedTopicsCountAsTheirOwnTest(): void
+    {
+        foreach ([1, 2, 3] as $n) {
+            $this->study($n, 1, 5);
+        }
+        $this->reviewDay([1, 2, 3]);
+        $today = date('Y-m-d');
+
+        // El test que mezcla los tres completa el día, pero no el test de cada tema
+        $test = $this->mcp('create_practice_test', ['topic_ids' => $this->ids(1, 2, 3), 'question_count' => 12, 'balanced' => true])['structuredContent']['test_id'];
+        $this->assertTrue($this->mcp('mark_topics_studied', ['date' => $today, 'topic_ids' => $this->ids(1), 'test_id' => $test])['isError']);   // sin corregir
+        $this->solve($test, $this->ids(2));
+        $this->assertSame([false, false, false], array_column($this->call_('get', 'daily-session')['review_topics'], 'studied'));
+        $before = $this->topicRow(2);
+
+        $args   = ['date' => $today, 'topic_ids' => $this->ids(1, 2), 'test_id' => $test];
+        $result = $this->mcp('mark_topics_studied', $args)['structuredContent'];
+        $this->assertSame([null, null], array_column($result['marked'], 'review_score'));
+        $this->assertSame([[], false], [$result['not_in_session'], $result['session_done']]);
+        // El test ya había movido su repaso: no cuenta dos veces, tampoco al repetir la llamada
+        $this->mcp('mark_topics_studied', $args);
+        $this->assertSame($before, $this->topicRow(2));
+
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame([true, true, false], array_column($state['review_topics'], 'studied'));
+        $this->assertSame(['done', 'done', 'pending'], array_column(array_column($state['review_topics'], 'test'), 'status'));
+        $this->assertTrue($this->mcp('mark_topics_studied', ['date' => $today, 'topic_ids' => $this->ids(3)])['structuredContent']['session_done']);
+    }
+
+    public function testMarkingWithoutTestSchedulesTheReview(): void
+    {
+        $today = date('Y-m-d');
+        $this->call_('post', 'study-plan', ['start_date' => $today]);
+        $this->call_('put', "study-plan/days/{$today}", ['type' => 'nuevo', 'topic_ids' => $this->ids(1, 2)]);
+
+        $result = $this->mcp('mark_topics_studied', ['date' => $today, 'topic_ids' => $this->ids(1, 2, 5)])['structuredContent'];
+        $this->assertEquals([8, 8, 8], array_column($result['marked'], 'review_score'));
+        $this->assertSame($this->ids(5), $result['not_in_session']);
+        // Con varios temas, el cierre sigue pendiente
+        $this->assertSame(['pending', false], [$result['closing_status'], $result['session_done']]);
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame([true, true], array_column($state['new_topics'], 'studied'));
+        $this->assertSame(['done', 'done'], array_column(array_column($state['new_topics'], 'test'), 'status'));
+        $this->assertSame('in_progress', $this->topicRow(1)['status']);
+        $this->assertGreaterThan($today, substr($this->topicRow(1)['next_review_at'], 0, 10));
+
+        // Un test hecho después manda sobre el 8
+        $test = $this->call_('post', 'tests', ['mode' => 'topics', 'topic_ids' => $this->ids(1), 'question_count' => 5])['test'];
+        $this->assertEquals(0, $this->solve((int) $test['id'], $this->ids(1))['topic_summary'][0]['review_score']);
+        $this->assertSame(0, (int) $this->topicRow(1)['study_count']);
+    }
+
+    public function testMarkingTheOnlyTopicFinishesTheDay(): void
+    {
+        $today = date('Y-m-d');
+        $this->call_('post', 'study-plan', ['start_date' => $today]);
+        $this->call_('put', "study-plan/days/{$today}", ['type' => 'nuevo', 'topic_ids' => $this->ids(1)]);
+        $result = $this->mcp('mark_topics_studied', ['date' => $today, 'topic_ids' => $this->ids(1)])['structuredContent'];
+        $this->assertSame(['done', 'done', true], [$result['calendar_status'], $result['closing_status'], $result['session_done']]);
+    }
+
+    public function testMarkingAPastDayKeepsLaterReviews(): void
+    {
+        $this->study(1, 0, 10);
+        $last   = $this->topicRow(1)['last_studied_at'];
+        $past   = date('Y-m-d', strtotime('-20 days'));
+        $result = $this->mcp('mark_topics_studied', ['date' => $past, 'topic_ids' => $this->ids(1)])['structuredContent'];
+        $this->assertSame($past, $result['date']);
+        $this->assertArrayNotHasKey('session_done', $result);
+        $this->assertSame([$last, 2], [$this->topicRow(1)['last_studied_at'], (int) $this->topicRow(1)['study_count']]);
+    }
+
+    public function testMarkingRejectsWrongArguments(): void
+    {
+        $today = date('Y-m-d');
+        $test  = $this->call_('post', 'tests', ['mode' => 'topics', 'topic_ids' => $this->ids(1), 'question_count' => 5])['test'];
+        $this->solve((int) $test['id']);
+        foreach ([
+            ['date' => 'ayer', 'topic_ids' => $this->ids(1)],
+            ['date' => date('Y-m-d', strtotime('+1 day')), 'topic_ids' => $this->ids(1)],
+            ['date' => $today, 'topic_ids' => []],
+            ['date' => $today, 'topic_ids' => [999999]],
+            ['date' => $today, 'topic_ids' => $this->ids(1), 'test_id' => 999999],
+            ['date' => $today, 'topic_ids' => $this->ids(1, 2), 'test_id' => (int) $test['id']],
+            ['date' => date('Y-m-d', strtotime('-1 day')), 'topic_ids' => $this->ids(1), 'test_id' => (int) $test['id']],
+        ] as $args) {
+            $this->assertTrue($this->mcp('mark_topics_studied', $args)['isError'] ?? false, json_encode($args));
+        }
+        $this->assertSame(0, $this->db->table('topic_study_marks')->countAllResults());
+    }
+
+    public function testBalancedPracticeTestSplitsQuestionsEvenly(): void
+    {
+        $test = $this->mcp('create_practice_test', ['topic_ids' => $this->ids(1, 2, 3), 'question_count' => 12, 'balanced' => true])['structuredContent'];
+        $rows = $this->db->table('test_attempt_answers taa')->select('q.topic_id, COUNT(*) AS n')->join('questions q', 'q.id = taa.question_id')
+            ->where('taa.test_attempt_id', $test['test_id'])->groupBy('q.topic_id')->get()->getResultArray();
+        $this->assertSame([4, 4, 4], array_map('intval', array_column($rows, 'n')));
     }
 
     public function testFocusSessionRecordsItsTimeWithoutTopic(): void

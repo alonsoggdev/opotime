@@ -93,7 +93,7 @@ class McpServer
                 . 'list_questions y se corrige con update_questions (explicación, enunciado, opciones, respuesta correcta o tema); '
                 . 'pídele confirmación antes de cambiar una respuesta correcta. Su calendario de estudio '
                 . '(qué toca cada día hasta el examen) está en get_calendar_plan y get_calendar_day, y su sesión de hoy en get_daily_session; ajústalo con '
-                . 'update_calendar_day, set_block_pace y add_calendar_exception. Sus apuntes de cada tema se listan con '
+                . 'update_calendar_day, set_block_pace y add_calendar_exception, y da temas por estudiados con mark_topics_studied. Sus apuntes de cada tema se listan con '
                 . 'list_notes, se leen en Markdown con get_notes (por ejemplo, para generar preguntas sobre ellos y '
                 . 'añadirlas con add_questions) y se modifican con update_notes. Todos sus fallos y cómo va cada uno están en get_failure_progress, y los ya aprendidos se quitan de los apuntes con clean_learned_failures. Las preguntas falladas que tiene en los apuntes se leen con '
                 . 'get_note_failures y se integran en la explicación con reinforce_notes. Responde en español.',
@@ -203,6 +203,7 @@ class McpServer
                         'question_count'   => ['type' => 'integer', 'minimum' => 1, 'maximum' => 200, 'description' => 'Número de preguntas (por defecto, las del examen real o 20)'],
                         'duration_minutes' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 600, 'description' => 'Tiempo límite en minutos. Por defecto, proporcional al examen real; 0 = sin límite'],
                         'only_failed'      => ['type' => 'boolean', 'description' => 'Solo preguntas que falló o dejó en blanco la última vez'],
+                        'balanced'         => ['type' => 'boolean', 'description' => 'Repartir las preguntas a partes iguales entre los temas (por defecto, al azar). Si un tema no tiene suficientes, las completan los demás. Úsalo para el test de cierre del día, que tiene que llevar todos sus temas'],
                         'notify'           => ['type' => 'boolean', 'description' => 'Avisar al opositor en la app con Oppy (por defecto, sí)'],
                     ],
                     'additionalProperties' => false,
@@ -376,6 +377,27 @@ class McpServer
                 'annotations' => ['readOnlyHint' => true, 'openWorldHint' => false],
             ],
             [
+                'name'        => 'mark_topics_studied',
+                'title'       => 'Marcar temas como estudiados',
+                'description' => 'Marca temas como estudiados o repasados en la sesión de un día (hoy o anterior), con el mismo efecto que '
+                    . 'hacer el test suelto de cada uno: su test queda hecho, cuentan en el calendario y se programa su próximo repaso. '
+                    . 'Úsalo solo si el opositor dice que los ha estudiado o si los ha trabajado en un test de varios temas; en ese caso '
+                    . 'pasa su test_id (corregido ese mismo día y con preguntas de todos esos temas) para que la nota salga de sus aciertos. '
+                    . 'Sin test_id cuentan con un 8, salvo los que ya tengan nota ese día, que la conservan; si después hace un test, manda '
+                    . 'el test. No da por hecho el test de cierre de un día con varios temas. No se puede deshacer.',
+                'inputSchema' => [
+                    'type'       => 'object',
+                    'properties' => [
+                        'date'      => $date,
+                        'topic_ids' => ['type' => 'array', 'items' => ['type' => 'integer'], 'minItems' => 1, 'maxItems' => 100, 'description' => 'Temas (topic_id de list_topics o get_daily_session)'],
+                        'test_id'   => ['type' => 'integer', 'description' => 'Test corregido con el que los ha trabajado (ver list_tests)'],
+                    ],
+                    'required'             => ['date', 'topic_ids'],
+                    'additionalProperties' => false,
+                ],
+                'annotations' => $writes,
+            ],
+            [
                 'name'        => 'get_calendar_day',
                 'title'       => 'Día del calendario',
                 'description' => 'Qué toca un día concreto del calendario: tipos (types: puede juntar varios), temas con su bloque, '
@@ -515,6 +537,12 @@ class McpServer
             'get_calendar_plan'         => $this->calendarPlan($args),
             'get_calendar_day'          => $this->plans()->day($this->userId, $this->dateArg($args, 'date') ?? $this->plans()->today()),
             'get_daily_session'         => service('dailySession')->state($this->userId),
+            'mark_topics_studied'       => service('dailySession')->markStudied(
+                $this->userId,
+                (string) ($args['date'] ?? ''),
+                array_values((array) ($args['topic_ids'] ?? [])),
+                isset($args['test_id']) ? (int) $args['test_id'] : null,
+            ),
             'regenerate_calendar_plan'  => $this->regenerateCalendar($args),
             'update_calendar_day'       => $this->plans()->updateDay($this->userId, (string) ($args['date'] ?? ''), array_diff_key($args, ['date' => true])),
             'set_block_pace'            => $this->plans()->setBlockPace(
@@ -689,6 +717,7 @@ class McpServer
             'block_ids'        => $blockIds,
             'question_count'   => $args['question_count'] ?? null,
             'only_failed'      => ! empty($args['only_failed']),
+            'balanced'         => ! empty($args['balanced']),
             'duration_minutes' => array_key_exists('duration_minutes', $args) ? (int) $args['duration_minutes'] : null,
         ]);
         if (is_string($result)) {
