@@ -1485,10 +1485,20 @@ class StudyPlanService
             $tests[$r['d']][] = ['id' => (int) $r['id'], 'mode' => $r['mode'], 'topic_ids' => array_map('intval', array_filter(explode(',', (string) $r['topic_ids'])))];
         }
         $linked = array_values(array_filter(array_merge(...array_values(array_map(static fn ($d) => [$d['test_attempt_id'], ...self::extraTestIds($d['extras'])], $days)))));
-        $linkedDone = $linked === [] ? [] : array_flip(array_map('intval', array_column(
-            $db->table('test_attempts')->select('id')->whereIn('id', $linked)->where('status', 'completed')->get()->getResultArray(),
-            'id',
+        // Los enlazados ya corregidos (aunque fuera otro día), con sus temas
+        $linkedDone = $linked === [] ? [] : array_map(
+            static fn ($ids) => array_map('intval', array_filter(explode(',', (string) $ids))),
+            array_column($db->table('test_attempts ta')
+                ->select('ta.id, GROUP_CONCAT(DISTINCT COALESCE(taa.past_topic_id, q.topic_id)) AS topic_ids', false)
+                ->join('test_attempt_answers taa', 'taa.test_attempt_id = ta.id', 'left')
+                ->join('questions q', 'q.id = taa.question_id', 'left')
+                ->whereIn('ta.id', $linked)->where('ta.status', 'completed')->groupBy('ta.id')->get()->getResultArray(), 'topic_ids', 'id'),
+        );
+        $withQuestions = array_flip(array_map('intval', array_column(
+            $db->table('questions')->distinct()->select('topic_id')->where('user_id', $userId)->where('topic_id IS NOT NULL', null, false)->get()->getResultArray(),
+            'topic_id',
         )));
+        $marks = $this->studyMarks($userId, $from, $to);
         $practice = array_flip(array_column($db->query(
             "SELECT DISTINCT DATE(practiced_at) AS d FROM practice_sessions WHERE user_id = ? AND kind = 'caso_practico' AND practiced_at >= ? AND practiced_at <= ?",
             [$userId, $from . ' 00:00:00', $to . ' 23:59:59'],
@@ -1504,10 +1514,21 @@ class StudyPlanService
             // Los tests de las demás actividades no son el de los temas
             $extraIds = self::extraTestIds($d['extras']);
             $own      = array_values(array_filter($tests[$date] ?? [], static fn ($t) => ! in_array($t['id'], $extraIds, true)));
+            // Los que pueden salir en el test que mezcla los del día
+            $quiz = array_values(array_filter($topicIds, static fn ($id) => isset($ctx['topics'][$id], $withQuestions[$id])));
+            $linkedTopics = $linkedDone[$d['test_attempt_id'] ?? 0] ?? null;
             // Test (o práctica) del día ya hecho
-            $tested = $d['type'] === 'caso_practico'
-                ? isset($practice[$date])
-                : isset($linkedDone[$d['test_attempt_id'] ?? 0]) || $this->testMatches($d, $topicIds, $own);
+            $tested = match (true) {
+                $d['type'] === 'caso_practico' => isset($practice[$date]),
+                // Tiene que llevar todos los temas, también el enlazado: el día puede haber cambiado después de hacerlo
+                $topicIds !== [] && in_array($d['type'], ['nuevo', ...self::TOPIC_REVIEW_TYPES], true) => $quiz !== [] && (
+                    ($linkedTopics !== null && array_diff($quiz, $linkedTopics) === [])
+                    // Con un solo tema, el test del día es el suyo, que se puede haber dado por hecho
+                    || (count($quiz) === 1 && isset($marks[$date][$quiz[0]]))
+                    || $this->testMatches($d, $quiz, $own)
+                ),
+                default => $linkedTopics !== null || $this->testMatches($d, $topicIds, $own),
+            };
             // Si además repasa otros temas, hace falta el test que los mezcla
             $done = $d['type'] === 'nuevo'
                 ? $topicIds !== [] && array_diff($topicIds, array_keys($ctx['covered'])) === [] && ($tested || self::withRole($d['topics'], 'repaso') === [])
@@ -1544,6 +1565,17 @@ class StudyPlanService
         return $result;
     }
 
+    // Temas dados por estudiados sin su test suelto (DailySessionService::markStudied): [fecha => [topic_id => true]]
+    public function studyMarks(int $userId, string $from, string $to): array
+    {
+        $marks = [];
+        foreach (db_connect()->table('topic_study_marks')->where('user_id', $userId)->where('date >=', $from)->where('date <=', $to)->get()->getResultArray() as $m) {
+            $marks[$m['date']][(int) $m['topic_id']] = true;
+        }
+
+        return $marks;
+    }
+
     // Preguntas del test de los temas nuevos de un día
     public static function newTopicQuestions(int $topics): int
     {
@@ -1560,8 +1592,8 @@ class StudyPlanService
             $ok = match ($day['type']) {
                 'simulacro_parcial' => in_array($t['mode'], ['full', 'exam'], true),
                 'repaso_fallos'     => in_array($t['mode'], ['failed', 'review'], true),
-                // El test del día mezcla sus temas: el de uno solo no basta si hay más
-                'nuevo', 'repaso', 'repaso_bloque' => ($topicIds !== [] || $day['type'] !== 'nuevo') && count(array_intersect($topicIds, $t['topic_ids'])) >= min(2, count($topicIds)),
+                // El test del día mezcla sus temas: tiene que llevarlos todos
+                'nuevo', 'repaso', 'repaso_bloque' => ($topicIds !== [] || $day['type'] !== 'nuevo') && array_diff($topicIds, $t['topic_ids']) === [],
                 default             => $topicIds === [] || array_intersect($topicIds, $t['topic_ids']) !== [],
             };
             if ($ok) {
@@ -1594,6 +1626,8 @@ class StudyPlanService
             return null;
         }
         $params += ['topic_ids' => [], 'block_ids' => []];
+        // Al menos una pregunta por tema: el test solo completa el día si los lleva todos
+        $params['question_count'] = max($params['question_count'], count($params['topic_ids']));
 
         return [
             'params'                    => $params,
@@ -1603,6 +1637,7 @@ class StudyPlanService
                 'block_ids'      => $params['block_ids'] ?: null,
                 'question_count' => $params['question_count'],
                 'only_failed'    => in_array($params['mode'], ['failed', 'review'], true) ? true : null,
+                'balanced'       => ($params['balanced'] ?? false) ? true : null,
             ], static fn ($v) => $v !== null),
         ];
     }

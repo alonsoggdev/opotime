@@ -38,6 +38,9 @@ class DailySessionService
 
     private const FREE_FINAL_MAX = 30;
 
+    // Nota de un tema marcado como estudiado sin test que lo mida: la de un repaso normal, ni flojo ni perfecto
+    private const MARKED_SCORE = 8.0;
+
     // Días del calendario cuyo test ya repasa los temas del propio día
     private const TOPIC_TEST_TYPES = ['repaso', 'simulacro_bloque', 'repaso_bloque'];
 
@@ -274,6 +277,114 @@ class DailySessionService
         return $this->state($userId);
     }
 
+    /**
+     * Da unos temas por estudiados o repasados en la sesión de un día (hoy o anterior), como si se hubiera hecho el test
+     * suelto de cada uno. No da por hecho el test de cierre cuando el día tiene varios temas.
+     * Si ese día el tema no tiene ya nota (de test o puesta a mano), se registra un repaso: con los aciertos que tuvo en
+     * $testId o, sin test, con MARKED_SCORE. Se guarda como autoevaluación para que mande la nota de un test posterior.
+     *
+     * @param list<int> $topicIds
+     */
+    public function markStudied(int $userId, string $date, array $topicIds, ?int $testId = null): array|string
+    {
+        $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        if ($parsed === false || $parsed->format('Y-m-d') !== $date) {
+            return 'Fecha no válida (usa YYYY-MM-DD)';
+        }
+        if ($date > $this->today()) {
+            return 'No se pueden marcar temas de un día que aún no ha llegado';
+        }
+        $ids = array_values(array_unique(array_map('intval', $topicIds)));
+        if ($ids === []) {
+            return 'Indica al menos un tema (topic_ids)';
+        }
+        $scope   = $this->scope($userId);
+        $unknown = array_diff($ids, array_keys($scope));
+        if ($unknown !== []) {
+            return 'Estos temas no están en su temario: ' . implode(', ', $unknown) . '. Consulta list_topics.';
+        }
+
+        $db      = db_connect();
+        $results = [];
+        if ($testId !== null) {
+            $test = $db->table('test_attempts')->where(['id' => $testId, 'user_id' => $userId])->get()->getRowArray();
+            if ($test === null) {
+                return 'Ese test no existe. Consulta list_tests.';
+            }
+            if ($test['status'] !== 'completed') {
+                return 'Ese test aún no está corregido';
+            }
+            $testDate = substr((string) $test['completed_at'], 0, 10);
+            if ($testDate !== $date) {
+                return "Ese test se hizo el {$testDate}, no el {$date}";
+            }
+            $rows = $db->table('test_attempt_answers taa')
+                ->select("COALESCE(taa.past_topic_id, q.topic_id) AS topic_id, COUNT(*) AS total, SUM(taa.result = 'correct') AS correct", false)
+                ->join('questions q', 'q.id = taa.question_id')
+                ->where('taa.test_attempt_id', $testId)
+                ->groupBy('COALESCE(taa.past_topic_id, q.topic_id)', false)
+                ->get()->getResultArray();
+            $results = array_column($rows, null, 'topic_id');
+            $missing = array_filter($ids, static fn ($id) => ! isset($results[$id]));
+            if ($missing !== []) {
+                return 'Ese test no tiene preguntas de estos temas: ' . implode(', ', $missing);
+            }
+        }
+
+        $graded = array_flip(array_map('intval', array_column(
+            $db->table('topic_reviews')->select('topic_id')->where('user_id', $userId)->whereIn('topic_id', $ids)
+                ->whereIn('source', ['test', 'self'])
+                ->where('reviewed_at >=', $date . ' 00:00:00')->where('reviewed_at <=', $date . ' 23:59:59')
+                ->get()->getResultArray(),
+            'topic_id',
+        )));
+        $now    = date('Y-m-d H:i:s');
+        $marked = [];
+        $db->transStart();
+        foreach ($ids as $id) {
+            $db->query(
+                'INSERT INTO topic_study_marks (user_id, topic_id, date, test_attempt_id, created_at) VALUES (?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE test_attempt_id = COALESCE(VALUES(test_attempt_id), test_attempt_id)',
+                [$userId, $id, $date, $testId, $now],
+            );
+            $score = null;
+            if (! isset($graded[$id])) {
+                $score = isset($results[$id])
+                    ? (float) service('testScoring')->reviewScoreFromAccuracy((int) $results[$id]['correct'] / (int) $results[$id]['total'])
+                    : self::MARKED_SCORE;
+                $db->table('topic_reviews')->insert([
+                    'user_id' => $userId, 'topic_id' => $id, 'reviewed_at' => $date . substr($now, 10), 'performance_score' => $score,
+                    // El intervalo y la facilidad los pone el recálculo, que respeta los repasos posteriores a esa fecha
+                    'source' => 'self', 'new_interval_days' => 1, 'new_ease_factor' => 2.5, 'created_at' => $now,
+                ]);
+                (new SM2HistoryService())->recalculateTopic($userId, $id);
+            }
+            $marked[] = [
+                'topic_id' => $id, 'number' => (int) $scope[$id]['topic_number'], 'title' => (string) $scope[$id]['title'],
+                // null: ese día ya tenía nota y se conserva
+                'review_score' => $score,
+            ];
+        }
+        $db->transComplete();
+        if ($db->transStatus() === false) {
+            return 'No se pudieron marcar los temas. Inténtalo de nuevo.';
+        }
+
+        $day    = service('studyPlan')->day($userId, $date);
+        $day    = is_array($day) ? $day : null;
+        $result = ['date' => $date, 'test_id' => $testId, 'marked' => $marked, 'calendar_status' => $day['status'] ?? null];
+        if ($date === $this->today()) {
+            $state     = $this->state($userId);
+            $inSession = array_column([...$state['new_topics'], ...$state['review_topics'], ...$state['extra_topics']], 'topic_id');
+            $result   += ['session_done' => $state['done'], 'closing_status' => $state['closing']['status'] ?? null];
+        } else {
+            $inSession = array_column($day['topics'] ?? [], 'topic_id');
+        }
+
+        // Cuentan para su progreso, pero no eran de la sesión de ese día
+        return $result + ['not_in_session' => array_values(array_diff($ids, $inSession))];
+    }
+
     // Al empezar una sesión libre, los temas de hoy quedan fijados: lo que se estudie en ella cuenta para el progreso,
     // pero no se suma a la sesión de hoy ni la vuelve a dejar pendiente. Con calendario ya los fija el propio día.
     public function fixTopics(int $userId): void
@@ -363,6 +474,8 @@ class DailySessionService
             'minutes_source' => $source,
             'question_counts' => $this->questionCounts($userId),
             'reviewed_today' => $this->reviewedToday($userId, $today),
+            // Dados por estudiados sin su test suelto (ver markStudied): [topic_id => true]
+            'marked'         => service('studyPlan')->studyMarks($userId, $today, $today)[$today] ?? [],
             // Tests por temas de hoy, sin el repaso mixto ni los de las demás actividades del día (un simulacro de bloque…)
             'tests'          => array_values(array_filter(
                 $this->attemptsToday($userId, $today, ['topics']),
@@ -642,10 +755,10 @@ class DailySessionService
         return $this->withTests($ctx, $result, $several, $count, true);
     }
 
-    // Hoy se ha corregido un test solo de este tema
+    // Hoy se ha corregido un test solo de este tema, o se ha dado por hecho
     private function hasOwnTest(array $ctx, int $topicId): bool
     {
-        return array_filter($ctx['tests'], static fn ($a) => $a['status'] === 'completed' && $a['topics'] === [$topicId]) !== [];
+        return isset($ctx['marked'][$topicId]) || array_filter($ctx['tests'], static fn ($a) => $a['status'] === 'completed' && $a['topics'] === [$topicId]) !== [];
     }
 
     // Temas que el usuario ha añadido a mano a su sesión de hoy. $dayTopics: los que ya están por ser los del día
@@ -675,11 +788,12 @@ class DailySessionService
             return null;
         }
         $open = null;
-        $done = false;
+        // El de un solo tema es su test suelto, que se puede haber dado por hecho
+        $done = count($ids) === 1 && isset($ctx['marked'][$ids[0]]);
         foreach ($ctx['tests'] as $a) {
             if ($a['status'] === 'completed') {
-                // Un tema añadido después de hacerlo solo necesita su propio test
-                $done = $done || count(array_intersect($ids, $a['topics'])) >= min(2, count($ids));
+                // Tiene que llevar todos los temas de hoy: si después se añade otro, hace falta un cierre nuevo
+                $done = $done || array_diff($ids, $a['topics']) === [];
             } elseif ($open === null && array_diff($a['topics'], $ids) === [] && array_diff($ids, $a['topics']) === []) {
                 // Solo vale si es de los temas de ahora: pueden haber cambiado desde que se empezó
                 $open = $a;
@@ -692,7 +806,7 @@ class DailySessionService
             'status'         => $done ? 'done' : ($open !== null ? 'in_progress' : 'pending'),
             'question_count' => $open !== null && ! $done
                 ? (int) $open['question_count']
-                : min(array_sum(array_column($counted, 'available_questions')), $wanted ?? StudyPlanService::newTopicQuestions(count($ids))),
+                : min(array_sum(array_column($counted, 'available_questions')), max(count($ids), $wanted ?? StudyPlanService::newTopicQuestions(count($ids)))),
             'open_test_id'   => $open !== null && ! $done ? (int) $open['id'] : null,
             'topic_ids'      => $ids,
         ];
@@ -725,8 +839,8 @@ class DailySessionService
     // Hoy se ha corregido un test que da nota a este tema (sin contar el repaso mixto)
     private function testedToday(array $ctx, int $topicId): bool
     {
-        return in_array('test', $ctx['reviewed_today'][$topicId]['sources'] ?? [], true)
-            && array_filter($ctx['tests'], static fn ($a) => $a['status'] === 'completed' && in_array($topicId, $a['topics'], true)) !== [];
+        return isset($ctx['marked'][$topicId]) || (in_array('test', $ctx['reviewed_today'][$topicId]['sources'] ?? [], true)
+            && array_filter($ctx['tests'], static fn ($a) => $a['status'] === 'completed' && in_array($topicId, $a['topics'], true)) !== []);
     }
 
     // Crea un test de esos temas a partes iguales. Primero las falladas que toca repetir y después las que hace más
