@@ -1,5 +1,10 @@
 [
   {
+    "version": "2.20",
+    "date": "Diciembre 2026",
+    "description": "Al ver la corrección de un test puedes marcar «Solo acertadas con dudas» para repasar las preguntas que acertaste sin tenerlo claro. Si marcas también «Solo fallos y blancos», verás las dos cosas juntas. Además, al responder una pregunta un lápiz marca tu respuesta y se pasa automáticamente a la siguiente (salvo si hay varias correctas). Por eso ahora puedes marcar tus dudas con «?» antes de responder."
+  },
+  {
     "version": "2.19",
     "date": "Diciembre 2026",
     "description": "Un día del calendario ya puede juntar varias cosas: temas nuevos y, además, un repaso o un simulacro de bloque, un repaso de fallos o un caso práctico. En «Cambiar este día» marca todo lo que quieras hacer y elige el bloque. Cada cosa tiene su test, en «Hoy» las ves una detrás de otra y el día queda hecho cuando las terminas todas. Solo el descanso, los festivos y el examen van solos. También puedes pedírselo a tu asistente."
