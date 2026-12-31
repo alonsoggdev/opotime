@@ -2,7 +2,7 @@
   {
     "version": "2.20",
     "date": "Diciembre 2026",
-    "description": "Al ver la corrección de un test puedes marcar «Solo acertadas con dudas» para repasar las preguntas que acertaste sin tenerlo claro. Si marcas también «Solo fallos y blancos», verás las dos cosas juntas."
+    "description": "Al ver la corrección de un test puedes marcar «Solo acertadas con dudas» para repasar las preguntas que acertaste sin tenerlo claro. Si marcas también «Solo fallos y blancos», verás las dos cosas juntas. Además, al responder una pregunta un lápiz marca tu respuesta y se pasa automáticamente a la siguiente (salvo si hay varias correctas). Por eso ahora puedes marcar tus dudas con «?» antes de responder."
   },
   {
     "version": "2.19",

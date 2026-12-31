@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useExams } from '../hooks/useExams'
 import { useTopics } from '../hooks/useTopics'
 import { useQuestions, useUpdateQuestion } from '../hooks/useQuestions'
@@ -431,6 +431,34 @@ function ConfigStep({
 
 // ─── Realización del test ─────────────────────────────────────────────────────
 
+// Lo que se ve la marca del lápiz antes de pasar de pregunta (la animación de index.css dura 600 ms)
+const MARK_MS = 700
+
+// Tic de la opción elegida. Recién marcada (drawing), un lápiz lo dibuja
+function AnswerTick({ drawing }: { drawing: boolean }) {
+  return (
+    <svg viewBox="0 0 28 28" className="absolute inset-0 w-full h-full overflow-visible pointer-events-none" aria-hidden="true">
+      <path
+        d="M8 14.5 12.5 19 20.5 10"
+        fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
+        className={drawing ? 'answer-tick-draw' : undefined}
+      />
+      {drawing && (
+        // La punta está en (0, 0): el lápiz se coloca sobre cada punto del trazo
+        <g className="answer-pencil">
+          <g transform="rotate(40)" stroke="#3f3a36" strokeWidth="0.8" strokeLinejoin="round">
+            <path d="M0 0-3.5-8H3.5Z" fill="#f3d9b1" />
+            <path d="M0 0-1.3-3H1.3Z" fill="#3f3a36" />
+            <path d="M-3.5-8V-25H3.5V-8Z" fill="#f5b82e" />
+            <path d="M-3.5-25V-28H3.5V-25Z" fill="#c9ced6" />
+            <path d="M-3.5-28V-30.5Q-3.5-32-2-32H2Q3.5-32 3.5-30.5V-28Z" fill="#ef8f98" />
+          </g>
+        </g>
+      )}
+    </svg>
+  )
+}
+
 function ActiveStep({
   detail,
   endsAt,
@@ -451,7 +479,23 @@ function ActiveStep({
   const [showGrid, setShowGrid] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [timeUp, setTimeUp] = useState(false)
+  // Respuesta recién marcada: mientras dura se ve el lápiz y, si advance, al acabar se pasa a la siguiente pregunta
+  const [marking, setMarking] = useState<{ optionId: number; advance: boolean } | null>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
   const { mutate, isPending, error } = useCompleteTest()
+
+  useEffect(() => {
+    if (!marking) return
+    const timer = setTimeout(() => {
+      setMarking(null)
+      if (!marking.advance) return
+      setIndex((i) => i + 1)
+      // Si se había bajado para ver las opciones, que el enunciado de la siguiente no quede fuera de la pantalla
+      const card = cardRef.current
+      if (card && card.getBoundingClientRect().top < 112) card.scrollIntoView({ block: 'start' })
+    }, MARK_MS)
+    return () => clearTimeout(timer)
+  }, [marking])
 
   useEffect(() => { saveProgress(testId, answers, possibles, endsAt) }, [testId, answers, possibles, endsAt])
 
@@ -492,6 +536,16 @@ function ActiveStep({
   const blankCount = questions.length - answeredCount
   const doubtCount = questions.filter((x) => (possibles[Number(x.question_id)] ?? []).length > 0).length
 
+  function goTo(i: number) {
+    setMarking(null)
+    setIndex(i)
+  }
+
+  function askToFinish() {
+    setMarking(null)
+    setConfirming(true)
+  }
+
   function choose(optionId: number) {
     let next: number[]
     let nextPossible = possible.filter((id) => id !== optionId)
@@ -507,9 +561,13 @@ function ActiveStep({
     }
     setAnswers((prev) => ({ ...prev, [qid]: next }))
     setPossibles((prev) => ({ ...prev, [qid]: nextPossible }))
+    // Con varias correctas no se avanza: faltan opciones por marcar. Al desmarcar tampoco
+    setMarking(next.includes(optionId) ? { optionId, advance: !q.is_multiple && index < questions.length - 1 } : null)
   }
 
   function togglePossible(optionId: number) {
+    // Marcar una duda justo después de responder cancela el paso a la siguiente
+    setMarking(null)
     setPossibles((prev) => {
       const current = prev[qid] ?? []
       return { ...prev, [qid]: current.includes(optionId) ? current.filter((id) => id !== optionId) : [...current, optionId] }
@@ -526,11 +584,11 @@ function ActiveStep({
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return
 
       if (e.code === 'ArrowRight') {
-        if (index < questions.length - 1) { e.preventDefault(); setIndex(index + 1) }
+        if (index < questions.length - 1) { e.preventDefault(); goTo(index + 1) }
         return
       }
       if (e.code === 'ArrowLeft') {
-        if (index > 0) { e.preventDefault(); setIndex(index - 1) }
+        if (index > 0) { e.preventDefault(); goTo(index - 1) }
         return
       }
 
@@ -538,6 +596,8 @@ function ActiveStep({
       const option = digit ? q.options[Number(digit[1]) - 1] : undefined
       if (!option) return
       e.preventDefault()
+      // Con la tecla mantenida se irían respondiendo solas las siguientes preguntas
+      if (e.repeat) return
       if (e.shiftKey) {
         // Duda: no se puede dudar de la opción que ya está marcada como respuesta
         if (!selected.includes(Number(option.id))) togglePossible(Number(option.id))
@@ -570,7 +630,7 @@ function ActiveStep({
       </div>
 
       {/* Pregunta */}
-      <div className="bg-surface-container-lowest rounded-2xl p-5 sm:p-6 space-y-4">
+      <div ref={cardRef} className="scroll-mt-28 bg-surface-container-lowest rounded-2xl p-5 sm:p-6 space-y-4">
         <p className="text-base font-semibold text-on-surface whitespace-pre-line">
           <span className="text-primary/50 font-black mr-2">{index + 1}.</span>
           {q.statement ?? '(pregunta eliminada)'}
@@ -601,15 +661,15 @@ function ActiveStep({
                   onClick={() => choose(Number(o.id))}
                   className="flex-1 flex items-start gap-3 text-left px-4 py-3 active:scale-[0.99] transition-transform"
                 >
-                  <span className={`w-7 h-7 shrink-0 ${q.is_multiple ? 'rounded-md' : 'rounded-full'} flex items-center justify-center text-xs font-bold ${
+                  <span className={`relative w-7 h-7 shrink-0 ${q.is_multiple ? 'rounded-md' : 'rounded-full'} flex items-center justify-center text-xs font-bold ${
                     isSel ? 'bg-primary text-on-primary' : isPossible ? 'bg-tertiary/15 text-tertiary' : 'bg-surface-container text-on-surface-variant'
                   }`}>
-                    {isSel ? <span className="material-symbols-outlined text-base">check</span> : LETTERS[i]}
+                    {isSel ? <AnswerTick drawing={marking?.optionId === Number(o.id)} /> : LETTERS[i]}
                   </span>
                   <span className="text-sm text-on-surface pt-1">{o.text}</span>
                 </button>
-                {/* Marcar como posible: solo cuando ya hay una respuesta contestada */}
-                {!isSel && selected.length > 0 && (
+                {/* Marcar como posible: también antes de responder, porque al responder se pasa a la siguiente */}
+                {!isSel && (
                   <button
                     type="button"
                     onClick={() => togglePossible(Number(o.id))}
@@ -642,7 +702,7 @@ function ActiveStep({
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={() => setIndex(index - 1)}
+          onClick={() => goTo(index - 1)}
           disabled={index === 0}
           className="flex items-center gap-1 px-4 py-2.5 rounded-xl text-sm font-semibold bg-surface-container text-on-surface hover:bg-surface-container-high disabled:opacity-40"
         >
@@ -660,7 +720,7 @@ function ActiveStep({
         {index < questions.length - 1 ? (
           <button
             type="button"
-            onClick={() => setIndex(index + 1)}
+            onClick={() => goTo(index + 1)}
             className="flex items-center gap-1 px-4 py-2.5 rounded-xl text-sm font-semibold bg-surface-container text-on-surface hover:bg-surface-container-high"
           >
             Siguiente
@@ -669,7 +729,7 @@ function ActiveStep({
         ) : (
           <button
             type="button"
-            onClick={() => setConfirming(true)}
+            onClick={askToFinish}
             className="flex items-center gap-1 px-4 py-2.5 rounded-xl text-sm font-bold signature-gradient text-on-primary"
           >
             Corregir
@@ -687,7 +747,7 @@ function ActiveStep({
               <button
                 key={x.question_id}
                 type="button"
-                onClick={() => { setIndex(i); setShowGrid(false) }}
+                onClick={() => { goTo(i); setShowGrid(false) }}
                 title={doubted ? 'Con dudas' : undefined}
                 className={`relative aspect-square rounded-lg text-xs font-bold transition-all ${
                   i === index
@@ -705,7 +765,7 @@ function ActiveStep({
 
       <button
         type="button"
-        onClick={() => setConfirming(true)}
+        onClick={askToFinish}
         className="w-full py-3 rounded-xl font-bold border-2 border-primary text-primary hover:bg-primary/5 transition-all active:scale-95 flex items-center justify-center gap-2"
       >
         <span className="material-symbols-outlined text-base">fact_check</span>
