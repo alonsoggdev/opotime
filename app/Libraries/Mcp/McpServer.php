@@ -787,7 +787,7 @@ class McpServer
         (new OppyNoteModel())->add(
             $this->userId,
             $this->connectionName,
-            'Tienes un test preparado',
+            OppyNoteModel::TEST_READY_TITLE,
             (isset($test['title']) ? "«{$test['title']}»: " : '') . sprintf('%d preguntas%s. ¡A por ello!', $test['question_count'], $minutes > 0 ? " en {$minutes} minutos" : ', sin límite de tiempo'),
             [],
             (int) $test['test_id'],
