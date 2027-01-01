@@ -354,6 +354,105 @@ final class OppyMcpTest extends CIUnitTestCase
         $this->assertTrue($this->mcpTool($token, 'create_practice_test', ['topic_ids' => [999999]])['isError']);
     }
 
+    private function questionIds(): array
+    {
+        return array_map('intval', array_column($this->db->table('questions')->select('id')->where('user_id', $this->userId)->orderBy('id')->get()->getResultArray(), 'id'));
+    }
+
+    public function testMcpCreatesTestWithExactQuestions(): void
+    {
+        $token = service('oauth')->createPersonalToken($this->userId, 'Claude')['token'];
+        $now   = date('Y-m-d H:i:s');
+        $this->db->table('processes')->insert(['user_id' => $this->userId, 'name' => 'Proceso', 'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
+        $this->db->table('exams')->insert([
+            'process_id' => (int) $this->db->insertID(), 'name' => 'Test', 'type' => 'test', 'position' => 1, 'is_eliminatory' => 1,
+            'test_question_count' => 50, 'test_duration_minutes' => 100, 'status' => 'pending', 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $all = $this->questionIds();
+        $ids = [$all[4], $all[0], $all[2]];
+
+        $response = $this->mcpTool($token, 'create_practice_test', ['question_ids' => $ids, 'title' => '  Plazos del recurso ']);
+        $test     = $response['structuredContent'];
+        $this->assertSame([3, 6, 'Plazos del recurso'], [$test['question_count'], $test['duration_minutes'], $test['title']]);
+        $this->assertArrayNotHasKey('questions', $test);
+        $this->assertStringNotContainsString('is_correct', json_encode($response));
+        $rows = $this->db->table('test_attempt_answers')->where('test_attempt_id', $test['test_id'])->orderBy('position')->get()->getResultArray();
+        $this->assertSame($ids, array_map('intval', array_column($rows, 'question_id')));
+
+        // El nombre se ve en la app y en el aviso de Oppy
+        $auth = ['Authorization' => 'Bearer ' . $this->appToken];
+        $list = json_decode($this->withHeaders($auth)->get('api/tests')->getJSON(), true)['tests'];
+        $this->assertSame('Plazos del recurso', array_column($list, 'title', 'id')[$test['test_id']]);
+        $detail = json_decode($this->withHeaders($auth)->get("api/tests/{$test['test_id']}")->getJSON(), true);
+        $this->assertSame('Plazos del recurso', $detail['test']['title']);
+        $note = $this->db->table('oppy_notes')->get()->getRowArray();
+        $this->assertSame('«Plazos del recurso»: 3 preguntas en 6 minutos. ¡A por ello!', $note['body']);
+        $this->assertSame($test['test_id'], (int) $note['test_attempt_id']);
+
+        // Sin aviso y con otro tiempo. Los filtros vacíos no cuentan como mezcla
+        $other = $this->mcpTool($token, 'create_practice_test', [
+            'question_ids' => [$all[1]], 'duration_minutes' => 0, 'notify' => false, 'topic_ids' => [], 'only_failed' => false,
+        ])['structuredContent'];
+        $this->assertSame([1, null], [$other['question_count'], $other['duration_minutes']]);
+        $this->assertSame(1, $this->db->table('oppy_notes')->countAllResults());
+    }
+
+    public function testMcpRejectsWrongQuestionIds(): void
+    {
+        $token = service('oauth')->createPersonalToken($this->userId, 'Claude')['token'];
+        $now   = date('Y-m-d H:i:s');
+        $own   = $this->questionIds();
+        $this->db->table('users')->insert([
+            'email' => 'otra@example.com', 'password' => '', 'role_id' => (int) $this->db->table('roles')->get()->getRow()->id, 'created_at' => $now,
+        ]);
+        $this->db->table('questions')->insert(['user_id' => (int) $this->db->insertID(), 'statement' => 'Ajena', 'created_at' => $now, 'updated_at' => $now]);
+        $foreign = (int) $this->db->insertID();
+        $before  = $this->db->table('test_attempts')->countAllResults();
+
+        // Inexistentes y ajenas: el mismo mensaje
+        $this->assertStringContainsString("no están en su banco: {$foreign}, 999999.", $this->rejected($token, ['question_ids' => [$own[0], $foreign, 999999]]));
+        $this->assertStringContainsString("repetidas: {$own[0]}.", $this->rejected($token, ['question_ids' => [$own[0], $own[1], $own[0]]]));
+        foreach ([[], range(1, 201)] as $ids) {
+            $this->assertStringContainsString('entre 1 y 200', $this->rejected($token, ['question_ids' => $ids]));
+        }
+        foreach (['1,2', ['1'], [1.5], ['a' => 1]] as $ids) {
+            $this->assertStringContainsString('números enteros', $this->rejected($token, ['question_ids' => $ids]));
+        }
+        foreach ([
+            'topic_ids' => [$this->topicIds[1]], 'block_ids' => [1], 'only_failed' => true, 'balanced' => true, 'question_count' => 2,
+        ] as $filter => $value) {
+            $this->assertStringContainsString("combinar con {$filter}:", $this->rejected($token, ['question_ids' => [$own[0], $own[1]], $filter => $value]));
+        }
+        $this->assertStringContainsString('120', $this->rejected($token, ['question_ids' => [$own[0]], 'title' => str_repeat('ñ', 121)]));
+        $this->assertStringContainsString('texto', $this->rejected($token, ['title' => ['x']]));
+
+        $this->assertSame($before, $this->db->table('test_attempts')->countAllResults());
+        $this->assertSame(0, $this->db->table('oppy_notes')->countAllResults());
+    }
+
+    private function rejected(string $token, array $args): string
+    {
+        $result = $this->mcpTool($token, 'create_practice_test', $args);
+        $this->assertTrue($result['isError'] ?? false, json_encode($args));
+
+        return $result['content'][0]['text'];
+    }
+
+    // El título también vale para los tests al azar; sin él, todo queda como antes
+    public function testMcpTitleInRandomTests(): void
+    {
+        $token = service('oauth')->createPersonalToken($this->userId, 'Claude')['token'];
+        $title = str_repeat('ñ', 120);
+        $named = $this->mcpTool($token, 'create_practice_test', ['topic_ids' => [$this->topicIds[1]], 'title' => $title, 'notify' => false])['structuredContent'];
+        $plain = $this->mcpTool($token, 'create_practice_test', ['topic_ids' => [$this->topicIds[1]], 'title' => ' '])['structuredContent'];
+        $this->assertArrayNotHasKey('title', $plain);
+
+        $row = fn (array $test) => $this->db->table('test_attempts')->where('id', $test['test_id'])->get()->getRowArray();
+        $this->assertSame([$title, 'topics'], [$row($named)['title'], $row($named)['mode']]);
+        $this->assertSame([null, 'topics'], [$row($plain)['title'], $row($plain)['mode']]);
+        $this->assertSame('3 preguntas, sin límite de tiempo. ¡A por ello!', $this->db->table('oppy_notes')->get()->getRow()->body);
+    }
+
     // Preguntas leídas de otra web: se limpian numeración y letras, y no se duplican
     public function testMcpAddsQuestionsWithoutDuplicates(): void
     {

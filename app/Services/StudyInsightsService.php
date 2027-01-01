@@ -474,6 +474,7 @@ class StudyInsightsService
         return [
             'test_id'        => (int) $t['id'],
             'mode'           => $t['mode'],
+            'title'          => $t['title'],
             'question_count' => (int) $t['question_count'],
             'correct_count'  => $t['correct_count'] !== null ? (int) $t['correct_count'] : null,
             'wrong_count'    => $t['wrong_count'] !== null ? (int) $t['wrong_count'] : null,

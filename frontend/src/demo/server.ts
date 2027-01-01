@@ -107,7 +107,7 @@ const questionsOf = (topic: number) => BANK.filter((q) => q.topic === topic)
 function newTest(id: number, mode: TestMode, questionIds: number[], minutes: number | null, at: string): StoredTest {
   return {
     test: {
-      id, user_id: USER_ID, exam_id: EXAM_ID, mode, question_count: questionIds.length, duration_minutes: minutes,
+      id, user_id: USER_ID, exam_id: EXAM_ID, mode, title: null, question_count: questionIds.length, duration_minutes: minutes,
       penalty: String(PENALTY), status: 'in_progress', correct_count: null, wrong_count: null, blank_count: null, score: null,
       started_at: at, completed_at: null, created_at: at, updated_at: at,
     },

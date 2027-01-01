@@ -476,7 +476,7 @@ class DailySessionService
             'reviewed_today' => $this->reviewedToday($userId, $today),
             // Dados por estudiados sin su test suelto (ver markStudied): [topic_id => true]
             'marked'         => service('studyPlan')->studyMarks($userId, $today, $today)[$today] ?? [],
-            // Tests por temas de hoy, sin el repaso mixto ni los de las demás actividades del día (un simulacro de bloque…)
+            // Tests por temas de hoy, sin el repaso mixto, los de preguntas elegidas (parciales) ni los de las demás actividades del día (un simulacro de bloque…)
             'tests'          => array_values(array_filter(
                 $this->attemptsToday($userId, $today, ['topics']),
                 static fn ($a) => ! in_array((int) $a['id'], array_map(static fn ($x) => $x['test']['test_attempt_id'] ?? null, StudyPlanService::extraActivities($day)), true),
