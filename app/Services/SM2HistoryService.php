@@ -267,6 +267,8 @@ class SM2HistoryService
             ->join('questions q', 'q.id = taa.question_id')
             ->where('ta.user_id', $userId)
             ->where('ta.status', 'completed')
+            // Los parciales no guardan repaso de sus temas
+            ->where('ta.mode <>', TestService::MODE_CUSTOM)
             ->get()->getResultArray();
 
         $graded = [];

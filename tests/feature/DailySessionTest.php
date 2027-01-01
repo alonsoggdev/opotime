@@ -665,6 +665,114 @@ final class DailySessionTest extends CIUnitTestCase
         $this->assertSame([4, 4, 4], array_map('intval', array_column($rows, 'n')));
     }
 
+    private function questionsOf(int ...$numbers): array
+    {
+        return array_map('intval', array_column(
+            $this->db->table('questions')->select('id')->whereIn('topic_id', $this->ids(...$numbers))->orderBy('id')->get()->getResultArray(),
+            'id',
+        ));
+    }
+
+    // Hace un test parcial con todas las preguntas de esos temas (lo que más se parece al suyo) y comprueba que
+    // ni el calendario, ni la sesión de hoy, ni los temas cambian al prepararlo o al corregirlo
+    private function assertPartialTestChangesNothing(int ...$numbers): void
+    {
+        $snapshot = function (): array {
+            $state = $this->call_('get', 'daily-session');
+            // Los fallos del test sí salen en la lista de fallos de hoy
+            unset($state['mistakes']);
+
+            return [
+                $state,
+                $this->call_('get', 'study-plan/days/today'),
+                $this->db->table('user_topics')->orderBy('id')->get()->getResultArray(),
+                $this->db->table('topic_reviews')->countAllResults(),
+                $this->db->table('topic_study_marks')->countAllResults(),
+            ];
+        };
+        $before = $snapshot();
+        $testId = $this->mcp('create_practice_test', ['question_ids' => $this->questionsOf(...$numbers)])['structuredContent']['test_id'];
+        $this->assertSame($before, $snapshot());
+        $this->assertSame([], $this->solve($testId, $this->ids($numbers[0]))['topic_summary']);
+        $this->assertSame($before, $snapshot());
+    }
+
+    public function testPartialTestDoesNotFinishNewTopics(): void
+    {
+        $today = date('Y-m-d');
+        $this->call_('post', 'study-plan', ['start_date' => $today]);
+        foreach ([[1], [1, 2]] as $numbers) {
+            $this->call_('put', "study-plan/days/{$today}", ['type' => 'nuevo', 'topic_ids' => $this->ids(...$numbers)]);
+            $this->assertPartialTestChangesNothing(1);
+            $this->assertPartialTestChangesNothing(...$numbers);
+        }
+        $state = $this->call_('get', 'daily-session');
+        $this->assertSame(['pending', 'pending', false], [$state['closing']['status'], $state['calendar']['status'], $state['new_topics'][0]['studied']]);
+
+        // El de verdad sí lo completa
+        $this->solve($this->mcp('create_practice_test', $state['calendar']['test']['create_practice_test_args'])['structuredContent']['test_id']);
+        $this->assertSame('done', $this->call_('get', 'daily-session')['closing']['status']);
+    }
+
+    public function testPartialTestDoesNotFinishReviews(): void
+    {
+        foreach ([1, 2, 3] as $n) {
+            $this->study($n, 1, 5);
+        }
+        $this->reviewDay([1, 2]);
+        $this->assertPartialTestChangesNothing(1);
+        $this->assertPartialTestChangesNothing(1, 2);
+    }
+
+    public function testPartialTestDoesNotFinishOtherActivities(): void
+    {
+        $today = date('Y-m-d');
+        $block = (int) $this->db->table('topic_categories')->get()->getRow()->id;
+        $this->call_('post', 'study-plan', ['start_date' => $today]);
+        foreach (['simulacro_bloque', 'repaso_bloque', 'simulacro_parcial', 'repaso_fallos'] as $type) {
+            $this->call_('put', "study-plan/days/{$today}", ['type' => $type, 'topic_ids' => []] + (str_ends_with($type, 'bloque') ? ['block_ids' => [$block]] : []));
+            $this->assertSame([$type, 'pending'], [$this->call_('get', 'study-plan/days/today')['type'], $this->call_('get', 'study-plan/days/today')['status']]);
+            $this->assertPartialTestChangesNothing(1, 2);
+        }
+    }
+
+    public function testPartialTestDoesNotFinishTheSessionWithoutCalendar(): void
+    {
+        $this->assertPartialTestChangesNothing(1, 2, 3);
+    }
+
+    public function testPartialTestRecordsFailuresAndStats(): void
+    {
+        $ids    = $this->questionsOf(1);
+        $testId = $this->mcp('create_practice_test', ['question_ids' => $ids, 'title' => 'Lo de hoy'])['structuredContent']['test_id'];
+        $result = $this->solve($testId, $this->ids(1))['test'];
+        $this->assertSame(['completed', 8, 'Lo de hoy'], [$result['status'], (int) $result['wrong_count'], $result['title']]);
+
+        // Vuelven a tocar mañana, como las de cualquier test
+        $due = $this->db->table('question_schedules')->whereIn('question_id', $ids)->get()->getResultArray();
+        $this->assertSame([date('Y-m-d', strtotime('+1 day'))], array_values(array_unique(array_column($due, 'due_date'))));
+        $this->assertCount(8, $due);
+
+        $stats = $this->call_('get', 'tests')['stats'];
+        $this->assertSame([1, 8], [$stats['summary']['completed'], $stats['by_topic'][0]['total']]);
+        $this->assertSame(8, $this->call_('get', 'daily-session')['mistakes']['count']);
+        $this->assertSame('Lo de hoy', $this->mcp('list_tests', [])['structuredContent']['tests'][0]['title']);
+    }
+
+    // Recalcular el SM-2 no mezcla un test parcial con otro corregido en el mismo segundo
+    public function testRecalculationIgnoresPartialTests(): void
+    {
+        $topic   = (int) $this->call_('post', 'tests', ['mode' => 'topics', 'topic_ids' => $this->ids(1), 'question_count' => 8])['test']['id'];
+        $partial = $this->mcp('create_practice_test', ['question_ids' => $this->questionsOf(1)])['structuredContent']['test_id'];
+        $this->solve($topic);
+        $this->solve($partial, $this->ids(1));
+        $this->db->query('UPDATE test_attempts SET completed_at = (SELECT MAX(reviewed_at) FROM topic_reviews)');
+        $before = $this->topicRow(1);
+        (new \App\Services\SM2HistoryService())->recalculateUser($this->userId);
+        $this->assertSame([$before['study_count'], $before['interval_days']], [$this->topicRow(1)['study_count'], $this->topicRow(1)['interval_days']]);
+        $this->assertEquals(10, $this->db->table('topic_reviews')->get()->getRow()->performance_score);
+    }
+
     public function testFocusSessionRecordsItsTimeWithoutTopic(): void
     {
         $this->assertArrayNotHasKey('session', $this->call_('post', 'study-sessions', []));

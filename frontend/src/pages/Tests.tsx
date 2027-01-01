@@ -49,6 +49,7 @@ const MODE_LABEL: Record<TestMode, string> = {
   failed: 'Falladas',
   review: 'Falladas + por olvidar',
   daily: 'Repaso mixto',
+  custom: 'Preguntas elegidas',
 }
 
 // Respuestas y fin del temporizador de un test en curso: se guardan en el navegador
@@ -617,6 +618,7 @@ function ActiveStep({
           <span className="material-symbols-outlined">close</span>
         </button>
         <div className="flex-1 min-w-0">
+          {detail.test.title && <p className="text-xs text-on-surface-variant truncate">{detail.test.title}</p>}
           <p className="text-sm font-semibold text-on-surface">Pregunta {index + 1} de {questions.length}</p>
           <p className="text-xs text-on-surface-variant">
             {answeredCount} respondidas · {blankCount} en blanco{doubtCount > 0 && ` · ${doubtCount} con dudas`}
@@ -1038,6 +1040,7 @@ function ResultsStep({ detail, topics, onBack }: { detail: TestDetail; topics: U
 
       {/* Nota */}
       <div className="bg-surface-container-lowest rounded-2xl p-6 text-center space-y-3">
+        {t.title && <p className="text-sm font-semibold text-on-surface break-words">{t.title}</p>}
         <p className={`text-6xl font-black font-headline tracking-tighter ${scoreColor(t.score)}`}>
           {formatScore(t.score)}<span className="text-2xl text-on-surface-variant font-bold"> / 10</span>
         </p>
@@ -1239,8 +1242,8 @@ function TestCard({ test, onOpen, onDiscard }: { test: TestAttempt; onOpen: () =
             : <span className="material-symbols-outlined text-3xl">pending</span>}
         </div>
         <div className="min-w-0">
-          <p className="text-sm font-semibold text-on-surface">
-            {MODE_LABEL[test.mode]} · {test.question_count} preguntas
+          <p className="text-sm font-semibold text-on-surface break-words">
+            {test.title ?? MODE_LABEL[test.mode]} · {test.question_count} preguntas
           </p>
           <p className="text-xs text-on-surface-variant">
             {formatDate(test.created_at)}

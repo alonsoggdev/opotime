@@ -12,6 +12,7 @@ use App\Services\QuestionService;
 use App\Models\UserTopicModel;
 use App\Services\StudyInsightsService;
 use App\Services\StudyPlanService;
+use App\Services\TestService;
 
 // Servidor MCP (Model Context Protocol) de OpoTime, transporte "Streamable HTTP" sin SSE:
 // cada POST lleva un mensaje JSON-RPC 2.0 (o un lote) y se responde con JSON.
@@ -89,7 +90,7 @@ class McpServer
                 . 'los que más falla y su temario. Úsalos para guiarle como un tutor: explica sus fallos, propón qué '
                 . 'repasar y, cuando tengas una recomendación concreta, déjasela con send_oppy_message para que '
                 . 'Oppy, la mascota de la app, se la muestre. Puedes prepararle simulacros con create_practice_test '
-                . 'y añadir a su banco preguntas que leas de otras webs con add_questions. Todo su banco se recorre con '
+                . '(al azar o, con question_ids, solo de lo que acaba de estudiar) y añadir a su banco preguntas que leas de otras webs con add_questions. Todo su banco se recorre con '
                 . 'list_questions y se corrige con update_questions (explicación, enunciado, opciones, respuesta correcta o tema); '
                 . 'pídele confirmación antes de cambiar una respuesta correcta. Su calendario de estudio '
                 . '(qué toca cada día hasta el examen) está en get_calendar_plan y get_calendar_day, y su sesión de hoy en get_daily_session; ajústalo con '
@@ -193,11 +194,16 @@ class McpServer
                 'title'       => 'Preparar un simulacro tipo test',
                 'description' => 'Crea un simulacro tipo test en OpoTime con preguntas al azar del banco del opositor, de los '
                     . 'temas y/o bloques que elijas (ver list_topics), con N preguntas y X minutos. Sin temas ni bloques, entra '
-                    . 'todo el temario. Sin duration_minutes, el tiempo es proporcional al del examen real (0 = sin límite). '
+                    . 'todo el temario. Usa question_ids para un test solo de lo que se acaba de estudiar; los ID salen de '
+                    . 'list_questions. No se combina con los filtros por tema o bloque y no da el tema por estudiado: cuenta para '
+                    . 'las estadísticas y los fallos, pero no completa nada del calendario ni de la sesión de hoy. '
+                    . 'Sin duration_minutes, el tiempo es proporcional al del examen real (0 = sin límite). '
                     . 'El test queda listo en la app y Oppy le avisa con un botón para empezarlo; las soluciones no se devuelven.',
                 'inputSchema' => [
                     'type'       => 'object',
                     'properties' => [
+                        'question_ids'     => ['type' => 'array', 'items' => ['type' => 'integer'], 'minItems' => 1, 'maxItems' => TestService::MAX_CUSTOM_QUESTIONS, 'uniqueItems' => true, 'description' => 'Preguntas exactas del test, en este orden (question_id de list_questions). No se combina con topic_ids, block_ids, only_failed, balanced ni question_count'],
+                        'title'            => ['type' => 'string', 'maxLength' => TestService::MAX_TITLE, 'description' => 'Nombre del test en la app y en el aviso de Oppy, p. ej. «Tema 4: plazos del recurso». Vale para cualquier test'],
                         'topic_ids'        => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 100, 'description' => 'Temas del test (topic_id de list_topics)'],
                         'block_ids'        => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 50, 'description' => 'Bloques enteros del test (block_id de list_topics)'],
                         'question_count'   => ['type' => 'integer', 'minimum' => 1, 'maximum' => 200, 'description' => 'Número de preguntas (por defecto, las del examen real o 20)'],
@@ -697,6 +703,13 @@ class McpServer
 
     private function createPracticeTest(array $args): array|string
     {
+        $questionIds = $args['question_ids'] ?? null;
+        $title       = $args['title'] ?? null;
+        $error       = $this->customTestError($args, $questionIds) ?? $this->titleError($title);
+        if ($error !== null) {
+            return $error;
+        }
+
         // Solo temas del propio usuario
         $ownTopics = array_map(static fn ($t) => (int) $t['topic_id'], (new UserTopicModel())->findForUser($this->userId));
         $requested = array_map('intval', (array) ($args['topic_ids'] ?? []));
@@ -719,6 +732,8 @@ class McpServer
             'only_failed'      => ! empty($args['only_failed']),
             'balanced'         => ! empty($args['balanced']),
             'duration_minutes' => array_key_exists('duration_minutes', $args) ? (int) $args['duration_minutes'] : null,
+            'question_ids'     => $questionIds,
+            'title'            => trim((string) $title) !== '' ? trim((string) $title) : null,
         ]);
         if (is_string($result)) {
             return $result;
@@ -731,6 +746,40 @@ class McpServer
         return $result;
     }
 
+    // Qué falla en question_ids, o null si vale (o no viene). Un filtro vacío o a false no filtra nada y se admite.
+    private function customTestError(array $args, mixed $ids): ?string
+    {
+        if ($ids === null) {
+            return null;
+        }
+        $mixed = array_filter(
+            ['topic_ids', 'block_ids', 'only_failed', 'balanced', 'question_count'],
+            static fn (string $key) => ! in_array($args[$key] ?? null, [null, false, []], true),
+        );
+        if ($mixed !== []) {
+            return 'question_ids no se puede combinar con ' . implode(', ', $mixed) . ': el test lleva exactamente esas preguntas.';
+        }
+        if (! is_array($ids) || ! array_is_list($ids) || array_filter($ids, static fn ($id) => ! is_int($id)) !== []) {
+            return 'question_ids tiene que ser una lista de números enteros.';
+        }
+        if ($ids === [] || count($ids) > TestService::MAX_CUSTOM_QUESTIONS) {
+            return 'question_ids tiene que llevar entre 1 y ' . TestService::MAX_CUSTOM_QUESTIONS . ' preguntas.';
+        }
+        $repeated = array_keys(array_filter(array_count_values($ids), static fn (int $n) => $n > 1));
+
+        return $repeated === [] ? null : 'question_ids tiene preguntas repetidas: ' . implode(', ', $repeated) . '.';
+    }
+
+    private function titleError(mixed $title): ?string
+    {
+        return match (true) {
+            $title === null                                  => null,
+            ! is_string($title)                              => 'title tiene que ser un texto.',
+            mb_strlen(trim($title)) > TestService::MAX_TITLE => 'title puede tener como mucho ' . TestService::MAX_TITLE . ' caracteres.',
+            default                                          => null,
+        };
+    }
+
     // Oppy avisa en la app de que hay un test preparado, con un botón para empezarlo
     private function notifyTest(array $test): void
     {
@@ -739,7 +788,7 @@ class McpServer
             $this->userId,
             $this->connectionName,
             'Tienes un test preparado',
-            sprintf('%d preguntas%s. ¡A por ello!', $test['question_count'], $minutes > 0 ? " en {$minutes} minutos" : ', sin límite de tiempo'),
+            (isset($test['title']) ? "«{$test['title']}»: " : '') . sprintf('%d preguntas%s. ¡A por ello!', $test['question_count'], $minutes > 0 ? " en {$minutes} minutos" : ', sin límite de tiempo'),
             [],
             (int) $test['test_id'],
         );

@@ -290,8 +290,8 @@ export interface TestBlockGroup {
   count: number
 }
 
-// 'daily' = repaso mixto de la sesión de hoy (solo lo crea el servidor)
-export type TestMode = 'full' | 'topics' | 'failed' | 'review' | 'exam' | 'daily'
+// 'daily' = repaso mixto de la sesión de hoy; 'custom' = preguntas elegidas por el asistente de IA (solo los crea el servidor)
+export type TestMode = 'full' | 'topics' | 'failed' | 'review' | 'exam' | 'daily' | 'custom'
 export type AnswerResult = 'correct' | 'wrong' | 'blank'
 
 export interface TestAttempt {
@@ -300,6 +300,8 @@ export interface TestAttempt {
   // Prueba tipo test a la que pertenece (null en tests anteriores a los procesos)
   exam_id: number | string | null
   mode: TestMode
+  // Nombre que le ha puesto el asistente de IA (null = el de su modo)
+  title: string | null
   question_count: number
   duration_minutes: number | null
   penalty: string

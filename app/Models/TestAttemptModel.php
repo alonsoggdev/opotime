@@ -19,6 +19,7 @@ class TestAttemptModel extends Model
         'user_id',
         'exam_id',
         'mode',
+        'title',
         'question_count',
         'duration_minutes',
         'penalty',

@@ -1585,8 +1585,8 @@ class StudyPlanService
     private function testMatches(array $day, array $topicIds, array $tests): bool
     {
         foreach ($tests as $t) {
-            // El repaso mixto de Hoy es aparte del test del día
-            if ($t['mode'] === 'daily') {
+            // El repaso mixto de Hoy es aparte del test del día, y los de preguntas elegidas son parciales
+            if (in_array($t['mode'], ['daily', TestService::MODE_CUSTOM], true)) {
                 continue;
             }
             $ok = match ($day['type']) {

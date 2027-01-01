@@ -12,6 +12,14 @@ use CodeIgniter\Database\BaseBuilder;
 // para que un test preparado por el asistente de IA del usuario funcione igual que uno de la app.
 class TestService
 {
+    // Test con preguntas elegidas una a una: es parcial, así que cuenta para las estadísticas y los fallos, pero no da
+    // temas por estudiados ni completa nada del calendario o de la sesión de hoy
+    public const MODE_CUSTOM = 'custom';
+
+    public const MAX_CUSTOM_QUESTIONS = 200;
+
+    public const MAX_TITLE = 120;
+
     // Genera un simulacro con preguntas aleatorias. $data ya validado:
     // { mode: full|topics|failed|exam, question_count, duration_minutes?, topic_ids?, category_ids?, include_untagged?, exam_id?, prioritize_failed?,
     //   balanced?, include_learning? }
@@ -200,10 +208,11 @@ class TestService
     }
 
     // Test "rápido" de unos temas o bloques, con el tiempo proporcional al del examen real si no se indica.
+    // Con question_ids lleva exactamente esas preguntas, en ese orden, y es parcial (ver MODE_CUSTOM).
     // Lo usan el MCP (create_practice_test) y el calendario de estudio. $opts:
     // { mode?: full|topics|failed|review, topic_ids?, block_ids?, question_count?, duration_minutes?, only_failed?,
-    //   balanced?, include_learning? }
-    // Los temas y bloques deben venir ya validados. Devuelve el resumen del test o un mensaje de error.
+    //   balanced?, include_learning?, question_ids?, title? }
+    // Los temas, los bloques y el título deben venir ya validados, y question_ids sin repetidos. Devuelve el resumen del test o un mensaje de error.
     public function createPractice(int $userId, array $opts): array|string
     {
         $exam      = service('process')->defaultExam($userId, ProcessService::TEST_TYPES);
@@ -229,7 +238,17 @@ class TestService
             $data['category_ids'] = $blockIds;
         }
 
-        $result = $this->create($userId, $data);
+        $questionIds = $opts['question_ids'] ?? null;
+        if ($questionIds !== null) {
+            $missing = $this->missingQuestions($userId, $questionIds);
+            if ($missing !== []) {
+                return 'Estas preguntas no están en su banco: ' . implode(', ', $missing) . '. No se ha creado el test. Consulta list_questions.';
+            }
+        }
+
+        $result = $questionIds !== null
+            ? $this->createFromQuestions($userId, self::MODE_CUSTOM, $questionIds)
+            : $this->create($userId, $data);
         if (is_string($result)) {
             return $result;
         }
@@ -240,10 +259,12 @@ class TestService
             ? max(0, (int) $opts['duration_minutes'])
             : ($this->proportionalMinutes($exam, $real) ?? 0);
         $testId = (int) $result['test']['id'];
-        (new TestAttemptModel())->update($testId, ['duration_minutes' => $minutes > 0 ? $minutes : null]);
+        $title  = $opts['title'] ?? null;
+        (new TestAttemptModel())->update($testId, ['duration_minutes' => $minutes > 0 ? $minutes : null, 'title' => $title]);
 
         return [
             'test_id'          => $testId,
+            ...($title !== null ? ['title' => $title] : []),
             'question_count'   => $real,
             'duration_minutes' => $minutes ?: null,
             'penalty'          => (float) $result['test']['penalty'],
@@ -253,6 +274,17 @@ class TestService
                 $result['questions'],
             )))),
         ];
+    }
+
+    // De esas preguntas, las que no están en el banco del usuario (no existen o son de otro)
+    private function missingQuestions(int $userId, array $questionIds): array
+    {
+        $own = array_column(
+            db_connect()->table('questions')->select('id')->where('user_id', $userId)->whereIn('id', $questionIds)->get()->getResultArray(),
+            'id',
+        );
+
+        return array_values(array_diff($questionIds, array_map('intval', $own)));
     }
 
     // Preguntas que pueden salir en un test de los modos full/topics/failed/review. Devuelve el builder
@@ -346,7 +378,7 @@ class TestService
         return is_string($builder) ? $builder : $builder->countAllResults();
     }
 
-    // Corrige, guarda la nota y actualiza el SM-2 de los temas. El test debe existir, ser del usuario y estar en curso.
+    // Corrige, guarda la nota y actualiza el SM-2 de los temas (salvo en un test parcial). El test debe existir, ser del usuario y estar en curso.
     // $answers: [{ question_id, option_ids: [], possible_option_ids?: [] }]
     // possible_option_ids son las opciones entre las que se dudó; no afectan a la nota. Una pregunta con
     // dudas y sin contestar cuenta como en blanco.
@@ -423,7 +455,10 @@ class TestService
         // Las falladas vuelven a tocar a los 1, 3, 7 y 21 días
         service('questionSchedule')->record($userId, $results, substr($now, 0, 10));
 
-        $topicSummary = $scoring->applyToTopics($userId, $scoring->groupByTopic($graded), $now);
+        // Un test parcial no mide el tema: ni lo da por estudiado ni mueve su repaso
+        $topicSummary = $attempt['mode'] === self::MODE_CUSTOM
+            ? []
+            : $scoring->applyToTopics($userId, $scoring->groupByTopic($graded), $now);
 
         return [
             ...$this->detail($attemptModel->find($id)),
