@@ -27,9 +27,19 @@ class OppyNoteModel extends Model
     // Mensajes conservados por usuario: al pasar de este número se borran los más antiguos
     public const MAX_PER_USER = 50;
 
+    // Título del aviso automático de create_practice_test
+    public const TEST_READY_TITLE = 'Tienes un test preparado';
+
+    // El aviso de un test preparado deja de salir cuando ya se ha hecho o se ha borrado. Los mensajes que ha escrito el asistente
+    // se conservan aunque se refieran a un test corregido.
     public function findForUser(int $userId, int $limit = 20): array
     {
         $rows = $this->where('user_id', $userId)
+            ->groupStart()
+            ->where('title', null)
+            ->orWhere('title <>', self::TEST_READY_TITLE)
+            ->orWhere("test_attempt_id IN (SELECT id FROM test_attempts WHERE user_id = {$userId} AND status <> 'completed')", null, false)
+            ->groupEnd()
             ->orderBy('created_at', 'DESC')
             ->orderBy('id', 'DESC')
             ->findAll($limit);

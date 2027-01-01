@@ -438,6 +438,33 @@ final class OppyMcpTest extends CIUnitTestCase
         return $result['content'][0]['text'];
     }
 
+    // El aviso de un test preparado se quita al terminarlo o borrarlo; los demás mensajes siguen
+    public function testFinishedTestRemovesItsNotice(): void
+    {
+        $token = service('oauth')->createPersonalToken($this->userId, 'Claude')['token'];
+        $ids   = [];
+        foreach ([1, 2] as $number) {
+            $ids[] = $this->mcpTool($token, 'create_practice_test', ['topic_ids' => [$this->topicIds[$number]]])['structuredContent']['test_id'];
+        }
+        $this->mcpTool($token, 'send_oppy_message', ['message' => 'Ojo con los plazos', 'test_id' => $ids[0]]);
+        $this->mcpTool($token, 'send_oppy_message', ['message' => 'Sin test']);
+
+        $auth  = ['Authorization' => 'Bearer ' . $this->appToken];
+        $notes = fn (): array => array_map(
+            static fn ($n) => [$n['title'], $n['test_attempt_id']],
+            json_decode($this->withHeaders($auth)->get('api/oppy')->getJSON(), true)['notes'],
+        );
+        $ready = 'Tienes un test preparado';
+        $this->assertSame([[null, null], [null, $ids[0]], [$ready, $ids[1]], [$ready, $ids[0]]], $notes());
+
+        $this->withHeaders($auth)->withBodyFormat('json')->post("api/tests/{$ids[0]}/complete", ['answers' => []])->assertStatus(200);
+        $this->assertSame([[null, null], [null, $ids[0]], [$ready, $ids[1]]], $notes());
+
+        // Borrar el test sin hacerlo también quita su aviso
+        $this->withHeaders($auth)->delete("api/tests/{$ids[1]}")->assertStatus(200);
+        $this->assertSame([[null, null], [null, $ids[0]]], $notes());
+    }
+
     // El título también vale para los tests al azar; sin él, todo queda como antes
     public function testMcpTitleInRandomTests(): void
     {

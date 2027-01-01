@@ -1,5 +1,6 @@
 import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { fetchTest, fetchTests, fetchAvailableQuestions, createTest, completeTest, deleteTest } from '../services/tests'
+import { OPPY_KEY } from './useOppy'
 import type { AvailableTestsPayload, CompleteTestPayload, CreateTestPayload } from '../services/tests'
 import { QUESTIONS_KEY } from './useQuestions'
 import { TOPICS_KEY } from './useTopics'
@@ -56,6 +57,8 @@ export function useCompleteTest() {
       void qc.invalidateQueries({ queryKey: QUESTIONS_KEY })
       void qc.invalidateQueries({ queryKey: TOPICS_KEY })
       void qc.invalidateQueries({ queryKey: ['review-history'] })
+      // Oppy quita el aviso de un test ya hecho y actualiza sus consejos
+      void qc.invalidateQueries({ queryKey: OPPY_KEY })
     },
   })
 }
@@ -65,6 +68,7 @@ export function useDeleteTest() {
   return useMutation({
     mutationFn: (id: number) => deleteTest(id),
     onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: OPPY_KEY })
       void qc.invalidateQueries({ queryKey: TESTS_KEY })
       void qc.invalidateQueries({ queryKey: ['study-plan'] })
     },
