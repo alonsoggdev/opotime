@@ -477,7 +477,7 @@ function ActiveStep({
   // Opciones marcadas como posibles (dudas); se puede dudar sin contestar (cuenta como en blanco)
   const [possibles, setPossibles] = useState<OptionMap>(() => loadProgress(testId)?.possibles ?? {})
   const [index, setIndex] = useState(0)
-  const [showGrid, setShowGrid] = useState(false)
+  const [showGrid, setShowGrid] = useState(true)
   const [confirming, setConfirming] = useState(false)
   const [timeUp, setTimeUp] = useState(false)
   // Respuesta recién marcada: mientras dura se ve el lápiz y, si advance, al acabar se pasa a la siguiente pregunta
@@ -485,18 +485,22 @@ function ActiveStep({
   const cardRef = useRef<HTMLDivElement>(null)
   const { mutate, isPending, error } = useCompleteTest()
 
+  // Si se había bajado para ver las opciones o la cuadrícula, que el enunciado no quede fuera de la pantalla
+  const showCard = useCallback(() => {
+    const card = cardRef.current
+    if (card && card.getBoundingClientRect().top < 112) card.scrollIntoView({ block: 'start' })
+  }, [])
+
   useEffect(() => {
     if (!marking) return
     const timer = setTimeout(() => {
       setMarking(null)
       if (!marking.advance) return
       setIndex((i) => i + 1)
-      // Si se había bajado para ver las opciones, que el enunciado de la siguiente no quede fuera de la pantalla
-      const card = cardRef.current
-      if (card && card.getBoundingClientRect().top < 112) card.scrollIntoView({ block: 'start' })
+      showCard()
     }, MARK_MS)
     return () => clearTimeout(timer)
-  }, [marking])
+  }, [marking, showCard])
 
   useEffect(() => { saveProgress(testId, answers, possibles, endsAt) }, [testId, answers, possibles, endsAt])
 
@@ -714,10 +718,12 @@ function ActiveStep({
         <button
           type="button"
           onClick={() => setShowGrid(!showGrid)}
+          aria-expanded={showGrid}
+          title={showGrid ? 'Ocultar la cuadrícula' : 'Ver todas las preguntas'}
           className="flex-1 flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl text-sm font-semibold text-on-surface-variant hover:bg-surface-container-low"
         >
           <span className="material-symbols-outlined text-base">grid_view</span>
-          <span className="hidden sm:inline">Ver todas</span>
+          <span className="hidden sm:inline">{showGrid ? 'Ocultar' : 'Ver todas'}</span>
         </button>
         {index < questions.length - 1 ? (
           <button
@@ -749,7 +755,7 @@ function ActiveStep({
               <button
                 key={x.question_id}
                 type="button"
-                onClick={() => { goTo(i); setShowGrid(false) }}
+                onClick={() => { goTo(i); showCard() }}
                 title={doubted ? 'Con dudas' : undefined}
                 className={`relative aspect-square rounded-lg text-xs font-bold transition-all ${
                   i === index
